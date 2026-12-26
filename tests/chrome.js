@@ -102,7 +102,8 @@ function remote(ask, listen) {
       await Promise.all(['Page', 'Runtime', 'Network', 'Log'].map(part => ask(`${part}.enable`)));
       const { errorText } = await ask('Page.navigate', { url });
       if (errorText) throw new Error(errorText);
-      await until(() => document.readyState === 'complete');
+      // The upload page shows itself once it knows whether its visitor has photos. Nobody can read or press anything before that.
+      await until(() => document.readyState === 'complete' && !document.body?.classList.contains('loading'));
     },
     type: text => ask('Input.insertText', { text }),
     async enter({ held = 0 } = {}) {
