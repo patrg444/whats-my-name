@@ -126,7 +126,7 @@ async function load(message = '') {
   say(message);
   if (message) {
     $('waiting-title').focus({ preventScroll: true });
-    scrollTo({ top: 0 });
+    $('queue-scroll').scrollTo({ top: 0 });
   }
 }
 

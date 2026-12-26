@@ -61,7 +61,7 @@ async function auditPage(page, label) {
   const layout = await page.run(() => {
     const sideways = document.documentElement.scrollWidth > innerWidth + 1;
     const smallTargets = [];
-    for (const el of document.querySelectorAll('button, .nav-pill, .action-link-btn, .file-btn, .foot-link, .promo-cta')) {
+    for (const el of document.querySelectorAll('button, .btn, .tabs a, .dock > a, summary, .nav-pill, .action-link-btn, .file-btn, .foot-link, .promo-cta')) {
       if (!el.checkVisibility() || el.closest('.unseen')) continue;
       const box = el.getBoundingClientRect();
       if (box.width < 43.5 || box.height < 43.5) {
@@ -79,13 +79,16 @@ async function auditPage(page, label) {
   }
 }
 
-async function assertPrivacyFooter(page, label) {
+/** Privacy and photo removal is one of the three tabs on every screen. */
+async function assertPrivacyTab(page, label) {
   const link = await page.run(() => {
-    const el = document.querySelector('footer a.foot-link[href="/privacy.html"]');
-    return el ? { visible: el.checkVisibility(), text: el.textContent.trim() } : null;
+    const el = document.querySelector('nav.tabs a[href="/privacy.html"]');
+    if (!el) return null;
+    const box = el.getBoundingClientRect();
+    return { visible: el.checkVisibility(), onScreen: box.width > 0 && box.bottom <= innerHeight + 1 && box.right <= innerWidth + 1, text: el.textContent.trim() };
   });
-  assert.ok(link?.visible, `${label}: visible privacy footer link`);
-  assert.ok(link.text.includes('Privacy & photo removal'), `${label}: privacy footer link text`);
+  assert.ok(link?.visible && link.onScreen, `${label}: the privacy tab is on screen`);
+  assert.equal(link.text, 'Privacy & photo removal', `${label}: privacy tab text`);
 }
 
 test('/evaluate.html sample preview, guidelines, 3-tier selector, free cropper submission, cap of 2, and 2-click removal', { timeout: 90_000 }, async () => {
@@ -249,7 +252,8 @@ test('/guess/:id friend guessing, owner self-view guard, /results/:id key lookup
     const resultsText = await resultsPage.run(() => document.getElementById('results-panel').innerText);
     assert.ok(resultsText.includes('3 strangers guessed'), resultsText);
     assert.ok(resultsText.includes('Clara') && resultsText.includes('Maren'), resultsText);
-    assert.ok(await resultsPage.run(() => document.querySelectorAll('#results-panel .rank-row').length) >= 1);
+    assert.ok(await resultsPage.run(() => document.querySelectorAll('#results-panel .top-item').length) >= 1);
+    assert.equal(await resultsPage.run(() => document.querySelector('#results-panel .sticker-name').textContent), 'Claire');
 
     await clickVisible(resultsPage, '#results-panel .danger-btn');
     assert.equal(await resultsPage.run(() => document.querySelector('#results-panel .danger-btn').textContent), 'Click again to confirm removal');
@@ -360,7 +364,7 @@ test('/evaluate.html, /guess/:id, /results/:id, /privacy.html, and /attribution.
     await ownerPage.until(() => document.querySelector('#eval-list .eval-card')?.innerText.includes('Live in rotation'));
 
     await clickVisible(ownerPage, '#restore-key-toggle');
-    await assertPrivacyFooter(ownerPage, '/evaluate.html');
+    await assertPrivacyTab(ownerPage, '/evaluate.html');
     for (const vp of VIEWPORTS) {
       for (const dark of [false, true]) {
         await ownerPage.look({ width: vp.width, height: vp.height, touch: vp.touch, dark });
@@ -371,7 +375,7 @@ test('/evaluate.html, /guess/:id, /results/:id, /privacy.html, and /attribution.
 
     await friendPage.go(`${server.url}${guessPath}`);
     await friendPage.until(() => !document.getElementById('guess-stage').hidden && document.getElementById('guess-img').complete);
-    await assertPrivacyFooter(friendPage, '/guess/:id');
+    await assertPrivacyTab(friendPage, '/guess/:id');
     for (const vp of VIEWPORTS) {
       for (const dark of [false, true]) {
         await friendPage.look({ width: vp.width, height: vp.height, touch: vp.touch, dark });
@@ -394,7 +398,7 @@ test('/evaluate.html, /guess/:id, /results/:id, /privacy.html, and /attribution.
 
     await resultsPage.go(resultsUrl);
     await resultsPage.until(() => !document.getElementById('results-panel').hidden);
-    await assertPrivacyFooter(resultsPage, '/results/:id');
+    await assertPrivacyTab(resultsPage, '/results/:id');
     for (const vp of VIEWPORTS) {
       for (const dark of [false, true]) {
         await resultsPage.look({ width: vp.width, height: vp.height, touch: vp.touch, dark });
@@ -422,7 +426,7 @@ test('/evaluate.html, /guess/:id, /results/:id, /privacy.html, and /attribution.
     await ownerPage.go(`${server.url}/attribution.html`);
     await ownerPage.until(() => document.querySelectorAll('.attr-table tbody tr').length >= 3);
     assert.equal(await ownerPage.run(() => document.querySelectorAll('.attr-item, main img').length), 0, 'the credits page pairs no face or name with a credit');
-    await assertPrivacyFooter(ownerPage, '/attribution.html');
+    await assertPrivacyTab(ownerPage, '/attribution.html');
     for (const vp of VIEWPORTS) {
       for (const dark of [false, true]) {
         await ownerPage.look({ width: vp.width, height: vp.height, touch: vp.touch, dark });
