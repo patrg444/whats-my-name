@@ -1,4 +1,4 @@
-// End-to-end tests for Daily Challenge UTC determinism, era separation, player-paced reveal, zoom modal, #end stats/streaks/sharing, and Worker Game DO parity.
+// End-to-end tests for Daily Challenge UTC determinism, which photos it takes, player-paced reveal, zoom modal, #end stats/streaks/sharing, and Worker Game DO parity.
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, test } from 'node:test';
@@ -53,6 +53,25 @@ function makeDoCtx() {
   };
   return { ctx: { storage }, close: () => db.close() };
 }
+
+test('the daily round leaves the oldest photos for the rounds after it', async () => {
+  const oldest = madeUp.people.filter(({ daily }) => !daily).map(({ id }) => id);
+  assert.deepEqual(oldest, ['c37', 'c38', 'c39', 'c40', 'c41', 'c43', 'c44', 'c46']);
+  assert.deepEqual(selectDailyDeck({ people: madeUp.people, date: '2026-12-26' }).map(({ id }) => id), ['c30', 'c19', 'c32', 'c23', 'c31', 'c24', 'c28', 'c11'], 'a day that was already played keeps its faces');
+  for (let day = 1; day <= 366; day++) {
+    const date = new Date(Date.UTC(2027, 0, day)).toISOString().slice(0, 10), faces = selectDailyDeck({ people: madeUp.people, date });
+    assert.equal(new Set(faces).size, 8, date);
+    assert.ok(faces.every(({ id }) => !oldest.includes(id)), date);
+  }
+  const server = await startServer();
+  try {
+    const { people } = await (await fetch(`${server.url}/api/people`)).json();
+    assert.ok(oldest.every(id => people.some(person => person.id === id)), 'the other rounds have them');
+    assert.ok(people.every(person => !('daily' in person)));
+  } finally {
+    await server.close();
+  }
+});
 
 test('daily UTC determinism across independent contexts, zero mode tabs/checklists, and Play again replay rounds', { timeout: 90_000 }, async () => {
   const server = await startServer();

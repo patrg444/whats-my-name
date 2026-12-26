@@ -59,7 +59,7 @@ function mulberry32(seed) {
 /** Deterministically selects up to `size` portraits for a given UTC date. */
 export function selectDailyDeck({ people, date, mode = 'daily', size = 8 }) {
   if (!Array.isArray(people) || !people.length || !DAILY_MODES.includes(mode)) return [];
-  const candidates = [...people].sort((a, b) => (a.id < b.id ? -1 : (a.id > b.id ? 1 : 0)));
+  const candidates = people.filter(({ daily }) => daily !== false).sort((a, b) => (a.id < b.id ? -1 : (a.id > b.id ? 1 : 0)));
   if (!candidates.length) return [];
 
   const rng = mulberry32(fnv1a32(`${mode}:${date}`));
