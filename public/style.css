@@ -380,9 +380,10 @@ main { grid-area: main; min-height: 0; min-width: 0; }
 .end-tag { display: grid; gap: 12px; padding: 20px min(4.4cqw, 28px) min(4.4cqw, 24px); background: var(--red); color: #fff; text-align: center; }
 .end-tag h2 { font-size: min(8cqw, 40px); font-weight: 900; letter-spacing: -0.04em; line-height: 1; outline: 0; }
 .end-score { padding: 18px 16px 20px; border-radius: 18px; background: #fff; color: #121214; }
-#count { font-size: min(6.4cqw, 32px); font-weight: 900; letter-spacing: -0.03em; line-height: 1.1; }
+#count { font-size: min(6.4cqw, 32px); font-weight: 900; letter-spacing: -0.03em; line-height: 1.1; text-wrap: balance; }
 #count b { display: block; font-size: min(20cqw, 92px); letter-spacing: -0.06em; line-height: 0.95; }
-#subcount { margin-top: 6px; color: #50505b; font-weight: 600; }
+#subcount { margin-top: 6px; color: #50505b; font-weight: 600; text-wrap: balance; }
+#subcount span { white-space: nowrap; }
 .end-facts { min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .fact { display: grid; gap: 10px; padding: 18px min(4.4cqw, 28px); border-bottom: 1px solid var(--line); }
 .fact-line { font-size: 17px; font-weight: 800; line-height: 1.3; }

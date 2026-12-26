@@ -424,7 +424,8 @@ const countMatches = count => `${count || 'No'} name ${count === 1 ? 'match' : '
 /** The score, with its number large. */
 function showScore(big, words, more) {
   $('count').replaceChildren(...(big ? [make('b', '', big), ' '] : []), words);
-  $('subcount').textContent = more;
+  const parts = more.split(' · ');
+  $('subcount').replaceChildren(...(parts.length > 1 ? parts.flatMap((part, i) => [i ? ' · ' : '', make('span', '', part)]) : [more]));
 }
 
 function applyEndHeadingAndCta() {
