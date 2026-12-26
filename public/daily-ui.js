@@ -223,8 +223,8 @@ export function renderModeChecklist({ checklistCount, checklistGrid, date, activ
     const done = Boolean(progress.completed[item.id]);
     const isCurrent = item.id === activeMode;
     const status = done
-      ? make('span', 'status-chip right', 'Completed')
-      : (isCurrent ? make('span', 'status-chip agree', 'Current') : make('span', 'status-chip unavail', 'Play'));
+      ? make('span', 'checklist-state is-done', '✓ Completed')
+      : (isCurrent ? make('span', 'checklist-state', 'Current') : make('span', 'checklist-state is-play', 'Play →'));
     const btn = make(
       'button',
       `secondary checklist-btn${done ? ' is-done' : ''}`,

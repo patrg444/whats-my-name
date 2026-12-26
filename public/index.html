@@ -25,7 +25,10 @@
       <header id="topbar">
         <div class="topbar-row">
           <h1 class="brand">What's My Name?</h1>
-          <a class="top-cta" href="/evaluate.html">Upload your photo</a>
+          <nav class="top-links" aria-label="Site">
+            <a class="top-cta" href="/evaluate.html" aria-label="Upload your photo">Upload<span class="top-more"> your photo</span></a>
+            <a class="top-link" href="/privacy.html" aria-label="Privacy and photo removal">Privacy<span class="top-more"> &amp; photo removal</span></a>
+          </nav>
           <div id="meta">
             <span id="step">1 / 8</span>
             <span class="dot" id="tally-dot" aria-hidden="true" hidden>·</span>
@@ -116,6 +119,10 @@
   </div>
 
   <section id="end" aria-labelledby="over" hidden>
+    <nav class="end-nav" aria-label="Site">
+      <a class="top-cta" href="/evaluate.html">Upload your photo</a>
+      <a class="top-link" href="/privacy.html">Privacy &amp; photo removal</a>
+    </nav>
     <header class="end-head">
       <p class="end-brand">What's My Name?</p>
       <h2 id="over" tabindex="-1">Round complete</h2>
@@ -163,6 +170,14 @@
         <p class="promo-sub">Upload a portrait and enter your first name. Your browser automatically creates a private uploader key so you can share a /guess/ link, view live results, and remove your photo anytime.</p>
       </div>
       <a class="primary promo-cta" href="/evaluate.html">Upload your photo &amp; get started →</a>
+    </section>
+
+    <section id="end-removal-card" class="end-panel removal-panel" aria-labelledby="removal-heading">
+      <div class="promo-copy">
+        <h3 id="removal-heading" class="panel-title">Is a photo of you in the game?</h3>
+        <p class="promo-sub">You can have it taken down, whether you uploaded it yourself or not.</p>
+      </div>
+      <a class="removal-cta" href="/privacy.html">Privacy &amp; photo removal</a>
     </section>
 
     <footer class="end-foot">
