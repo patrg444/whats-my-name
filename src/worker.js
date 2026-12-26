@@ -41,10 +41,25 @@ function openDurableVotes(storage) {
     image_jpeg BLOB NOT NULL,
     stripe_session_id TEXT,
     stripe_customer_id TEXT,
-    stripe_subscription_id TEXT
+    stripe_subscription_id TEXT,
+    ai_priors TEXT
   )`);
+  const profileCols = storage.sql.exec('PRAGMA table_info(profiles)').toArray();
+  if (!profileCols.some(col => col.name === 'ai_priors')) {
+    storage.sql.exec('ALTER TABLE profiles ADD COLUMN ai_priors TEXT');
+  }
   storage.sql.exec('CREATE INDEX IF NOT EXISTS profiles_owner_idx ON profiles (owner_token)');
   storage.sql.exec('CREATE INDEX IF NOT EXISTS profiles_status_idx ON profiles (status)');
+
+  const parseStoredAiPriors = raw => {
+    if (!raw || typeof raw !== 'string') return null;
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch {
+      return null;
+    }
+  };
 
   return {
     take({ person, player, by, typed, groupAccents, minVotes }) {
@@ -58,7 +73,7 @@ function openDurableVotes(storage) {
           key, person.id, player
         ).toArray();
         const voters = Number(row?.voters ?? 0), same = Number(row?.same ?? 0);
-        const result = score({ person, guess: typed, voters, same, minVotes });
+        const result = score({ person, guess: typed, voters, same, minVotes, groupAccents });
         const alreadyVoted = storage.sql.exec(
           'SELECT 1 AS yes FROM guesses WHERE vote = 1 AND person = ? AND player = ? LIMIT 1',
           person.id, player
@@ -73,17 +88,19 @@ function openDurableVotes(storage) {
       });
     },
 
-    createProfileDraft({ id, ownerToken, name, alsoRight, plan, imageBytes, status = 'pending' }) {
+    createProfileDraft({ id, ownerToken, name, alsoRight, plan, imageBytes, status = 'pending', aiPriors = null }) {
       const now = new Date().toISOString();
       storage.sql.exec(
-        `INSERT INTO profiles (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        id, now, now, ownerToken, name, JSON.stringify(alsoRight), plan, status, imageBytes.buffer.slice(imageBytes.byteOffset, imageBytes.byteOffset + imageBytes.byteLength)
+        `INSERT INTO profiles (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg, ai_priors)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        id, now, now, ownerToken, name, JSON.stringify(alsoRight), plan, status,
+        imageBytes.buffer.slice(imageBytes.byteOffset, imageBytes.byteOffset + imageBytes.byteLength),
+        aiPriors ? JSON.stringify(aiPriors) : null
       );
       return { id, status, createdAt: now };
     },
 
-    swapSubscriberPhoto({ ownerToken, newId, name, alsoRight, imageBytes }) {
+    swapSubscriberPhoto({ ownerToken, newId, name, alsoRight, imageBytes, aiPriors = null }) {
       const rows = storage.sql.exec(
         `SELECT id, stripe_subscription_id FROM profiles WHERE owner_token = ? AND plan = 'monthly' AND status = 'active' ORDER BY created_at DESC LIMIT 1`,
         ownerToken
@@ -94,11 +111,12 @@ function openDurableVotes(storage) {
       return storage.transactionSync(() => {
         storage.sql.exec(`UPDATE profiles SET status = 'paused', updated_at = ? WHERE id = ?`, now, existing.id);
         storage.sql.exec(
-          `INSERT INTO profiles (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg, stripe_subscription_id)
-           VALUES (?, ?, ?, ?, ?, ?, 'monthly', 'active', ?, ?)`,
+          `INSERT INTO profiles (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg, stripe_subscription_id, ai_priors)
+           VALUES (?, ?, ?, ?, ?, ?, 'monthly', 'active', ?, ?, ?)`,
           newId, now, now, ownerToken, name, JSON.stringify(alsoRight),
           imageBytes.buffer.slice(imageBytes.byteOffset, imageBytes.byteOffset + imageBytes.byteLength),
-          existing.stripe_subscription_id ?? null
+          existing.stripe_subscription_id ?? null,
+          aiPriors ? JSON.stringify(aiPriors) : null
         );
         return { id: newId, status: 'active' };
       });
@@ -135,9 +153,27 @@ function openDurableVotes(storage) {
       return new Uint8Array(rows[0].image_jpeg);
     },
 
+    getProfileAiPriors(id) {
+      const rows = storage.sql.exec('SELECT ai_priors FROM profiles WHERE id = ?', id).toArray();
+      if (!rows.length) return null;
+      return parseStoredAiPriors(rows[0].ai_priors);
+    },
+
+    setProfileAiPriors(id, priors) {
+      const found = storage.sql.exec('SELECT id FROM profiles WHERE id = ?', id).toArray();
+      if (!found.length) return false;
+      storage.sql.exec(
+        'UPDATE profiles SET ai_priors = ?, updated_at = ? WHERE id = ?',
+        priors ? JSON.stringify(priors) : null,
+        new Date().toISOString(),
+        id
+      );
+      return true;
+    },
+
     activeProfiles() {
       return storage.sql.exec(`
-        SELECT p.id, p.name, p.also_right, p.plan, p.status, p.created_at,
+        SELECT p.id, p.name, p.also_right, p.plan, p.status, p.created_at, p.ai_priors,
                (SELECT COUNT(*) FROM guesses g WHERE g.person = p.id AND g.vote = 1) AS vote_count
         FROM profiles p
         WHERE p.status = 'active'
@@ -151,7 +187,8 @@ function openDurableVotes(storage) {
         alt: 'Community portrait submitted for first-name evaluation',
         width: 800,
         height: 1000,
-        community: true
+        community: true,
+        aiPriors: parseStoredAiPriors(row.ai_priors)
       }));
     },
 
@@ -189,7 +226,8 @@ export class Game {
       ...madeUp,
       people: settings.people === 'none' ? [] : madeUp.people,
       votes,
-      settings
+      settings,
+      ai: env.AI ?? null
     });
   }
 
@@ -201,8 +239,10 @@ export class Game {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.hostname === 'www.namemyface.com') {
+    if (url.hostname === 'www.namemyface.com' && !url.pathname.startsWith('/api/')) {
       url.hostname = 'namemyface.com';
+      url.protocol = 'https:';
+      url.port = '';
       return Response.redirect(url.toString(), 301);
     }
     if (!['GET', 'HEAD', 'POST'].includes(request.method)) {
@@ -227,6 +267,9 @@ export default {
     if (request.method === 'POST') {
       return new Response(null, { status: 405, headers: { ...SECURITY_HEADERS, Allow: 'GET, HEAD' } });
     }
-    return env.ASSETS.fetch(request);
+    const assetRes = await env.ASSETS.fetch(request);
+    const headers = new Headers(assetRes.headers);
+    for (const [k, v] of Object.entries(SECURITY_HEADERS)) if (!headers.has(k)) headers.set(k, v);
+    return new Response(assetRes.body, { status: assetRes.status, headers });
   }
 };

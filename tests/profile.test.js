@@ -5,6 +5,7 @@ import { request } from 'node:http';
 import { test } from 'node:test';
 import { startServer } from '../src/server.js';
 import { computeStripeHmacHex } from '../src/stripe.js';
+import { openChrome } from './chrome.js';
 
 const SAMPLE_JPEG = readFileSync(new URL('../public/faces/c01.jpg', import.meta.url));
 const SAMPLE_BASE64 = `data:image/jpeg;base64,${SAMPLE_JPEG.toString('base64')}`;
@@ -57,6 +58,28 @@ test('draft -> signed Stripe webhook activation -> priority live rotation -> eva
     const beforePay = JSON.parse((await ask(server, '/api/people')).text);
     assert.equal(beforePay.people.some(p => p.id === draft.id), false);
 
+    // Pending checkout card on /evaluate.html uses neutral 'agree' chip, never red 'wrong' pill
+    if (process.env.CHROME) {
+      const chrome = await openChrome();
+      try {
+        const page = await chrome.open(`${server.url}/evaluate.html#key=${OWNER}`);
+        try {
+          await page.until(() => document.querySelectorAll('#eval-list .eval-card').length === 1);
+          const pendingUi = await page.run(() => ({
+            wrongChips: document.querySelectorAll('#eval-list .status-chip.wrong').length,
+            agreeText: [...document.querySelectorAll('#eval-list .status-chip.agree')].map(el => el.textContent)
+          }));
+          assert.equal(pendingUi.wrongChips, 0);
+          assert.deepEqual(pendingUi.agreeText, ['Awaiting Stripe checkout']);
+          assert.deepEqual(page.errors, []);
+        } finally {
+          await page.close();
+        }
+      } finally {
+        await chrome.close();
+      }
+    }
+
     // 2. Forged Stripe webhook signature is rejected
     const eventPayload = JSON.stringify({
       id: 'evt_1',
@@ -100,14 +123,18 @@ test('draft -> signed Stripe webhook activation -> priority live rotation -> eva
     assert.equal(photoRes.headers['content-type'], 'image/jpeg');
     assert.deepEqual(photoRes.buffer, SAMPLE_JPEG);
 
-    // 5. Strangers guess on the portrait in the game
-    for (const [player, typed] of [[STRANGER_1, 'Daniel'], [STRANGER_2, 'Daniel'], [STRANGER_3, 'Pat']]) {
+    // 5. Strangers guess on the portrait in Trial 1 (each gets calibrated AI score: non-null, < 100)
+    for (const [player, typed, expectRight] of [[STRANGER_1, 'Daniel', false], [STRANGER_2, 'Daniel', false], [STRANGER_3, 'Pat', true]]) {
       const g = await ask(server, '/api/guess', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ person: draft.id, player, guess: typed })
       });
       assert.equal(g.status, 200);
+      const body = JSON.parse(g.text);
+      assert.equal(body.right, expectRight, typed);
+      assert.equal(typeof body.score, 'number', typed);
+      assert.ok(Number.isInteger(body.score) && body.score >= 0 && body.score < 100, `Trial 1 score for ${typed} must be 0..99, got ${body.score}`);
     }
 
     // 6. Owner fetches their live Name-Evaluation Dashboard

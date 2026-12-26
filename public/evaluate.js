@@ -135,7 +135,7 @@ function renderProfileCard(item) {
   const statusLabel = item.status === 'active'
     ? '● Live in rotation'
     : (item.status === 'pending' ? 'Awaiting Stripe checkout' : 'Paused');
-  const statusClass = item.status === 'active' ? 'right' : (item.status === 'pending' ? 'wrong' : 'skip');
+  const statusClass = item.status === 'active' ? 'right' : (item.status === 'pending' ? 'agree' : 'skip');
   const planBadge = make('span', 'status-chip skip', item.plan === 'monthly' ? 'Unlimited Pass' : 'Single Evaluation');
 
   const statsLine = make('p', 'eval-stats',

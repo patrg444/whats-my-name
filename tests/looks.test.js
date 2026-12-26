@@ -68,11 +68,11 @@ test('everything fits at every size without overlap across write-in, reveal, rec
   await visit([short, madeUp.people[1], madeUp.people[2]], {}, async page => {
     await check(page, 'at the start');
     await answerAndAdvance(page, 'Osmira');
-    await check(page, 'after a wrong guess with recap visible');
+    await check(page, 'after a guess with recap visible');
     await answerAndAdvance(page, madeUp.people[1].name);
     await page.run(() => { document.getElementById('guess').focus(); });
     await page.type('Maximiliana-Wilhelmina Von Osmira');
-    await check(page, 'after a right guess, with a long name typed');
+    await check(page, 'after guessing a real name, with a long name typed');
     await page.cut('*/api/guess');
     await page.enter();
     await page.until(() => !document.getElementById('note').hidden);
@@ -164,18 +164,25 @@ for (const dark of [false, true]) for (const touch of [false, true]) {
       await checkContrast('with valid name typed (enabled Guess)');
 
       await page.enter();
-      await page.until(() => document.getElementById('tag').dataset.mode === 'wrong');
+      await page.until(() => document.getElementById('tag').dataset.mode === 'reveal');
       await page.wait(150);
-      await checkContrast('during wrong in-place reveal');
+      await checkContrast('during in-place reveal');
+      const revealText = await page.run(() => document.body.innerText);
+      assert.equal(/Missed|Spot on|\+100 pts/i.test(revealText), false);
+      assert.ok(revealText.includes(`Real name: ${short.name}`));
 
       await page.click('#next');
       await page.until(() => document.getElementById('tag').dataset.mode === 'guess');
       await page.wait(150);
       await checkContrast('on next turn with recap pill');
+      const recapText = await page.run(() => document.getElementById('last').textContent);
+      assert.ok(recapText.includes('% agreed'));
 
       await page.click('#skip');
       await page.until(() => document.getElementById('end').checkVisibility());
       await checkContrast('at Round complete');
+      const endText = await page.run(() => document.body.innerText);
+      assert.equal(/Missed|Spot on|\+100 pts/i.test(endText), false);
     })
   );
 }

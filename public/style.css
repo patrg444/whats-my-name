@@ -8,8 +8,7 @@
   --text: #18181b;
   --muted: #52525b;
   --red: #c8102e;
-  --green-band: #166534;
-  --slate-band: #27272a;
+  --reveal-band: #1e293b;
   --ink: #162a5c;
   --ink-placeholder: #64748b;
   --btn-bg: #18181b;
@@ -18,6 +17,9 @@
   --btn-disabled-bg: #e4e0d7;
   --btn-disabled-fg: #57534e;
   --focus-ring: #1d4ed8;
+  --agree-bg: #e8ecf4;
+  --agree-fg: #1e293b;
+  --agree-border: #cbd5e1;
   --right-bg: #dcfce7;
   --right-fg: #14532d;
   --right-border: #86efac;
@@ -27,8 +29,7 @@
   --skip-bg: #f1f5f9;
   --skip-fg: #334155;
   --pip-track: #d6d0c4;
-  --pip-right: #16a34a;
-  --pip-wrong: #dc2626;
+  --pip-done: #64748b;
   --pip-skip: #94a3b8;
   --shadow: 0 2px 8px rgba(24, 24, 27, 0.06);
   --font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
@@ -51,6 +52,9 @@
     --btn-disabled-bg: #252932;
     --btn-disabled-fg: #949aa6;
     --focus-ring: #60a5fa;
+    --agree-bg: #283040;
+    --agree-fg: #e2e8f0;
+    --agree-border: #3b475e;
     --right-bg: #143824;
     --right-fg: #86efac;
     --right-border: #166534;
@@ -60,8 +64,7 @@
     --skip-bg: #282c35;
     --skip-fg: #cbd5e1;
     --pip-track: #2e333d;
-    --pip-right: #22c55e;
-    --pip-wrong: #f87171;
+    --pip-done: #94a3b8;
     --pip-skip: #64748b;
     --shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
     color-scheme: dark;
@@ -178,8 +181,7 @@ button:focus-visible, a:focus-visible {
 #pips { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 5px; height: 6px; }
 .pip { border-radius: 999px; background: var(--pip-track); transition: background-color 160ms ease, transform 160ms ease; }
 .pip.now { background: var(--text); transform: scaleY(1.25); }
-.pip.right { background: var(--pip-right); }
-.pip.wrong { background: var(--pip-wrong); }
+.pip.done { background: var(--pip-done); }
 .pip.skip { background: var(--pip-skip); }
 
 /* Portrait */
@@ -214,8 +216,7 @@ button:focus-visible, a:focus-visible {
   box-shadow: var(--shadow);
 }
 #tag[data-mode="guess"] { cursor: text; touch-action: manipulation; }
-#tag[data-mode="right"] { background: var(--green-band); }
-#tag[data-mode="wrong"] { background: var(--slate-band); }
+#tag[data-mode="reveal"] { background: var(--reveal-band); }
 #tag.nudge { animation: nudge 180ms ease-in-out; }
 
 .tag-head {
@@ -384,8 +385,8 @@ button:focus-visible, a:focus-visible {
   font-weight: 700;
   white-space: nowrap;
 }
+.status-chip.agree { background: var(--agree-bg); color: var(--agree-fg); }
 .status-chip.right { background: var(--right-bg); color: var(--right-fg); }
-.status-chip.wrong { background: var(--wrong-bg); color: var(--wrong-fg); }
 .status-chip.skip { background: var(--skip-bg); color: var(--skip-fg); }
 
 .foot-links {
@@ -532,7 +533,6 @@ button:focus-visible, a:focus-visible {
   text-align: left;
   overflow-wrap: anywhere;
 }
-.card.is-right { border-color: var(--right-border); }
 .card.is-skip { opacity: 0.88; border-style: dashed; }
 .card img { flex: none; width: auto; height: 84px; border-radius: 11px; }
 .card-body { flex: 1; min-width: 0; display: grid; gap: 3px; }

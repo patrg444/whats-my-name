@@ -6,7 +6,9 @@ import { request } from 'node:http';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { predictAiAgreement } from '../src/ai.js';
 import { madeUp } from '../src/people.js';
+import { whole } from '../src/score.js';
 import { startServer } from '../src/server.js';
 
 const NAMES = madeUp.people.flatMap(({ name, alsoRight }) => [name, ...alsoRight]);
@@ -28,38 +30,54 @@ const ask = ({ url }, path, { method = 'GET', headers = {}, body } = {}) => new 
 });
 const guess = (server, body, headers = { 'Content-Type': 'application/json' }) => ask(server, '/api/guess', { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify(body) });
 
-served('before a guess, nothing the server gives out holds a name or a tally', async server => {
+served('before a guess, nothing the server gives out holds a name, AI priors, or a tally', async server => {
   for (let i = 0; i < server.settings.minVotes; i++) await guess(server, { person: first.id, player: player(i), guess: 'Osmira' });
   const peopleRes = await ask(server, '/api/people');
   const peopleLower = peopleRes.text.toLowerCase();
   for (const name of [...madeUp.people.map(p => p.name), 'Osmira']) {
     assert.equal(new RegExp(`\\b${name.toLowerCase()}\\b`).test(peopleLower), false, `/api/people gives away ${name}`);
   }
-  assert.equal(peopleLower.includes('wikimedia'), false, '/api/people must not expose source credits before a guess');
+  for (const leak of ['wikimedia', 'aipriors', 'ai_priors', '"cohort"', '"scores"']) {
+    assert.equal(peopleLower.includes(leak), false, `/api/people must not expose ${leak}`);
+  }
   const { sample, people } = JSON.parse(peopleRes.text);
   assert.equal(sample, false);
   assert.equal(people.length, madeUp.people.length);
   for (const person of people) assert.deepEqual(Object.keys(person), ['id', 'face', 'alt', 'width', 'height']);
 });
 
-served('a guess gets the name, whether it was right, its number, and its photo credit', async server => {
+served('a guess gets the name, calibrated Trial 1 score or community share, and photo credit', async server => {
   const lower = first.name.toLowerCase();
   const extra = first.credit ? { credit: first.credit } : {};
-  assert.deepEqual(JSON.parse((await guess(server, { person: first.id, player: player(1), guess: ` ${lower}` })).text), { guess: first.name, name: first.name, right: true, score: 100, ...extra });
-  assert.deepEqual(JSON.parse((await guess(server, { person: first.id, player: player(2), guess: 'osmira' })).text), { guess: 'Osmira', name: first.name, right: false, score: null, ...extra });
+
+  const realTrial = JSON.parse((await guess(server, { person: first.id, player: player(1), guess: ` ${lower}` })).text);
+  const expectedRealAi = whole(predictAiAgreement({ person: first, guess: first.name }));
+  assert.deepEqual(realTrial, { guess: first.name, name: first.name, right: true, score: expectedRealAi, ...extra });
+  assert.ok(Number.isInteger(realTrial.score) && realTrial.score >= 0 && realTrial.score < 100, `Trial 1 real name must not be fake 100 or null: ${realTrial.score}`);
+
+  const novelTrial = JSON.parse((await guess(server, { person: first.id, player: player(2), guess: 'osmira' })).text);
+  const expectedNovelAi = whole(predictAiAgreement({ person: first, guess: 'Osmira' }));
+  assert.deepEqual(novelTrial, { guess: 'Osmira', name: first.name, right: false, score: expectedNovelAi, ...extra });
+  assert.ok(Number.isInteger(novelTrial.score) && novelTrial.score >= 0 && novelTrial.score <= 1);
+
   for (let i = 3; i < server.settings.minVotes + 1; i++) await guess(server, { person: first.id, player: player(i), guess: 'Osmira' });
   const { minVotes } = server.settings;
   assert.equal(JSON.parse((await guess(server, { person: first.id, player: player(999), guess: `${first.name}x` })).text).score, 0);
   assert.equal(JSON.parse((await guess(server, { person: first.id, player: player(998), guess: 'Osmira' })).text).score, Math.round(100 * (minVotes - 1) / (minVotes + 1)));
+
+  const communityReal = JSON.parse((await guess(server, { person: first.id, player: player(997), guess: first.name })).text);
+  assert.equal(communityReal.right, true);
+  assert.equal(communityReal.score, whole(100 / (minVotes + 2)));
 });
 
 served('guesses that arrive at the same moment are each scored on the votes before them, and saved once', async server => {
   const { minVotes } = server.settings, count = minVotes * 3;
+  const trialScore = predictAiAgreement({ person: first, guess: 'Osmira' });
   await Promise.all(Array.from({ length: count }, (_, i) => guess(server, { person: first.id, player: player(i), guess: 'Osmira' })));
   await Promise.all(Array.from({ length: 10 }, () => guess(server, { person: first.id, player: player(5000), guess: 'Osmira' })));
   const rows = server.votes.all();
   assert.deepEqual(rows.map(row => row.number), Array.from({ length: count + 10 }, (_, i) => i + 1));
-  assert.deepEqual(rows.slice(0, count).map(row => row.score), Array.from({ length: count }, (_, i) => i < minVotes ? null : 100));
+  assert.deepEqual(rows.slice(0, count).map(row => row.score), Array.from({ length: count }, (_, i) => i < minVotes ? trialScore : 100));
   assert.equal(rows.filter(row => row.vote).length, count + 1, 'ten guesses at once by one player are one vote');
 });
 
@@ -198,6 +216,7 @@ served('the settings reach the game', async server => {
 }, { env: { MIN_VOTES: '2', GROUP_ACCENTS: 'no' } });
 
 served('guesses made as a test are never votes', async server => {
-  for (let i = 0; i < 3; i++) assert.equal(JSON.parse((await guess(server, { person: first.id, player: player(i), guess: 'Osmira' })).text).score, null);
+  const trialScore = whole(predictAiAgreement({ person: first, guess: 'Osmira' }));
+  for (let i = 0; i < 3; i++) assert.equal(JSON.parse((await guess(server, { person: first.id, player: player(i), guess: 'Osmira' })).text).score, trialScore);
   assert.deepEqual(server.votes.all().map(row => row.vote), [0, 0, 0]);
 }, { env: { MIN_VOTES: '1', GUESSES_BY: 'test' } });

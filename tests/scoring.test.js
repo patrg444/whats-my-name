@@ -7,6 +7,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { Worker } from 'node:worker_threads';
 import { exactKey, isName, looseKey, written } from '../public/names.js';
+import { predictAiAgreement } from '../src/ai.js';
+import { madeUp } from '../src/people.js';
 import { score, whole } from '../src/score.js';
 import { readSettings } from '../src/settings.js';
 import { openVotes } from '../src/votes.js';
@@ -24,25 +26,88 @@ function after(earlier, { person = brelka, settings = usual, file } = {}) {
   return { votes, guess };
 }
 
-test('a right name gets 100, even if nobody has guessed before, and so does every listed spelling', () => {
-  for (const typed of ['Brelka', 'brelka', ' BRELKA. ', 'Brel']) assert.deepEqual(after([]).guess(typed), { right: true, score: 100 }, typed);
+test('Trial 1 returns calibrated AI scores (< 100, non-null) for real names and non-real names on curated and synthetic portraits', () => {
+  for (const typed of ['Brelka', 'brelka', ' BRELKA. ', 'Brel']) {
+    const res = after([]).guess(typed);
+    assert.equal(res.right, true, typed);
+    assert.equal(typeof res.score, 'number', typed);
+    assert.ok(res.score >= 0 && res.score < 100, `${typed}: expected < 100, got ${res.score}`);
+  }
+
+  for (const person of madeUp.people) {
+    for (const typed of [person.name, ...(person.alsoRight ?? [])]) {
+      const res = after([], { person }).guess(typed);
+      assert.equal(res.right, true, `${person.id} ${typed}`);
+      assert.equal(typeof res.score, 'number', `${person.id} ${typed}`);
+      assert.ok(res.score >= 0 && res.score < 100, `${person.id} ${typed}: got ${res.score}`);
+      assert.equal(res.score, predictAiAgreement({ person, guess: typed }));
+    }
+    for (const novel of ['Osmira', 'Dunvel', 'Nemfa']) {
+      const res = after([], { person }).guess(novel);
+      assert.equal(res.right, false, `${person.id} ${novel}`);
+      assert.ok(res.score >= 0 && res.score <= 1, `${person.id} ${novel}: expected 0..1, got ${res.score}`);
+    }
+  }
 });
 
-test('a wrong name gets no number until there are enough earlier voters, and then it does', () => {
-  assert.deepEqual(after([]).guess('Osmira'), { right: false, score: null });
-  assert.deepEqual(after(times(enough - 1, 'Osmira')).guess('Osmira'), { right: false, score: null });
+test('AI open-vocabulary fallback handles accent grouping, nickname inheritance, and short-name Jaro-Winkler guardrails', () => {
+  const c02 = madeUp.people.find(p => p.id === 'c02');
+  const c23 = madeUp.people.find(p => p.id === 'c23');
+  assert.ok(c02 && c23);
+
+  // Accent grouping in Trial 1
+  const elodieGrouped = predictAiAgreement({ person: c02, guess: 'elodie', groupAccents: true });
+  const elodieExact = predictAiAgreement({ person: c02, guess: 'elodie', groupAccents: false });
+  assert.ok(elodieGrouped > elodieExact, `expected grouped (${elodieGrouped}) > exact (${elodieExact})`);
+
+  // Nickname inheritance (60% of canonical bank name)
+  const claire = predictAiAgreement({ person: c02, guess: 'Claire' });
+  const clairey = predictAiAgreement({ person: c02, guess: 'clairey' });
+  assert.equal(clairey, Math.round(claire * 0.6));
+
+  const barbara = predictAiAgreement({ person: c23, guess: 'Barbara' });
+  const babs = predictAiAgreement({ person: c23, guess: 'babs' });
+  assert.equal(babs, Math.round(barbara * 0.6));
+
+  // Long (>= 5 chars) Jaro-Winkler near-miss inherits 50% of bank name; short (<= 4 chars) must NOT collide
+  const c01 = madeUp.people.find(p => p.id === 'c01');
+  const jonathan = predictAiAgreement({ person: c01, guess: 'Jonathan' });
+  const jonathn = predictAiAgreement({ person: c01, guess: 'Jonathn' });
+  assert.equal(jonathn, Math.round(jonathan * 0.5));
+
+  const ianBoosted = { id: 'synth-short', aiPriors: { cohort: 'neutral', top: [{ name: 'Ian', score: 30 }] } };
+  assert.equal(predictAiAgreement({ person: ianBoosted, guess: 'Ian' }), 30);
+  assert.notEqual(predictAiAgreement({ person: ianBoosted, guess: 'Dan' }), 15);
+  assert.ok(predictAiAgreement({ person: ianBoosted, guess: 'Dan' }) <= 5);
+  assert.equal(predictAiAgreement({ person: ianBoosted, guess: 'Zan' }), 0);
+});
+
+test('Trial 1 uses AI scores before minVotes, and community phase uses 100 * same / voters for both right and wrong names', () => {
+  const firstNovel = after([]).guess('Osmira');
+  assert.equal(firstNovel.right, false);
+  assert.ok(firstNovel.score >= 0 && firstNovel.score <= 1);
+
+  const justBefore = after(times(enough - 1, 'Osmira')).guess('Osmira');
+  assert.equal(justBefore.right, false);
+  assert.ok(justBefore.score >= 0 && justBefore.score <= 1, 'still in Trial 1 before minVotes');
+
   assert.deepEqual(after(times(enough, 'Osmira')).guess('Osmira'), { right: false, score: 100 }, 'everybody said it, and it is still wrong');
   assert.deepEqual(after(times(enough, 'Dunvel')).guess('Osmira'), { right: false, score: 0 }, 'nobody said it');
+  assert.deepEqual(after(times(enough, 'Brelka')).guess('Brelka'), { right: true, score: 100 }, 'everybody said the real name');
+  assert.deepEqual(after([...times(3, 'Brelka'), ...times(enough - 3, 'Osmira')]).guess('Brelka'), { right: true, score: 100 * 3 / enough }, 'real name uses actual community share once minVotes exist');
 });
 
 test('the number is the share of all earlier voters, right and wrong, who said the same', () => {
   const { guess } = after([...times(5, 'Osmira'), ...times(enough - 8, 'Dunvel'), ...times(3, 'Brelka')]);
   assert.equal(guess('osmira').score, 100 * 5 / enough);
+  assert.equal(guess('Brelka', { player: player(2) }).score, 100 * 3 / (enough + 1));
 });
 
 test('what somebody else guesses about another person does not count here', () => {
   const { votes, guess } = after(times(enough, 'Osmira'));
-  assert.equal(guess('Osmira', { person: kovrik }).score, null);
+  const res = guess('Osmira', { person: kovrik });
+  assert.equal(res.score, predictAiAgreement({ person: kovrik, guess: 'Osmira' }));
+  assert.ok(res.score >= 0 && res.score <= 1);
   assert.equal(votes.all().length, enough + 1);
 });
 
@@ -63,7 +128,9 @@ test("only a player's first guess counts for everybody else", () => {
 test('guesses by the owner, an AI or a test are kept, but they are not votes', () => {
   const { votes, guess } = after(times(enough - 1, 'Osmira'));
   ['owner', 'ai', 'test'].forEach((by, i) => guess('Osmira', { by, player: player(50 + i) }));
-  assert.equal(guess('Osmira').score, null);
+  const res = guess('Osmira');
+  assert.equal(res.score, predictAiAgreement({ person: brelka, guess: 'Osmira' }));
+  assert.ok(res.score < 100, 'non-player guesses do not push voters to minVotes');
   assert.deepEqual(votes.all().slice(-4).map(row => [row.guessed_by, row.vote]), [['owner', 0], ['ai', 0], ['test', 0], ['player', 1]]);
 });
 
@@ -84,7 +151,9 @@ test('a name is only right in a listed spelling, so without its accent it is not
 
 test('changing the number of voters it takes changes the results', () => {
   const few = { settings: { ...usual, minVotes: 4 } };
-  assert.equal(after(['Osmira', 'Dunvel', 'Dunvel'], few).guess('Osmira').score, null);
+  const trialScore = after(['Osmira', 'Dunvel', 'Dunvel'], few).guess('Osmira').score;
+  assert.equal(trialScore, predictAiAgreement({ person: brelka, guess: 'Osmira' }));
+  assert.ok(trialScore < 25);
   assert.equal(after(['Osmira', 'Dunvel', 'Dunvel', 'Brelka'], few).guess('Osmira').score, 25);
 });
 
@@ -130,9 +199,13 @@ test('settings that make no sense stop the server from starting', () => {
 
 test('score works when person.alsoRight is omitted', () => {
   const withoutAliases = { id: 'person-z', name: 'Tovrin' };
-  assert.deepEqual(score({ person: withoutAliases, guess: 'tovrin', voters: 0, same: 0, minVotes: enough }), { right: true, score: 100 });
+  const s0 = score({ person: withoutAliases, guess: 'tovrin', voters: 0, same: 0, minVotes: enough });
+  assert.equal(s0.right, true);
+  assert.ok(s0.score >= 0 && s0.score < 100);
   assert.deepEqual(score({ person: withoutAliases, guess: 'Osmira', voters: 10, same: 4, minVotes: 5 }), { right: false, score: 40 });
-  assert.deepEqual(after([], { person: withoutAliases }).guess('Tovrin'), { right: true, score: 100 });
+  const g0 = after([], { person: withoutAliases }).guess('Tovrin');
+  assert.equal(g0.right, true);
+  assert.ok(g0.score >= 0 && g0.score < 100);
 });
 
 test('file-backed openVotes sets WAL journal mode and 5000ms busy timeout', async () => {
@@ -162,7 +235,8 @@ test('file-backed openVotes sets WAL journal mode and 5000ms busy timeout', asyn
         worker.once('message', msg => { if (msg === 'locked') resolve(); });
       });
       const result = votes.take({ ...usual, person: brelka, player: player(1), by: 'player', typed: 'Brelka' });
-      assert.deepEqual(result, { right: true, score: 100 });
+      assert.equal(result.right, true);
+      assert.ok(result.score >= 0 && result.score < 100);
       assert.equal(votes.all().length, 1);
     } finally {
       await worker.terminate();

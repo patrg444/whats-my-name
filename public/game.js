@@ -1,12 +1,12 @@
 // The game. Only the server knows the names; this page learns one after a guess at it has been sent.
-import { exactKey, isName } from './names.js';
+import { isName } from './names.js';
 
 const $ = id => document.getElementById(id);
 const play = $('play'), photo = $('photo'), tag = $('tag'), field = $('guess'), guessWrap = $('guess-wrap');
 const note = $('note'), helloBand = $('hello-band'), verdictBand = $('verdict-band'), verdictPill = $('verdict-pill'), verdictExtra = $('verdict-extra');
 const reveal = $('reveal'), revealName = $('reveal-name'), revealSub = $('reveal-sub'), timer = $('timer'), timerBar = $('timer-bar');
 const next = $('next'), nextWords = $('next-words'), skip = $('skip'), last = $('last'), news = $('news');
-const stepEl = $('step'), tallyEl = $('tally'), pipsEl = $('pips');
+const stepEl = $('step'), tallyDotEl = $('tally-dot'), tallyEl = $('tally'), pipsEl = $('pips');
 const touch = matchMedia('(pointer: coarse)');
 
 const REVEAL_MS = 1_150;
@@ -63,14 +63,23 @@ function syncControls() {
 }
 
 function syncProgress() {
-  const rightSoFar = history.filter(item => !item.skipped && item.result?.right).length;
+  const scored = history.filter(item => !item.skipped && item.result?.score !== null && item.result?.score !== undefined);
   const shownTurn = Math.min(turn + 1, Math.max(1, round.length));
   stepEl.textContent = `${shownTurn} / ${round.length}`;
-  tallyEl.textContent = `${rightSoFar} right`;
+  if (scored.length) {
+    const avg = Math.round(scored.reduce((sum, item) => sum + item.result.score, 0) / scored.length);
+    tallyEl.textContent = `${avg}% avg`;
+    tallyEl.hidden = false;
+    tallyDotEl.hidden = false;
+  } else {
+    tallyEl.textContent = '';
+    tallyEl.hidden = true;
+    tallyDotEl.hidden = true;
+  }
   pipsEl.replaceChildren(...round.map((_, index) => {
     const entry = history[index];
     const status = entry
-      ? (entry.skipped ? 'skip' : (entry.result.right ? 'right' : 'wrong'))
+      ? (entry.skipped ? 'skip' : 'done')
       : (index === turn ? 'now' : '');
     return make('span', `pip${status ? ` ${status}` : ''}`);
   }));
@@ -92,11 +101,9 @@ function syncRecap() {
     );
     return;
   }
-  const { guess, name, right, score } = prev.result;
-  const chip = make('span', `status-chip ${right ? 'right' : 'wrong'}`, right ? '✓ Right' : 'Real name');
-  const detail = right
-    ? make('span', 'recap-text', make('b', '', name), exactKey(guess) === exactKey(name) ? ' · +100' : ` (typed ${guess}) · +100`)
-    : make('span', 'recap-text', make('b', '', name), ` · You said ${guess}`, score !== null ? ` (${score}%)` : '');
+  const { guess, name, score } = prev.result;
+  const chip = make('span', 'status-chip agree', score != null ? `${score}% agreed` : 'Guessed');
+  const detail = make('span', 'recap-text', make('b', '', guess), ` · Real name: ${name}`);
   last.replaceChildren(face(prev.person).cloneNode(false), chip, detail);
 }
 
@@ -148,28 +155,19 @@ async function submitOrAdvance() {
   }
 }
 
-/** Shows the answer in place on the current person's nametag, then auto-advances smoothly unless skipped early. */
+/** Shows the community agreement and real name in place on the current person's nametag, then auto-advances smoothly unless skipped early. */
 function showReveal(_person, result) {
   phase = 'revealing';
   phaseAt = performance.now();
-  tag.dataset.mode = result.right ? 'right' : 'wrong';
+  tag.dataset.mode = 'reveal';
   helloBand.hidden = true;
   note.hidden = true;
   verdictBand.hidden = false;
 
-  if (result.right) {
-    verdictPill.textContent = '✓ Spot on!';
-    verdictExtra.textContent = '+100 pts';
-    revealName.textContent = result.name;
-    revealSub.textContent = exactKey(result.guess) === exactKey(result.name)
-      ? 'Exact match'
-      : `You typed ${result.guess}`;
-  } else {
-    verdictPill.textContent = 'Real name';
-    verdictExtra.textContent = result.score !== null ? `${result.score}% said ${result.guess}` : '';
-    revealName.textContent = result.name;
-    revealSub.textContent = `You guessed ${result.guess}`;
-  }
+  verdictPill.textContent = result.score != null ? `${result.score}% guessed ${result.guess}` : `You guessed ${result.guess}`;
+  verdictExtra.textContent = '';
+  revealName.textContent = result.guess;
+  revealSub.textContent = `Real name: ${result.name}`;
 
   guessWrap.hidden = true;
   reveal.hidden = false;
@@ -181,8 +179,8 @@ function showReveal(_person, result) {
   syncProgress();
   syncControls();
 
-  const shareText = !result.right && result.score !== null ? `${result.score}% said ${result.guess}` : (result.right ? '100 points' : '');
-  news.textContent = [`Your guess: ${result.guess}`, `Real name: ${result.name}`, shareText].filter(Boolean).join('. ');
+  const shareText = result.score != null ? `${result.score}% guessed ${result.guess}` : '';
+  news.textContent = [`Your guess: ${result.guess}`, shareText, `Real name: ${result.name}`].filter(Boolean).join('. ');
 
   revealTimer = setTimeout(advanceFromReveal, REVEAL_MS);
 }
@@ -236,7 +234,7 @@ async function load() {
   syncControls();
   show('play');
   const sent = await ask('/api/people').catch(() => null);
-  if (!sent) fail("The portraits didn't load.");
+  if (!sent || !Array.isArray(sent.people)) fail("The portraits didn't load.");
   else if (!sent.people.length) fail('No portraits yet.', false);
   else {
     people = sent.people;
@@ -363,19 +361,16 @@ function summaryCard(entry) {
       )
     );
   }
-  const { guess, name, right, score, credit } = result;
-  const badge = right
-    ? make('span', 'status-chip right', '✓ Correct · +100')
-    : make('span', 'status-chip wrong', 'Missed');
-  const detailText = right
-    ? (exactKey(guess) === exactKey(name) ? 'Guessed right on the mark' : `You typed ${guess}`)
-    : [`You guessed ${guess}`, score !== null ? `${score}% said ${guess}` : ''].filter(Boolean).join(' · ');
+  const { guess, name, score, credit } = result;
+  const badge = score != null
+    ? make('span', 'status-chip agree', `${score}% agreed`)
+    : '';
 
-  return make('li', `card${right ? ' is-right' : ''}`,
+  return make('li', 'card',
     thumb,
     make('div', 'card-body',
-      make('div', 'card-top', make('p', 'card-name', name), badge),
-      make('p', 'card-detail', detailText),
+      make('div', 'card-top', make('p', 'card-name', guess), badge),
+      make('p', 'card-detail', `Real name: ${name}`),
       creditNode(credit)
     )
   );
@@ -388,18 +383,22 @@ function finish() {
 
   const total = history.length;
   const guessed = history.filter(item => !item.skipped);
-  const rightCount = guessed.filter(item => item.result.right).length;
+  const scored = guessed.filter(item => item.result.score !== null && item.result.score !== undefined);
   const skippedCount = total - guessed.length;
-  const points = rightCount * 100;
 
   if (!guessed.length) {
     $('count').textContent = `You skipped all ${total} portraits.`;
     $('subcount').textContent = 'Press Play again whenever you are ready to take a guess.';
+  } else if (scored.length) {
+    const avg = Math.round(scored.reduce((sum, item) => sum + item.result.score, 0) / scored.length);
+    const best = scored.reduce((a, b) => (b.result.score > a.result.score ? b : a));
+    $('count').textContent = `${avg}% average agreement`;
+    const parts = [`Top agreement: ${best.result.guess} (${best.result.score}%)`];
+    if (skippedCount > 0) parts.push(`${guessed.length} guessed · ${skippedCount} skipped`);
+    $('subcount').textContent = parts.join(' · ');
   } else {
-    $('count').textContent = `You got ${rightCount} of ${total} right.`;
-    $('subcount').textContent = skippedCount > 0
-      ? `${points} pts · ${guessed.length} guessed · ${skippedCount} skipped`
-      : `${points} pts · ${Math.round(100 * rightCount / total)}% accuracy`;
+    $('count').textContent = `You guessed ${guessed.length} of ${total} portraits.`;
+    $('subcount').textContent = skippedCount > 0 ? `${guessed.length} guessed · ${skippedCount} skipped` : 'Press Play again for another round.';
   }
 
   $('list').replaceChildren(...history.map(summaryCard));

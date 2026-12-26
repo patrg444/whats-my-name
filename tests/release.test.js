@@ -6,6 +6,11 @@ import { check } from '../tools/release-check.js';
 
 const person = { id: 'p1', cleared: true, name: 'Brelka', alsoRight: [], face: '/faces/a1.jpg', alt: 'Someone in a red coat' };
 const fine = { sample: false, people: [person], files: ['index.html', 'faces/a1.jpg'], privacy: '<p>Write to us.</p>' };
+const cleanInfra = {
+  wrangler: JSON.stringify({ name: 'whats-my-name', workers_dev: false }),
+  workerJs: 'export default { fetch(req) { return new Response("ok"); } };',
+  gameJs: 'console.log("normal url");'
+};
 
 test('the site as it is now passes the live release check with zero warnings or blockers', () => {
   const { status, stdout } = spawnSync(process.execPath, ['tools/release-check.js'], { encoding: 'utf8' });
@@ -15,6 +20,7 @@ test('the site as it is now passes the live release check with zero warnings or 
 
 test('each thing that is made up, missing or gives a name away is enough to stop it, and missing unaccented aliases are noted', () => {
   assert.deepEqual(check(fine), { wrong: [], look: [] });
+  assert.deepEqual(check({ ...fine, ...cleanInfra }), { wrong: [], look: [] });
   const { alsoRight: _, ...withoutAlsoRight } = person;
   assert.deepEqual(check({ ...fine, people: [withoutAlsoRight] }), { wrong: [], look: [] });
   const accentedOnly = { ...person, name: 'Kóvrik', alsoRight: [] };
@@ -22,7 +28,13 @@ test('each thing that is made up, missing or gives a name away is enough to stop
   const accentedWithAlias = { ...person, name: 'Kóvrik', alsoRight: ['Kovrik'] };
   assert.deepEqual(check({ ...fine, people: [accentedWithAlias] }), { wrong: [], look: [] });
   for (const change of [
-    { sample: true }, { files: ['faces/sample-3.svg'] }, { privacy: '<span data-missing>' }, { people: [] }, { people: [{ ...person, cleared: undefined }] }, { people: [person, person] },
-    { people: [{ ...person, face: '/faces/brelka.jpg' }] }, { people: [{ ...person, alt: 'BRÉLKA in a red coat' }] }, { people: [{ ...person, alsoRight: ['Red'] }] }
+    { sample: true }, { files: ['faces/sample-3.svg'] }, { files: ['ai-priors.json'] }, { files: ['data/ai-priors.json'] },
+    { privacy: '<span data-missing>' }, { people: [] }, { people: [{ ...person, cleared: undefined }] }, { people: [person, person] },
+    { people: [{ ...person, face: '/faces/brelka.jpg' }] }, { people: [{ ...person, alt: 'BRÉLKA in a red coat' }] }, { people: [{ ...person, alsoRight: ['Red'] }] },
+    { ...cleanInfra, wrangler: JSON.stringify({ workers_dev: true }) },
+    { ...cleanInfra, wrangler: '{}' },
+    { ...cleanInfra, wrangler: '{bad json' },
+    { ...cleanInfra, workerJs: "if (url.hostname.endsWith('.workers.dev')) return Response.redirect('https://namemyface.com');" },
+    { ...cleanInfra, gameJs: "if (location.hostname.endsWith('.workers.dev')) location.replace('https://namemyface.com');" }
   ]) assert.equal(check({ ...fine, ...change }).wrong.length, 1, JSON.stringify(change));
 });

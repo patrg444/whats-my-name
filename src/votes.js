@@ -34,11 +34,22 @@ const SCHEMA = `
     image_jpeg BLOB NOT NULL,
     stripe_session_id TEXT,
     stripe_customer_id TEXT,
-    stripe_subscription_id TEXT
+    stripe_subscription_id TEXT,
+    ai_priors TEXT
   );
   CREATE INDEX IF NOT EXISTS profiles_owner_idx ON profiles (owner_token);
   CREATE INDEX IF NOT EXISTS profiles_status_idx ON profiles (status);
 `;
+
+function parseStoredAiPriors(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 
 export function openVotes(file = ':memory:') {
   if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
@@ -46,6 +57,10 @@ export function openVotes(file = ':memory:') {
   db.exec('PRAGMA busy_timeout = 5000;');
   if (file !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
   db.exec(SCHEMA);
+  const profileCols = db.prepare('PRAGMA table_info(profiles)').all();
+  if (!profileCols.some(col => col.name === 'ai_priors')) {
+    db.exec('ALTER TABLE profiles ADD COLUMN ai_priors TEXT');
+  }
 
   const others = column => db.prepare(`SELECT COUNT(*) AS voters, COALESCE(SUM(${column} = ?), 0) AS same
     FROM guesses WHERE vote = 1 AND person = ? AND player <> ?`);
@@ -55,16 +70,18 @@ export function openVotes(file = ':memory:') {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
 
   const insertProfile = db.prepare(`INSERT INTO profiles
-    (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg, ai_priors)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const findActiveProfiles = db.prepare(`
-    SELECT p.id, p.name, p.also_right, p.plan, p.status, p.created_at,
+    SELECT p.id, p.name, p.also_right, p.plan, p.status, p.created_at, p.ai_priors,
            (SELECT COUNT(*) FROM guesses g WHERE g.person = p.id AND g.vote = 1) AS vote_count
     FROM profiles p
     WHERE p.status = 'active'
     ORDER BY vote_count ASC, p.created_at DESC
   `);
   const findPhoto = db.prepare(`SELECT image_jpeg FROM profiles WHERE id = ? AND status IN ('active', 'pending', 'paused')`);
+  const findAiPriors = db.prepare(`SELECT ai_priors FROM profiles WHERE id = ?`);
+  const updateAiPriors = db.prepare(`UPDATE profiles SET ai_priors = ?, updated_at = ? WHERE id = ?`);
   const findByOwner = db.prepare(`SELECT id, created_at, updated_at, name, also_right, plan, status, stripe_subscription_id
     FROM profiles WHERE owner_token = ? AND status <> 'removed' ORDER BY created_at DESC`);
   const votesForPerson = db.prepare(`SELECT typed, exact, loose FROM guesses WHERE person = ? AND vote = 1 ORDER BY number ASC`);
@@ -80,7 +97,7 @@ export function openVotes(file = ':memory:') {
       db.exec('BEGIN IMMEDIATE');
       try {
         const { voters, same } = groupAccents ? tally.loose.get(loose, person.id, player) : tally.exact.get(exact, person.id, player);
-        const result = score({ person, guess: typed, voters, same, minVotes });
+        const result = score({ person, guess: typed, voters, same, minVotes, groupAccents });
         const vote = by === 'player' && !voted.get(person.id, player);
         add.run(new Date().toISOString(), person.id, player, by, typed, exact, loose, Number(vote), Number(result.right), result.score);
         db.exec('COMMIT');
@@ -91,13 +108,13 @@ export function openVotes(file = ':memory:') {
       }
     },
 
-    createProfileDraft({ id, ownerToken, name, alsoRight, plan, imageBytes, status = 'pending' }) {
+    createProfileDraft({ id, ownerToken, name, alsoRight, plan, imageBytes, status = 'pending', aiPriors = null }) {
       const now = new Date().toISOString();
-      insertProfile.run(id, now, now, ownerToken, name, JSON.stringify(alsoRight), plan, status, imageBytes);
+      insertProfile.run(id, now, now, ownerToken, name, JSON.stringify(alsoRight), plan, status, imageBytes, aiPriors ? JSON.stringify(aiPriors) : null);
       return { id, status, createdAt: now };
     },
 
-    swapSubscriberPhoto({ ownerToken, newId, name, alsoRight, imageBytes }) {
+    swapSubscriberPhoto({ ownerToken, newId, name, alsoRight, imageBytes, aiPriors = null }) {
       const existing = findByOwner.all(ownerToken).find(row => row.plan === 'monthly' && row.status === 'active');
       if (!existing) return null;
       const now = new Date().toISOString();
@@ -105,9 +122,9 @@ export function openVotes(file = ':memory:') {
       try {
         db.prepare(`UPDATE profiles SET status = 'paused', updated_at = ? WHERE id = ?`).run(now, existing.id);
         db.prepare(`INSERT INTO profiles
-          (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg, stripe_subscription_id)
-          VALUES (?, ?, ?, ?, ?, ?, 'monthly', 'active', ?, ?)`)
-          .run(newId, now, now, ownerToken, name, JSON.stringify(alsoRight), imageBytes, existing.stripe_subscription_id);
+          (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg, stripe_subscription_id, ai_priors)
+          VALUES (?, ?, ?, ?, ?, ?, 'monthly', 'active', ?, ?, ?)`)
+          .run(newId, now, now, ownerToken, name, JSON.stringify(alsoRight), imageBytes, existing.stripe_subscription_id, aiPriors ? JSON.stringify(aiPriors) : null);
         db.exec('COMMIT');
         return { id: newId, status: 'active' };
       } catch (err) {
@@ -135,6 +152,15 @@ export function openVotes(file = ':memory:') {
       return row ? new Uint8Array(row.image_jpeg) : null;
     },
 
+    getProfileAiPriors(id) {
+      const row = findAiPriors.get(id);
+      return row ? parseStoredAiPriors(row.ai_priors) : null;
+    },
+
+    setProfileAiPriors(id, priors) {
+      return updateAiPriors.run(priors ? JSON.stringify(priors) : null, new Date().toISOString(), id).changes > 0;
+    },
+
     activeProfiles() {
       return findActiveProfiles.all().map(row => ({
         id: row.id,
@@ -145,7 +171,8 @@ export function openVotes(file = ':memory:') {
         alt: 'Community portrait submitted for first-name evaluation',
         width: 800,
         height: 1000,
-        community: true
+        community: true,
+        aiPriors: parseStoredAiPriors(row.ai_priors)
       }));
     },
 

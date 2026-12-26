@@ -85,10 +85,10 @@ function readBody(req, limit = 10_000) {
 }
 
 /** Port 0 is any free port. Guesses are kept in memory unless GUESSES_FILE names a file. */
-export async function startServer({ port = 0, host, env = {}, deck = madeUp } = {}) {
+export async function startServer({ port = 0, host, env = {}, deck = madeUp, ai = null } = {}) {
   const listenHost = host ?? env.HOST ?? '127.0.0.1';
   const settings = readSettings(env), votes = openVotes(env.GUESSES_FILE), site = readSite();
-  const app = createApp({ ...deck, people: settings.people === 'none' ? [] : deck.people, votes, settings });
+  const app = createApp({ ...deck, people: settings.people === 'none' ? [] : deck.people, votes, settings, ai });
 
   async function answer(req, res) {
     if (!['GET', 'HEAD', 'POST'].includes(req.method)) { res.writeHead(405, { ...HEADERS, Allow: 'GET, HEAD, POST' }).end(); return; }

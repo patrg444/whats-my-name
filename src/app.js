@@ -1,5 +1,6 @@
 // Core HTTP application shared by local Node server and Cloudflare Worker + Durable Object.
 import { exactKey, isName, written } from '../public/names.js';
+import { ensureProfileAiPriors } from './ai.js';
 import { whole } from './score.js';
 import { verifyStripeWebhook } from './stripe.js';
 
@@ -66,7 +67,8 @@ export function createApp({
     stripeSingleUrl = '',
     stripeMonthlyUrl = '',
     stripeWebhookSecret = ''
-  }
+  },
+  ai = null
 }) {
   const basePeople = all.filter(({ cleared }) => cleared === true);
   const fullPool = () => [...(votes.activeProfiles?.() ?? []), ...basePeople];
@@ -90,6 +92,19 @@ export function createApp({
     if (typeof player !== 'string' || !HEX_32.test(player)) return json({ error: 'No player.' }, 400);
     const person = fullPool().find(one => one.id === id);
     if (!person) return json({ error: 'Nobody by that id.' }, 404);
+    if (person.community && !person.aiPriors) {
+      const storedPriors = votes.getProfileAiPriors?.(person.id) ?? null;
+      if (storedPriors) {
+        person.aiPriors = storedPriors;
+      } else if (ai) {
+        const bytes = votes.photoBytes?.(person.id);
+        const priors = bytes ? await ensureProfileAiPriors({ ai, imageBytes: bytes, personId: person.id }) : null;
+        if (priors) {
+          votes.setProfileAiPriors?.(person.id, priors);
+          person.aiPriors = priors;
+        }
+      }
+    }
     const { right, score } = votes.take({ person, player, by: guessesBy, typed, groupAccents, minVotes });
     return json({ guess: written(typed), name: person.name, right, score: whole(score), ...(person.credit && { credit: person.credit }) });
   }
@@ -122,7 +137,8 @@ export function createApp({
     const name = written(rawName);
     const alsoRight = parseAliases(rawAliases, name);
     const id = randomProfileId();
-    votes.createProfileDraft({ id, ownerToken, name, alsoRight, plan, imageBytes, status: 'pending' });
+    const aiPriors = ai ? await ensureProfileAiPriors({ ai, imageBytes, personId: id }) : null;
+    votes.createProfileDraft({ id, ownerToken, name, alsoRight, plan, imageBytes, status: 'pending', aiPriors });
 
     const baseLink = plan === 'monthly' ? stripeMonthlyUrl : stripeSingleUrl;
     const checkoutUrl = baseLink
@@ -147,7 +163,8 @@ export function createApp({
     const name = written(rawName);
     const alsoRight = parseAliases(rawAliases, name);
     const newId = randomProfileId();
-    const swapped = votes.swapSubscriberPhoto({ ownerToken, newId, name, alsoRight, imageBytes });
+    const aiPriors = ai ? await ensureProfileAiPriors({ ai, imageBytes, personId: newId }) : null;
+    const swapped = votes.swapSubscriberPhoto({ ownerToken, newId, name, alsoRight, imageBytes, aiPriors });
     if (!swapped) return json({ error: 'No active monthly Unlimited Pass found for this browser.' }, 403);
     return json({ id: newId, status: 'active' });
   }
