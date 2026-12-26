@@ -11,6 +11,7 @@ import {
   utcNextMidnight,
   utcToday
 } from './daily.js';
+import { ML_CONSENT_VERSION } from './evaluation.js';
 import { REASONS } from './review.js';
 import { whole } from './score.js';
 import { sameSecret, verifyStripeWebhook } from './stripe.js';
@@ -287,11 +288,15 @@ export function createApp({
     if (text.length > LONGEST_PROFILE_REQ) return json({ error: 'Too long.' }, 413);
     let body = null;
     try { body = JSON.parse(text); } catch { /* handled below */ }
-    const { ownerToken, name: rawName, alsoRight: rawAliases, plan, imageBase64, aiConsent } = body ?? {};
+    const { ownerToken, name: rawName, alsoRight: rawAliases, plan, imageBase64, aiConsent, mlConsent } = body ?? {};
     if (typeof ownerToken !== 'string' || !HEX_32.test(ownerToken)) return json({ error: 'Invalid owner token.' }, 400);
     if (typeof rawName !== 'string' || rawName.length > LONGEST_GUESS || !isName(rawName)) return json({ error: 'Enter a valid first name.' }, 400);
     if (!['free', 'single', 'monthly'].includes(plan)) return json({ error: 'Choose free, single, or monthly plan.' }, 400);
     if (!agreed(body)) return json({ error: NOT_AGREED }, 400);
+    if (mlConsent !== undefined && typeof mlConsent !== 'boolean') {
+      return json({ error: 'mlConsent must be true or false.' }, 400);
+    }
+    const optedInMl = mlConsent === true;
     if (plan === 'monthly' && !monthlyOffered) return json({ error: "The monthly pass isn't available right now. Choose another option." }, 400);
     const imageBytes = decodeJpegBase64(imageBase64);
     if (!imageBytes) return json({ error: 'Upload a valid cropped JPEG portrait under 350 KB.' }, 400);
@@ -305,9 +310,28 @@ export function createApp({
     const id = randomProfileId();
     const needsPayment = plan !== 'free' && !(plan === 'single' && votes.useReplacement(ownerToken));
     votes.saveConsent({ id, version: CONSENT.version, ai: aiConsent === true });
-    votes.createProfileDraft({ id, ownerToken, name, alsoRight, plan, imageBytes, status: needsPayment ? 'pending' : 'review' });
+    votes.createProfileDraft({
+      id,
+      ownerToken,
+      name,
+      alsoRight,
+      plan,
+      imageBytes,
+      status: needsPayment ? 'pending' : 'review',
+      mlConsent: optedInMl,
+      mlConsentVersion: ML_CONSENT_VERSION
+    });
     if (!needsPayment) {
-      return json({ id, status: 'review', plan, checkoutUrl: null, guessUrl: `/guess/${id}`, resultsUrl: `/results/${id}` }, 201);
+      return json({
+        id,
+        status: 'review',
+        plan,
+        checkoutUrl: null,
+        guessUrl: `/guess/${id}`,
+        resultsUrl: `/results/${id}`,
+        mlConsent: optedInMl,
+        mlConsentVersion: optedInMl ? ML_CONSENT_VERSION : null
+      }, 201);
     }
 
     const baseLink = plan === 'monthly' ? stripeMonthlyUrl : stripeSingleUrl;
@@ -315,7 +339,14 @@ export function createApp({
       ? `${baseLink}${baseLink.includes('?') ? '&' : '?'}client_reference_id=${encodeURIComponent(id)}`
       : null;
 
-    return json({ id, status: 'pending', plan, checkoutUrl }, 201);
+    return json({
+      id,
+      status: 'pending',
+      plan,
+      checkoutUrl,
+      mlConsent: optedInMl,
+      mlConsentVersion: optedInMl ? ML_CONSENT_VERSION : null
+    }, 201);
   }
 
   async function swapPhoto(request) {
@@ -325,10 +356,14 @@ export function createApp({
     if (text.length > LONGEST_PROFILE_REQ) return json({ error: 'Too long.' }, 413);
     let body = null;
     try { body = JSON.parse(text); } catch { /* handled below */ }
-    const { ownerToken, name: rawName, alsoRight: rawAliases, imageBase64, aiConsent } = body ?? {};
+    const { ownerToken, name: rawName, alsoRight: rawAliases, imageBase64, aiConsent, mlConsent } = body ?? {};
     if (typeof ownerToken !== 'string' || !HEX_32.test(ownerToken)) return json({ error: 'Invalid owner token.' }, 400);
     if (typeof rawName !== 'string' || rawName.length > LONGEST_GUESS || !isName(rawName)) return json({ error: 'Enter a valid first name.' }, 400);
     if (!agreed(body)) return json({ error: NOT_AGREED }, 400);
+    if (mlConsent !== undefined && typeof mlConsent !== 'boolean') {
+      return json({ error: 'mlConsent must be true or false.' }, 400);
+    }
+    const optedInMl = mlConsent === true;
     const imageBytes = decodeJpegBase64(imageBase64);
     if (!imageBytes) return json({ error: 'Upload a valid cropped JPEG portrait under 350 KB.' }, 400);
 
@@ -339,7 +374,35 @@ export function createApp({
     const alsoRight = parseAliases(rawAliases, name);
     const newId = randomProfileId();
     votes.saveConsent({ id: newId, version: CONSENT.version, ai: aiConsent === true });
-    return json(votes.swapSubscriberPhoto({ ownerToken, newId, name, alsoRight, imageBytes }));
+    return json(votes.swapSubscriberPhoto({
+      ownerToken,
+      newId,
+      name,
+      alsoRight,
+      imageBytes,
+      mlConsent: optedInMl,
+      mlConsentVersion: ML_CONSENT_VERSION
+    }));
+  }
+
+  async function updateConsent(request) {
+    if (!/^application\/json\b/i.test(request.headers.get('Content-Type') ?? '')) return json({ error: 'Send JSON.' }, 415);
+    const text = await request.text();
+    if (text.length > LONGEST_GUESS_REQ) return json({ error: 'Too long.' }, 413);
+    let body = null;
+    try { body = JSON.parse(text); } catch { /* handled below */ }
+    const { id, ownerToken, mlConsent } = body ?? {};
+    if (typeof id !== 'string' || !/^u_[0-9a-f]{16}$/.test(id)) return json({ error: 'Invalid profile id.' }, 400);
+    if (typeof ownerToken !== 'string' || !HEX_32.test(ownerToken)) return json({ error: 'Invalid owner token.' }, 400);
+    if (typeof mlConsent !== 'boolean') return json({ error: 'mlConsent must be true or false.' }, 400);
+    const updated = votes.setProfileMlConsent?.({
+      id,
+      ownerToken,
+      mlConsent,
+      mlConsentVersion: ML_CONSENT_VERSION
+    }) ?? null;
+    if (!updated) return json({ error: 'Profile not found.' }, 404);
+    return json(updated);
   }
 
   async function removeProfile(request) {
@@ -429,6 +492,7 @@ export function createApp({
     '/api/profile': [['GET', 'HEAD'], getProfile],
     '/api/profile/draft': [['POST'], createDraft],
     '/api/profile/swap': [['POST'], swapPhoto],
+    '/api/profile/consent': [['POST'], updateConsent],
     '/api/profile/remove': [['POST'], removeProfile],
     '/api/review': [['GET', 'HEAD', 'POST'], review],
     '/api/stripe/webhook': [['POST'], stripeWebhook]

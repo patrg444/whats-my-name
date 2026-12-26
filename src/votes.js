@@ -4,9 +4,9 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { exactKey, looseKey } from '../public/names.js';
 import { buildDailyStatsResponse } from './daily.js';
-import { summarizeProfileEvaluation, summarizeTopGuesses } from './evaluation.js';
+import { ML_CONSENT_VERSION, sha256Hex, summarizeProfileEvaluation, summarizeTopGuesses } from './evaluation.js';
 import { ACTIVE_PASS, END_PASS, PASS_SETUP, START_PASS } from './passes.js';
-import { REVIEW_SETUP, reviewStore } from './review.js';
+import { ML_TOMBSTONE_SETUP, REVIEW_SETUP, initMlTombstones, reviewStore } from './review.js';
 import { score } from './score.js';
 
 const SCHEMA = `
@@ -39,7 +39,11 @@ const SCHEMA = `
     stripe_session_id TEXT,
     stripe_customer_id TEXT,
     stripe_subscription_id TEXT,
-    ai_priors TEXT
+    ai_priors TEXT,
+    ml_consent INTEGER NOT NULL DEFAULT 0,
+    ml_consent_version TEXT,
+    ml_consented_at TEXT,
+    ml_consent_revoked_at TEXT
   );
   CREATE INDEX IF NOT EXISTS profiles_owner_idx ON profiles (owner_token);
   CREATE INDEX IF NOT EXISTS profiles_status_idx ON profiles (status);
@@ -84,6 +88,21 @@ export function openVotes(file = ':memory:') {
   if (!profileCols.some(col => col.name === 'ai_priors')) {
     db.exec('ALTER TABLE profiles ADD COLUMN ai_priors TEXT');
   }
+  if (!profileCols.some(col => col.name === 'ml_consent')) {
+    db.exec('ALTER TABLE profiles ADD COLUMN ml_consent INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!profileCols.some(col => col.name === 'ml_consent_version')) {
+    db.exec('ALTER TABLE profiles ADD COLUMN ml_consent_version TEXT');
+  }
+  if (!profileCols.some(col => col.name === 'ml_consented_at')) {
+    db.exec('ALTER TABLE profiles ADD COLUMN ml_consented_at TEXT');
+  }
+  if (!profileCols.some(col => col.name === 'ml_consent_revoked_at')) {
+    db.exec('ALTER TABLE profiles ADD COLUMN ml_consent_revoked_at TEXT');
+  }
+  const runAll = (query, ...values) => db.prepare(query).all(...values);
+  for (const statement of ML_TOMBSTONE_SETUP) db.exec(statement);
+  initMlTombstones({ all: runAll });
   for (const statement of [...PASS_SETUP, ...REVIEW_SETUP]) db.exec(statement);
   const emptyLog = () => db.exec('PRAGMA wal_checkpoint(TRUNCATE);');  // until this runs, the database's side file can still hold a deleted photo
   emptyLog();
@@ -108,10 +127,10 @@ export function openVotes(file = ':memory:') {
   const topVotesStmt = db.prepare(`SELECT typed, exact, loose FROM guesses WHERE vote = 1 AND person = ? AND player <> ?`);
 
   const insertProfile = db.prepare(`INSERT INTO profiles
-    (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg, ai_priors)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg, ai_priors, ml_consent, ml_consent_version, ml_consented_at, ml_consent_revoked_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const findActiveProfiles = db.prepare(`
-    SELECT p.id, p.name, p.also_right, p.plan, p.status, p.created_at, p.ai_priors,
+    SELECT p.id, p.owner_token, p.name, p.also_right, p.plan, p.status, p.created_at, p.ai_priors,
            (SELECT COUNT(*) FROM guesses g WHERE g.person = p.id AND g.vote = 1) AS vote_count
     FROM profiles p
     WHERE p.status = 'active'
@@ -121,7 +140,8 @@ export function openVotes(file = ':memory:') {
   const countActiveFreeStmt = db.prepare(`SELECT COUNT(*) AS count FROM profiles WHERE owner_token = ? AND plan = 'free' AND status IN ('active', 'review')`);
   const findPhoto = db.prepare('SELECT image_jpeg FROM profiles WHERE id = ?');
   const updateAiPriors = db.prepare(`UPDATE profiles SET ai_priors = ?, updated_at = ? WHERE id = ?`);
-  const findByOwner = db.prepare(`SELECT id, created_at, updated_at, name, also_right, plan, status
+  const findByOwner = db.prepare(`SELECT id, created_at, updated_at, name, also_right, plan, status,
+      ml_consent, ml_consent_version, ml_consented_at, ml_consent_revoked_at
     FROM profiles WHERE owner_token = ? ORDER BY created_at DESC`);
   const votesForPerson = db.prepare(`SELECT typed, exact, loose FROM guesses WHERE person = ? AND vote = 1 ORDER BY number ASC`);
   const paidStmt = db.prepare(`UPDATE profiles
@@ -129,6 +149,39 @@ export function openVotes(file = ':memory:') {
     WHERE id = ? AND status = 'pending'`);
   const pauseBySubStmt = db.prepare(`UPDATE profiles SET status = 'paused', updated_at = ? WHERE stripe_subscription_id = ? AND status IN ('active', 'review')`);
   const startPass = db.prepare(START_PASS), endPass = db.prepare(END_PASS), activePass = db.prepare(ACTIVE_PASS);
+  const findCustomerForSubStmt = db.prepare(`SELECT stripe_customer_id FROM profiles
+    WHERE stripe_subscription_id = ? AND stripe_customer_id IS NOT NULL ORDER BY created_at DESC LIMIT 1`);
+  const grantMlConsentStmt = db.prepare(`UPDATE profiles
+    SET ml_consent = 1, ml_consent_version = ?, ml_consented_at = ?, ml_consent_revoked_at = NULL, updated_at = ?
+    WHERE id = ? AND owner_token = ?`);
+  const revokeMlConsentStmt = db.prepare(`UPDATE profiles
+    SET ml_consent = 0, ml_consent_revoked_at = ?, updated_at = ?
+    WHERE id = ? AND owner_token = ?`);
+  const listRevokedLinksStmt = db.prepare(`SELECT owner_token, stripe_customer_id, stripe_subscription_id
+    FROM profiles WHERE ml_consent_revoked_at IS NOT NULL`);
+  const listClusterLinksStmt = db.prepare(`SELECT owner_token, stripe_customer_id, stripe_subscription_id FROM profiles`);
+  const listTombstonesStmt = db.prepare(`SELECT key_hash FROM ml_revoked_tombstones`);
+  const getTombstoneSaltStmt = db.prepare(`SELECT value FROM tombstone_meta WHERE key = 'ml_tombstone_salt' LIMIT 1`);
+  const listConsentedProfilesStmt = db.prepare(`SELECT p.id, p.created_at, p.updated_at, p.owner_token, p.name, p.also_right, p.plan, p.status,
+      p.stripe_customer_id, p.stripe_subscription_id, p.ml_consent_version, p.ml_consented_at, length(p.image_jpeg) AS image_bytes
+    FROM profiles p
+    WHERE p.status IN ('active', 'paused')
+      AND EXISTS (SELECT 1 FROM photo_records r WHERE r.id = p.id AND r.approved_at IS NOT NULL)
+      AND p.ml_consent = 1
+      AND p.ml_consent_version IS NOT NULL
+      AND p.ml_consent_revoked_at IS NULL
+      AND length(p.image_jpeg) > 0
+    ORDER BY p.created_at ASC`);
+  const firstExposureVotesStmt = db.prepare(`SELECT g.number, g.time, g.player, g.typed, g.exact, g.loose
+    FROM guesses g
+    WHERE g.person = ?
+      AND g.vote = 1
+      AND g.guessed_by = 'player'
+      AND g.player <> ?
+      AND g.number = (
+        SELECT MIN(g2.number) FROM guesses g2 WHERE g2.person = g.person AND g2.player = g.player
+      )
+    ORDER BY g.number ASC`);
 
   const findDailyRun = db.prepare(`SELECT 1 FROM daily_runs WHERE date = ? AND mode = ? AND player = ? LIMIT 1`);
   const earliestDailyGuess = db.prepare(`SELECT is_right, score, score_source FROM guesses WHERE person = ? AND player = ? AND time >= ? ORDER BY number ASC LIMIT 1`);
@@ -139,7 +192,7 @@ export function openVotes(file = ':memory:') {
     FROM daily_runs WHERE date = ? AND mode = ?`);
 
   return {
-    ...reviewStore({ all: (query, ...values) => db.prepare(query).all(...values), transaction, erased: emptyLog }),
+    ...reviewStore({ all: runAll, transaction, erased: emptyLog }),
 
     take({ person, player, by, typed, groupAccents, minVotes }) {
       const exact = exactKey(typed), loose = looseKey(typed);
@@ -147,7 +200,8 @@ export function openVotes(file = ':memory:') {
       try {
         const { voters, same } = groupAccents ? tally.loose.get(loose, person.id, player) : tally.exact.get(exact, person.id, player);
         const result = score({ person, guess: typed, voters, same, minVotes, groupAccents });
-        const vote = by === 'player' && !voted.get(person.id, player);
+        const isSelf = Boolean(person.ownerToken && person.ownerToken === player);
+        const vote = by === 'player' && !isSelf && !voted.get(person.id, player);
         add.run(new Date().toISOString(), person.id, player, by, typed, exact, loose, Number(vote), Number(result.right), result.score, result.source);
         db.exec('COMMIT');
         return result;
@@ -162,22 +216,55 @@ export function openVotes(file = ':memory:') {
       return summarizeTopGuesses(voteRows, { groupAccents, limit });
     },
 
-    createProfileDraft({ id, ownerToken, name, alsoRight, plan, imageBytes, status = 'pending', aiPriors = null }) {
+    createProfileDraft({ id, ownerToken, name, alsoRight, plan, imageBytes, status = 'pending', aiPriors = null, mlConsent = false, mlConsentVersion = ML_CONSENT_VERSION }) {
       const now = new Date().toISOString();
-      insertProfile.run(id, now, now, ownerToken, name, JSON.stringify(alsoRight), plan, status, imageBytes, aiPriors ? JSON.stringify(aiPriors) : null);
-      return { id, status, createdAt: now };
+      const optedIn = mlConsent === true;
+      insertProfile.run(
+        id,
+        now,
+        now,
+        ownerToken,
+        name,
+        JSON.stringify(alsoRight),
+        plan,
+        status,
+        imageBytes,
+        aiPriors ? JSON.stringify(aiPriors) : null,
+        optedIn ? 1 : 0,
+        optedIn ? mlConsentVersion : null,
+        optedIn ? now : null,
+        null
+      );
+      return { id, status, createdAt: now, mlConsent: optedIn, mlConsentVersion: optedIn ? mlConsentVersion : null };
     },
 
     /** The photo that is live stays live until this one is approved. */
-    swapSubscriberPhoto({ ownerToken, newId, name, alsoRight, imageBytes }) {
+    swapSubscriberPhoto({ ownerToken, newId, name, alsoRight, imageBytes, aiPriors = null, mlConsent = false, mlConsentVersion = ML_CONSENT_VERSION }) {
       const pass = activePass.get(ownerToken);
       if (!pass) return null;
       const now = new Date().toISOString();
+      const optedIn = mlConsent === true;
+      const customerRow = findCustomerForSubStmt.get(pass.subscription_id);
+      const stripeCustomerId = customerRow?.stripe_customer_id ?? null;
       db.prepare(`INSERT INTO profiles
-        (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg, stripe_subscription_id)
-        VALUES (?, ?, ?, ?, ?, ?, 'monthly', 'review', ?, ?)`)
-        .run(newId, now, now, ownerToken, name, JSON.stringify(alsoRight), imageBytes, pass.subscription_id);
-      return { id: newId, status: 'review' };
+        (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg, stripe_customer_id, stripe_subscription_id, ai_priors, ml_consent, ml_consent_version, ml_consented_at, ml_consent_revoked_at)
+        VALUES (?, ?, ?, ?, ?, ?, 'monthly', 'review', ?, ?, ?, ?, ?, ?, ?, NULL)`)
+        .run(
+          newId,
+          now,
+          now,
+          ownerToken,
+          name,
+          JSON.stringify(alsoRight),
+          imageBytes,
+          stripeCustomerId,
+          pass.subscription_id,
+          aiPriors ? JSON.stringify(aiPriors) : null,
+          optedIn ? 1 : 0,
+          optedIn ? mlConsentVersion : null,
+          optedIn ? now : null
+        );
+      return { id: newId, status: 'review', mlConsent: optedIn, mlConsentVersion: optedIn ? mlConsentVersion : null };
     },
 
     /** Only a photo still waiting for payment moves on: Stripe can repeat a notice, and that must not bring back one that was swapped out or cancelled. */
@@ -218,9 +305,25 @@ export function openVotes(file = ':memory:') {
       return updateAiPriors.run(priors ? JSON.stringify(priors) : null, new Date().toISOString(), id).changes > 0;
     },
 
+    setProfileMlConsent({ id, ownerToken, mlConsent, mlConsentVersion = ML_CONSENT_VERSION }) {
+      const now = new Date().toISOString();
+      const optedIn = mlConsent === true;
+      const info = optedIn
+        ? grantMlConsentStmt.run(mlConsentVersion, now, now, id, ownerToken)
+        : revokeMlConsentStmt.run(now, now, id, ownerToken);
+      if (!info.changes) return null;
+      return {
+        id,
+        mlConsent: optedIn,
+        mlConsentVersion: optedIn ? mlConsentVersion : null,
+        updatedAt: now
+      };
+    },
+
     activeProfiles() {
       return findActiveProfiles.all().map(row => ({
         id: row.id,
+        ownerToken: row.owner_token,
         cleared: true,
         name: row.name,
         alsoRight: JSON.parse(row.also_right || '[]'),
@@ -243,12 +346,101 @@ export function openVotes(file = ':memory:') {
             alsoRight: JSON.parse(row.also_right || '[]'),
             plan: row.plan,
             status: row.status,
-            createdAt: row.created_at
+            createdAt: row.created_at,
+            mlConsent: Number(row.ml_consent) === 1,
+            mlConsentVersion: row.ml_consent_version ?? null,
+            mlConsentedAt: row.ml_consented_at ?? null,
+            mlConsentRevokedAt: row.ml_consent_revoked_at ?? null
           },
           voteRows,
           groupAccents
         });
       });
+    },
+
+    consentedCalibrationDataset({ minVotes = 30 } = {}) {
+      const revokedOwners = new Set();
+      const revokedCustomers = new Set();
+      const revokedSubs = new Set();
+      for (const rev of listRevokedLinksStmt.all()) {
+        if (rev.owner_token) revokedOwners.add(rev.owner_token);
+        if (rev.stripe_customer_id) revokedCustomers.add(rev.stripe_customer_id);
+        if (rev.stripe_subscription_id) revokedSubs.add(rev.stripe_subscription_id);
+      }
+
+      const tombstoneHashes = new Set(listTombstonesStmt.all().map(r => r.key_hash));
+      const salt = getTombstoneSaltStmt.get()?.value ?? '';
+      if (tombstoneHashes.size > 0 && !salt) {
+        throw new Error('Cannot evaluate ML revocation tombstones: ml_tombstone_salt is missing.');
+      }
+      const isTombstoned = (ns, val) => Boolean(val && tombstoneHashes.size > 0 && tombstoneHashes.has(sha256Hex(`${salt}:${ns}:${val}`)));
+
+      // Propagate cluster-level revocation transitively across active/paused/pending profile rows.
+      const clusterRows = listClusterLinksStmt.all();
+      let changed = true;
+      while (changed) {
+        changed = false;
+        for (const r of clusterRows) {
+          const hit =
+            revokedOwners.has(r.owner_token) ||
+            (r.stripe_customer_id && revokedCustomers.has(r.stripe_customer_id)) ||
+            (r.stripe_subscription_id && revokedSubs.has(r.stripe_subscription_id)) ||
+            isTombstoned('owner_token', r.owner_token) ||
+            isTombstoned('stripe_customer_id', r.stripe_customer_id) ||
+            isTombstoned('stripe_subscription_id', r.stripe_subscription_id);
+          if (!hit) continue;
+          if (r.owner_token && !revokedOwners.has(r.owner_token)) { revokedOwners.add(r.owner_token); changed = true; }
+          if (r.stripe_customer_id && !revokedCustomers.has(r.stripe_customer_id)) { revokedCustomers.add(r.stripe_customer_id); changed = true; }
+          if (r.stripe_subscription_id && !revokedSubs.has(r.stripe_subscription_id)) { revokedSubs.add(r.stripe_subscription_id); changed = true; }
+        }
+      }
+
+      const portraits = [];
+      for (const row of listConsentedProfilesStmt.all()) {
+        if (
+          revokedOwners.has(row.owner_token) ||
+          (row.stripe_customer_id && revokedCustomers.has(row.stripe_customer_id)) ||
+          (row.stripe_subscription_id && revokedSubs.has(row.stripe_subscription_id))
+        ) {
+          continue;
+        }
+        const guesses = firstExposureVotesStmt.all(row.id, row.owner_token).map(g => ({
+          number: Number(g.number),
+          time: g.time,
+          player: g.player,
+          typed: g.typed,
+          exact: g.exact,
+          loose: g.loose
+        }));
+        portraits.push({
+          id: row.id,
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+          ownerToken: row.owner_token,
+          stripeCustomerId: row.stripe_customer_id ?? null,
+          stripeSubscriptionId: row.stripe_subscription_id ?? null,
+          name: row.name,
+          alsoRight: JSON.parse(row.also_right || '[]'),
+          plan: row.plan,
+          status: row.status,
+          mlConsentVersion: row.ml_consent_version,
+          mlConsentedAt: row.ml_consented_at,
+          imageByteLength: Number(row.image_bytes),
+          firstExposureGuessCount: guesses.length,
+          meetsMinVotes: guesses.length >= minVotes,
+          guesses
+        });
+      }
+
+      const eligiblePortraitsAtMinVotes = portraits.filter(p => p.meetsMinVotes).length;
+      return {
+        consentVersion: ML_CONSENT_VERSION,
+        minVotes,
+        totalConsentedPortraits: portraits.length,
+        eligiblePortraitsAtMinVotes,
+        revokedTombstoneCount: tombstoneHashes.size,
+        portraits
+      };
     },
 
     completeDailyRun({ date, mode, player, dailyIds }) {
