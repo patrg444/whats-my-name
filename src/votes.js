@@ -5,6 +5,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { exactKey, looseKey } from '../public/names.js';
 import { buildDailyStatsResponse } from './daily.js';
 import { summarizeProfileEvaluation, summarizeTopGuesses } from './evaluation.js';
+import { ACTIVE_PASS, END_PASS, PASS_SETUP, START_PASS } from './passes.js';
+import { REVIEW_SETUP, reviewStore } from './review.js';
 import { score } from './score.js';
 
 const SCHEMA = `
@@ -72,6 +74,7 @@ export function openVotes(file = ':memory:') {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA busy_timeout = 5000;');
   if (file !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
+  db.exec('PRAGMA secure_delete = ON;');                   // a deleted photo is overwritten in the file, not just forgotten
   db.exec(SCHEMA);
   const guessCols = db.prepare('PRAGMA table_info(guesses)').all();
   if (!guessCols.some(col => col.name === 'score_source')) {
@@ -81,6 +84,20 @@ export function openVotes(file = ':memory:') {
   if (!profileCols.some(col => col.name === 'ai_priors')) {
     db.exec('ALTER TABLE profiles ADD COLUMN ai_priors TEXT');
   }
+  for (const statement of [...PASS_SETUP, ...REVIEW_SETUP]) db.exec(statement);
+  const emptyLog = () => db.exec('PRAGMA wal_checkpoint(TRUNCATE);');  // until this runs, the database's side file can still hold a deleted photo
+  emptyLog();
+  const transaction = work => {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = work();
+      db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  };
 
   const others = column => db.prepare(`SELECT COUNT(*) AS voters, COALESCE(SUM(${column} = ?), 0) AS same
     FROM guesses WHERE vote = 1 AND person = ? AND player <> ?`);
@@ -101,18 +118,17 @@ export function openVotes(file = ':memory:') {
     ORDER BY CASE WHEN p.plan IN ('single', 'monthly') THEN 0 ELSE 1 END ASC, vote_count ASC, p.created_at DESC
   `);
   const findProfileStatus = db.prepare(`SELECT status FROM profiles WHERE id = ? LIMIT 1`);
-  const countActiveFreeStmt = db.prepare(`SELECT COUNT(*) AS count FROM profiles WHERE owner_token = ? AND plan = 'free' AND status = 'active'`);
-  const findPhoto = db.prepare(`SELECT image_jpeg FROM profiles WHERE id = ? AND status IN ('active', 'pending', 'paused')`);
-  const findAiPriors = db.prepare(`SELECT ai_priors FROM profiles WHERE id = ?`);
+  const countActiveFreeStmt = db.prepare(`SELECT COUNT(*) AS count FROM profiles WHERE owner_token = ? AND plan = 'free' AND status IN ('active', 'review')`);
+  const findPhoto = db.prepare('SELECT image_jpeg FROM profiles WHERE id = ?');
   const updateAiPriors = db.prepare(`UPDATE profiles SET ai_priors = ?, updated_at = ? WHERE id = ?`);
-  const findByOwner = db.prepare(`SELECT id, created_at, updated_at, name, also_right, plan, status, stripe_subscription_id
-    FROM profiles WHERE owner_token = ? AND status <> 'removed' ORDER BY created_at DESC`);
+  const findByOwner = db.prepare(`SELECT id, created_at, updated_at, name, also_right, plan, status
+    FROM profiles WHERE owner_token = ? ORDER BY created_at DESC`);
   const votesForPerson = db.prepare(`SELECT typed, exact, loose FROM guesses WHERE person = ? AND vote = 1 ORDER BY number ASC`);
-  const activateStmt = db.prepare(`UPDATE profiles
-    SET status = 'active', updated_at = ?, stripe_session_id = ?, stripe_customer_id = COALESCE(?, stripe_customer_id), stripe_subscription_id = COALESCE(?, stripe_subscription_id)
-    WHERE id = ? AND status <> 'removed'`);
-  const pauseBySubStmt = db.prepare(`UPDATE profiles SET status = 'paused', updated_at = ? WHERE stripe_subscription_id = ? AND status = 'active'`);
-  const removeOwnerStmt = db.prepare(`UPDATE profiles SET status = 'removed', updated_at = ? WHERE id = ? AND owner_token = ?`);
+  const paidStmt = db.prepare(`UPDATE profiles
+    SET status = 'review', updated_at = ?, stripe_session_id = ?, stripe_customer_id = COALESCE(?, stripe_customer_id), stripe_subscription_id = COALESCE(?, stripe_subscription_id)
+    WHERE id = ? AND status = 'pending'`);
+  const pauseBySubStmt = db.prepare(`UPDATE profiles SET status = 'paused', updated_at = ? WHERE stripe_subscription_id = ? AND status IN ('active', 'review')`);
+  const startPass = db.prepare(START_PASS), endPass = db.prepare(END_PASS), activePass = db.prepare(ACTIVE_PASS);
 
   const findDailyRun = db.prepare(`SELECT 1 FROM daily_runs WHERE date = ? AND mode = ? AND player = ? LIMIT 1`);
   const earliestDailyGuess = db.prepare(`SELECT is_right, score, score_source FROM guesses WHERE person = ? AND player = ? AND time >= ? ORDER BY number ASC LIMIT 1`);
@@ -123,6 +139,8 @@ export function openVotes(file = ':memory:') {
     FROM daily_runs WHERE date = ? AND mode = ?`);
 
   return {
+    ...reviewStore({ all: (query, ...values) => db.prepare(query).all(...values), transaction, erased: emptyLog }),
+
     take({ person, player, by, typed, groupAccents, minVotes }) {
       const exact = exactKey(typed), loose = looseKey(typed);
       db.exec('BEGIN IMMEDIATE');
@@ -150,37 +168,34 @@ export function openVotes(file = ':memory:') {
       return { id, status, createdAt: now };
     },
 
-    swapSubscriberPhoto({ ownerToken, newId, name, alsoRight, imageBytes, aiPriors = null }) {
-      const existing = findByOwner.all(ownerToken).find(row => row.plan === 'monthly' && row.status === 'active');
-      if (!existing) return null;
+    /** The photo that is live stays live until this one is approved. */
+    swapSubscriberPhoto({ ownerToken, newId, name, alsoRight, imageBytes }) {
+      const pass = activePass.get(ownerToken);
+      if (!pass) return null;
       const now = new Date().toISOString();
-      db.exec('BEGIN IMMEDIATE');
-      try {
-        db.prepare(`UPDATE profiles SET status = 'paused', updated_at = ? WHERE id = ?`).run(now, existing.id);
-        db.prepare(`INSERT INTO profiles
-          (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg, stripe_subscription_id, ai_priors)
-          VALUES (?, ?, ?, ?, ?, ?, 'monthly', 'active', ?, ?, ?)`)
-          .run(newId, now, now, ownerToken, name, JSON.stringify(alsoRight), imageBytes, existing.stripe_subscription_id, aiPriors ? JSON.stringify(aiPriors) : null);
-        db.exec('COMMIT');
-        return { id: newId, status: 'active' };
-      } catch (err) {
-        db.exec('ROLLBACK');
-        throw err;
-      }
+      db.prepare(`INSERT INTO profiles
+        (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg, stripe_subscription_id)
+        VALUES (?, ?, ?, ?, ?, ?, 'monthly', 'review', ?, ?)`)
+        .run(newId, now, now, ownerToken, name, JSON.stringify(alsoRight), imageBytes, pass.subscription_id);
+      return { id: newId, status: 'review' };
     },
 
-    activateProfile({ id, sessionId, customerId = null, subscriptionId = null }) {
-      const info = activateStmt.run(new Date().toISOString(), sessionId, customerId, subscriptionId, id);
-      return info.changes > 0;
+    /** Only a photo still waiting for payment moves on: Stripe can repeat a notice, and that must not bring back one that was swapped out or cancelled. */
+    markPaid({ id, sessionId, customerId = null, subscriptionId = null }) {
+      const now = new Date().toISOString();
+      const moved = paidStmt.run(now, sessionId, customerId, subscriptionId, id).changes > 0;
+      if (subscriptionId) startPass.run(subscriptionId, now, now, id);
+      return moved;
     },
 
+    hasActivePass: ownerToken => Boolean(activePass.get(ownerToken)),
+
+    /** The subscription is over: the pass ends, and its photos are paused, live or still waiting for approval. */
     pauseSubscription(subscriptionId) {
       if (!subscriptionId) return false;
-      return pauseBySubStmt.run(new Date().toISOString(), subscriptionId).changes > 0;
-    },
-
-    removeProfile({ id, ownerToken }) {
-      return removeOwnerStmt.run(new Date().toISOString(), id, ownerToken).changes > 0;
+      const now = new Date().toISOString();
+      const ended = endPass.run(now, subscriptionId).changes > 0;
+      return pauseBySubStmt.run(now, subscriptionId).changes > 0 || ended;
     },
 
     profileStatus(id) {
@@ -188,6 +203,7 @@ export function openVotes(file = ':memory:') {
       return row ? row.status : null;
     },
 
+    /** The ones waiting for approval count too. */
     countActiveFreeProfiles(ownerToken) {
       const row = countActiveFreeStmt.get(ownerToken);
       return Number(row?.count ?? 0);
@@ -196,11 +212,6 @@ export function openVotes(file = ':memory:') {
     photoBytes(id) {
       const row = findPhoto.get(id);
       return row ? new Uint8Array(row.image_jpeg) : null;
-    },
-
-    getProfileAiPriors(id) {
-      const row = findAiPriors.get(id);
-      return row ? parseStoredAiPriors(row.ai_priors) : null;
     },
 
     setProfileAiPriors(id, priors) {

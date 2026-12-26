@@ -1,4 +1,6 @@
 // Dedicated private owner results page (/results/:id).
+import { STAGES, showPhoto, whyGone } from '/photo.js';
+
 const $ = id => document.getElementById(id);
 const banner = $('results-banner');
 const loadingEl = $('results-loading');
@@ -86,16 +88,13 @@ async function copyText(text) {
 }
 
 function renderResults(item) {
-  const statusLabel = item.status === 'active'
-    ? '● Live in rotation'
-    : (item.status === 'pending' ? 'Awaiting Stripe checkout' : 'Paused');
-  const statusClass = item.status === 'active' ? 'right' : (item.status === 'pending' ? 'agree' : 'skip');
+  const stage = STAGES[item.status] ?? STAGES.paused;
   const planText = item.plan === 'monthly'
     ? 'Unlimited Pass'
     : (item.plan === 'single' ? 'Single Priority' : 'Free Community');
 
   const thumb = make('img', 'eval-thumb');
-  thumb.src = item.face;
+  showPhoto(thumb, item.face, activeKey);
   thumb.alt = `Submitted portrait for ${item.name}`;
   thumb.width = 800;
   thumb.height = 1000;
@@ -188,7 +187,7 @@ function renderResults(item) {
     bars.append(make('li', rowClass, make('div', 'rank-top', label, stat), meter));
   });
 
-  const emptyNote = !item.breakdown.length
+  const emptyNote = !item.breakdown.length && item.status === 'active'
     ? make('p', 'muted-copy', '0 guesses recorded yet. Share your /guess/ link with friends or wait for Community Faces players to vote!')
     : '';
 
@@ -196,9 +195,9 @@ function renderResults(item) {
     make('div', 'eval-card-head',
       thumb,
       make('div', 'eval-card-meta',
-        make('div', 'eval-chips', make('span', `status-chip ${statusClass}`, statusLabel), make('span', 'status-chip skip', planText)),
+        make('div', 'eval-chips', make('span', `status-chip ${stage.tone}`, stage.label), make('span', 'status-chip skip', planText)),
         make('h1', 'eval-headline', item.headline),
-        statsLine,
+        item.status === 'active' || item.voters ? statsLine : '',
         item.alsoRight.length ? make('p', 'muted-copy', `Also accepted: ${item.alsoRight.join(', ')}`) : ''
       )
     ),
@@ -219,8 +218,9 @@ async function loadResults(key) {
     const data = await res.json();
     const match = (data.profiles ?? []).find(p => p.id === personId);
     if (!match) {
-      $('not-found-title').textContent = 'Portrait not found for this key';
-      $('not-found-copy').textContent = 'This portrait may have already been removed, or it belongs to a different owner key.';
+      const notice = (data.notices ?? []).find(n => n.id === personId);
+      $('not-found-title').textContent = notice ? 'This photo is gone' : 'Portrait not found for this key';
+      $('not-found-copy').textContent = notice ? whyGone(notice) : 'This portrait may have already been removed, or it belongs to a different owner key.';
       showPanel('not-found');
       return;
     }

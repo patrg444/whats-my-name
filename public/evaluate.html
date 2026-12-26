@@ -43,14 +43,9 @@
   <div id="payment-banner" class="banner" role="status" hidden></div>
 
   <section id="free-success" class="free-success-card" role="status" aria-live="polite" hidden>
-    <h2>Your portrait is live!</h2>
-    <p id="free-success-copy">Share your direct guessing link with friends or view live results anytime from your private dashboard link.</p>
+    <h2>Your photo is waiting for approval</h2>
+    <p id="free-success-copy">We check every photo before it goes live. Your private results page shows when yours is approved, and you'll get a <code>/guess/:id</code> link for friends there.</p>
     <div class="share-link-box">
-      <div class="share-link-row">
-        <code id="free-guess-url" class="share-url-code"></code>
-        <button id="copy-free-guess" class="primary small-btn" type="button">Copy /guess/ link</button>
-        <a id="open-free-guess" class="action-link-btn" href="/">Open guess page</a>
-      </div>
       <div class="share-link-row">
         <code id="free-results-url" class="share-url-code"></code>
         <button id="copy-free-results" class="secondary small-btn" type="button">Copy results link</button>
@@ -58,6 +53,8 @@
       </div>
     </div>
   </section>
+
+  <div id="notices" class="eval-list" hidden></div>
 
   <section id="my-evaluations" hidden>
     <header class="section-head">
@@ -68,6 +65,14 @@
       <button id="refresh-evals" class="secondary small-btn" type="button">Refresh</button>
     </header>
     <div id="eval-list" class="eval-list"></div>
+  </section>
+
+  <section id="pass-panel" class="prose-card pass-card" aria-labelledby="pass-title" hidden>
+    <div>
+      <h2 id="pass-title">Your Unlimited Pass is active</h2>
+      <p>It renews every month until you cancel, even with no photo live. When it ends, your live photo is paused and your reports stay here until you remove them.</p>
+    </div>
+    <a class="back-link" data-manage-pass target="_blank" rel="noopener noreferrer" hidden>Manage or cancel pass</a>
   </section>
 
   <section id="sample-preview" class="prose-card sample-preview-card" aria-labelledby="sample-preview-title">
@@ -168,6 +173,8 @@
             <input id="also-right" class="text-input" type="text" maxlength="120" placeholder="e.g. Mike, Mikey" autocomplete="off" autocapitalize="words">
           </div>
 
+          <p id="replacement-note" class="banner" hidden>You've already paid for one photo. Choose Single Photo Priority to send another without paying again.</p>
+
           <fieldset class="plan-picker" id="plan-fieldset">
             <legend>Choose how to publish</legend>
 
@@ -178,7 +185,7 @@
                   <strong>Free Community Share</strong>
                   <span class="plan-price">$0 <small>free</small></span>
                 </div>
-                <p>Enters Community Faces &amp; Free Play rotation immediately, plus an instant <code>/guess/:id</code> friend-share link and live <code>/results/:id</code> dashboard (up to 2 active free photos).</p>
+                <p>Enters Community Faces &amp; Free Play once approved, with a <code>/guess/:id</code> link to share with friends and a live <code>/results/:id</code> page (up to 2 free photos at a time).</p>
               </div>
             </label>
 
@@ -193,27 +200,34 @@
               </div>
             </label>
 
-            <label class="plan-card" data-plan="monthly">
+            <label id="monthly-plan" class="plan-card" data-plan="monthly" hidden>
               <input type="radio" name="plan" value="monthly">
               <div class="plan-info">
                 <div class="plan-top">
                   <strong>Unlimited Profile Pass</strong>
                   <span class="plan-price">$12 <small>/ month</small></span>
                 </div>
-                <p>Priority placement in Free Play &amp; Community Faces rotation plus unlimited photo swaps for testing different looks.</p>
+                <p>Priority placement in Free Play &amp; Community Faces rotation plus unlimited photo swaps for testing different looks, with a separate report for each. Renews every month until you cancel, which you can do from this page.</p>
               </div>
             </label>
           </fieldset>
 
           <label class="consent-row">
             <input id="consent-box" type="checkbox">
-            <span>This is a photo of me, I am 18 or older, and I consent to players guessing my first name. I can remove it anytime.</span>
+            <span id="consent-text"></span>
           </label>
+
+          <label class="consent-row">
+            <input id="ai-consent-box" type="checkbox">
+            <span id="ai-consent-text"></span>
+          </label>
+
+          <p class="muted-copy">We check every photo before it goes live. <a href="/privacy.html">What we keep and how to remove it</a></p>
 
           <p id="form-error" class="form-error" role="alert" hidden></p>
 
           <button id="submit-btn" class="primary full-btn" type="submit">
-            <span id="submit-label">Publish free &amp; get share link →</span>
+            <span id="submit-label">Send free photo for approval →</span>
           </button>
         </div>
       </div>
@@ -227,6 +241,8 @@
       <a class="foot-link" href="/attribution.html">Photo attribution &amp; licenses</a>
       <span class="foot-sep" aria-hidden="true">·</span>
       <a class="foot-link privacy-link" href="/privacy.html">Privacy &amp; photo removal</a>
+      <span class="foot-sep" data-manage-pass aria-hidden="true" hidden>·</span>
+      <a class="foot-link" data-manage-pass target="_blank" rel="noopener noreferrer" hidden>Manage or cancel a monthly pass</a>
     </div>
   </footer>
 </main>

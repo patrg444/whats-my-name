@@ -1,10 +1,11 @@
-// End-to-end tests for /evaluate.html (sample preview, guidelines, free tier, 2-active cap, 4:5 cropper), /guess/:id, /results/:id, and multi-viewport WCAG AA contrast/layout.
+// End-to-end tests for /evaluate.html (sample preview, guidelines, free tier with approval, cap of 2, 4:5 cropper), /guess/:id, /results/:id, and multi-viewport WCAG AA contrast/layout.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { startServer } from '../src/server.js';
 import { openChrome } from './chrome.js';
 import { colours } from './measure.js';
+import { REVIEW_KEY } from './sites.js';
 
 const SAMPLE_FACE_PATH = fileURLToPath(new URL('../public/faces/c01.jpg', import.meta.url));
 const VIEWPORTS = [
@@ -48,6 +49,14 @@ async function fillAndSubmitFree(page, { name, alsoRight = '' }) {
   await clickVisible(page, '#submit-btn');
 }
 
+/** Approves the photo that was sent last, and gives its two addresses. */
+async function approveNewest(server, page) {
+  const resultsUrl = await page.run(() => document.getElementById('free-results-url').textContent);
+  const id = resultsUrl.match(/\/results\/(u_[0-9a-f]{16})#key=[0-9a-f]{32}$/)[1];
+  assert.equal(server.votes.approvePhoto(id), true);
+  return { id, guessPath: `/guess/${id}`, resultsUrl };
+}
+
 async function auditPage(page, label) {
   const layout = await page.run(() => {
     const sideways = document.documentElement.scrollWidth > innerWidth + 1;
@@ -70,8 +79,8 @@ async function auditPage(page, label) {
   }
 }
 
-test('/evaluate.html sample preview, guidelines, 3-tier selector, free cropper submission, 2-active cap, and 2-click removal', { timeout: 90_000 }, async () => {
-  const server = await startServer();
+test('/evaluate.html sample preview, guidelines, 3-tier selector, free cropper submission, cap of 2, and 2-click removal', { timeout: 90_000 }, async () => {
+  const server = await startServer({ env: { REVIEW_KEY, STRIPE_MONTHLY_LINK: 'https://buy.stripe.com/test_monthly', STRIPE_PORTAL_LINK: 'https://billing.stripe.com/p/login/test_portal' } });
   const page = await chrome.open(`${server.url}/evaluate.html`, { width: 1280, height: 800 });
   try {
     await page.until(() => document.querySelector('#sample-preview img')?.complete);
@@ -111,35 +120,38 @@ test('/evaluate.html sample preview, guidelines, 3-tier selector, free cropper s
     assert.equal(await page.run(() => document.getElementById('restore-key-panel').hidden), true);
 
     // 3-tier selector defaults to free
+    await page.until(() => document.getElementById('monthly-plan').checkVisibility());
     assert.equal(await page.run(() => document.querySelector('input[name="plan"]:checked')?.value), 'free');
-    assert.equal(await page.run(() => document.getElementById('submit-label').textContent), 'Publish free & get share link →');
+    assert.equal(await page.run(() => document.getElementById('submit-label').textContent), 'Send free photo for approval →');
 
     await clickVisible(page, 'label.plan-card[data-plan="single"]');
     assert.equal(await page.run(() => document.getElementById('submit-label').textContent), 'Continue to Stripe Checkout →');
     await clickVisible(page, 'label.plan-card[data-plan="monthly"]');
     assert.equal(await page.run(() => document.getElementById('submit-label').textContent), 'Continue to Stripe Checkout →');
     await clickVisible(page, 'label.plan-card[data-plan="free"]');
-    assert.equal(await page.run(() => document.getElementById('submit-label').textContent), 'Publish free & get share link →');
+    assert.equal(await page.run(() => document.getElementById('submit-label').textContent), 'Send free photo for approval →');
 
     // Submit 1st free cropped portrait
     await fillAndSubmitFree(page, { name: 'Claire', alsoRight: 'Clare' });
     await page.until(() => !document.getElementById('free-success').hidden && document.querySelectorAll('#eval-list .eval-card').length === 1 && !document.getElementById('submit-btn').disabled);
     await page.until(() => window.scrollY <= 1);
-    const guessUrl1 = await page.run(() => document.getElementById('free-guess-url').textContent);
-    const resultsUrl1 = await page.run(() => document.getElementById('free-results-url').textContent);
-    assert.match(guessUrl1, /\/guess\/u_[0-9a-f]{16}$/);
-    assert.match(resultsUrl1, /\/results\/u_[0-9a-f]{16}#key=[0-9a-f]{32}$/);
-    assert.ok((await page.run(() => document.querySelector('#eval-list .eval-card').innerText)).includes('Live in rotation'));
+    assert.ok((await page.run(() => document.querySelector('#eval-list .eval-card').innerText)).includes('Waiting for approval'));
+    await approveNewest(server, page);
+    await clickVisible(page, '#refresh-evals');
+    await page.until(() => document.querySelector('#eval-list .eval-card').innerText.includes('Live in rotation'));
 
     // Submit 2nd free cropped portrait
     await fillAndSubmitFree(page, { name: 'Hannah' });
     await page.until(() => document.querySelectorAll('#eval-list .eval-card').length === 2 && !document.getElementById('submit-btn').disabled);
     await page.until(() => window.scrollY <= 1);
+    await approveNewest(server, page);
+    await clickVisible(page, '#refresh-evals');
+    await page.until(() => document.querySelectorAll('#eval-list .status-chip.right').length === 2);
 
-    // 3rd free submission hits 2-active-free cap (429)
+    // 3rd free submission hits the cap of 2 (429)
     await fillAndSubmitFree(page, { name: 'Sarah' });
     await page.until(() => !document.getElementById('form-error').hidden);
-    assert.ok((await page.run(() => document.getElementById('form-error').textContent)).includes('2 active free community portraits'));
+    assert.ok((await page.run(() => document.getElementById('form-error').textContent)).includes('You already have 2 free photos live or waiting for approval'));
     assert.equal(await page.run(() => document.querySelectorAll('#eval-list .eval-card').length), 2);
     page.errors.length = 0;
 
@@ -152,7 +164,7 @@ test('/evaluate.html sample preview, guidelines, 3-tier selector, free cropper s
     assert.match(cardLinks.resultsHref, /^\/results\/u_[0-9a-f]{16}#key=[0-9a-f]{32}$/);
 
     await clickVisible(page, '#eval-list .eval-card .danger-btn');
-    assert.equal(await page.run(() => document.querySelector('#eval-list .eval-card .danger-btn').textContent), 'Click again to confirm removal');
+    assert.equal(await page.run(() => document.querySelector('#eval-list .eval-card .danger-btn').textContent), 'Click again to delete photo and report');
     assert.equal(await page.run(() => document.querySelectorAll('#eval-list .eval-card').length), 2);
 
     await clickVisible(page, '#eval-list .eval-card .danger-btn');
@@ -166,21 +178,19 @@ test('/evaluate.html sample preview, guidelines, 3-tier selector, free cropper s
 });
 
 test('/guess/:id friend guessing, owner self-view guard, /results/:id key lookup + live breakdown + 2-click withdrawal, and 410 after removal', { timeout: 90_000 }, async () => {
-  const server = await startServer({ env: { MIN_VOTES: '2' } });
+  const server = await startServer({ env: { MIN_VOTES: '2', REVIEW_KEY } });
   const ownerPage = await chrome.open(`${server.url}/evaluate.html`, { width: 1280, height: 800 });
   const friendPage = await chrome.open(server.url, { width: 1280, height: 800 });
   const resultsPage = await chrome.open(server.url, { width: 1280, height: 800 });
 
   try {
-    // Owner publishes a free portrait
+    // Owner sends a free portrait, and it is approved
     await ownerPage.until(() => document.querySelector('#sample-preview img')?.complete);
     await fillAndSubmitFree(ownerPage, { name: 'Claire' });
     await ownerPage.until(() => !document.getElementById('free-success').hidden);
 
-    const guessPath = await ownerPage.run(() => new URL(document.getElementById('free-guess-url').textContent).pathname);
-    const resultsHref = await ownerPage.run(() => document.getElementById('free-results-url').textContent);
-    const ownerKey = resultsHref.match(/#key=([0-9a-f]{32})/)[1];
-    const personId = guessPath.split('/').pop();
+    const { id: personId, guessPath, resultsUrl } = await approveNewest(server, ownerPage);
+    const ownerKey = resultsUrl.match(/#key=([0-9a-f]{32})/)[1];
 
     // Seed 2 crowd votes so friend gets Top 3 crowd guesses
     for (const [i, g] of ['Clara', 'Clara'].entries()) {
@@ -252,18 +262,19 @@ test('/guess/:id friend guessing, owner self-view guard, /results/:id key lookup
 });
 
 test('/evaluate.html, /guess/:id, /results/:id, /privacy.html, and /attribution.html pass layout, touch target, WCAG AA contrast, and CSP checks across desktop and mobile in light & dark modes', { timeout: 90_000 }, async () => {
-  const server = await startServer({ env: { MIN_VOTES: '1' } });
+  const server = await startServer({ env: { MIN_VOTES: '1', REVIEW_KEY } });
   const ownerPage = await chrome.open(`${server.url}/evaluate.html`, { width: 1280, height: 800 });
   const friendPage = await chrome.open(server.url, { width: 1280, height: 800 });
   const resultsPage = await chrome.open(server.url, { width: 1280, height: 800 });
 
   try {
-    // Publish a portrait so dashboard + /guess/:id + /results/:id all have populated data
+    // Send and approve a portrait so dashboard + /guess/:id + /results/:id all have populated data
     await ownerPage.until(() => document.querySelector('#sample-preview img')?.complete);
     await fillAndSubmitFree(ownerPage, { name: 'Claire' });
     await ownerPage.until(() => !document.getElementById('free-success').hidden);
-    const guessPath = await ownerPage.run(() => new URL(document.getElementById('free-guess-url').textContent).pathname);
-    const resultsFull = await ownerPage.run(() => document.getElementById('free-results-url').textContent);
+    const { guessPath, resultsUrl } = await approveNewest(server, ownerPage);
+    await clickVisible(ownerPage, '#refresh-evals');
+    await ownerPage.until(() => document.querySelector('#eval-list .eval-card')?.innerText.includes('Live in rotation'));
 
     await clickVisible(ownerPage, '#restore-key-toggle');
     for (const vp of VIEWPORTS) {
@@ -296,7 +307,7 @@ test('/evaluate.html, /guess/:id, /results/:id, /privacy.html, and /attribution.
       }
     }
 
-    await resultsPage.go(resultsFull);
+    await resultsPage.go(resultsUrl);
     await resultsPage.until(() => !document.getElementById('results-panel').hidden);
     for (const vp of VIEWPORTS) {
       for (const dark of [false, true]) {
@@ -338,7 +349,7 @@ test('/evaluate.html, /guess/:id, /results/:id, /privacy.html, and /attribution.
 });
 
 test('/evaluate.html mobile dashboard buttons do not shrink/clip text and restore-key validates invalid keys safely', { timeout: 60_000 }, async () => {
-  const server = await startServer();
+  const server = await startServer({ env: { REVIEW_KEY } });
   const page = await chrome.open(`${server.url}/evaluate.html`, { width: 1280, height: 800 });
   try {
     await page.until(() => document.querySelector('#sample-preview img')?.complete);

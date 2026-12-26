@@ -4,6 +4,12 @@ import { whole } from './score.js';
 
 const articleFor = name => (/^[aeiouáéíóúàèìòùâêîôûäëïöü]/i.test(name) && !/^(eu|uni|ulys|ewa)/i.test(name) ? 'an' : 'a');
 
+const NO_GUESSES_YET = {
+  active: 'Your portrait is live — waiting for the first guesses!',
+  review: 'Waiting for approval. We check every photo before it goes live.',
+  pending: 'Complete checkout to send your photo for approval.'
+};
+
 /** Aggregates top human guesses from voteRows (`vote = 1`), grouped by loose or exact key. */
 export function summarizeTopGuesses(voteRows, { groupAccents = true, limit = 5 } = {}) {
   const totalVoters = voteRows.length;
@@ -53,9 +59,7 @@ export function summarizeProfileEvaluation({ profile, voteRows, groupAccents }) 
       voters: 0,
       rightCount: 0,
       rightPercent: 0,
-      headline: profile.status === 'active'
-        ? 'Your portrait is live in priority rotation — waiting for the first guesses!'
-        : (profile.status === 'pending' ? 'Complete checkout to enter your portrait into live rotation.' : 'Evaluation paused.'),
+      headline: NO_GUESSES_YET[profile.status] ?? 'Evaluation paused.',
       breakdown: []
     };
   }

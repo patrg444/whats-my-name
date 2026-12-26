@@ -17,6 +17,9 @@ function timingSafeEqualBytes(a, b) {
   return diff === 0;
 }
 
+/** Whether two secrets are the same, without its timing telling how much of a wrong one was right. */
+export const sameSecret = (a, b) => timingSafeEqualBytes(encoder.encode(a), encoder.encode(b));
+
 export async function computeStripeHmacHex(secret, timestamp, rawBody) {
   const key = await crypto.subtle.importKey(
     'raw',

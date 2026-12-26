@@ -1,0 +1,115 @@
+// The site opened both ways it can run: with the local storage, and with the live server's own code on a stand-in for its database.
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { CONSENT } from '../public/consent.js';
+import { createApp } from '../src/app.js';
+import { madeUp } from '../src/people.js';
+import { readSettings } from '../src/settings.js';
+import { computeStripeHmacHex } from '../src/stripe.js';
+import { openVotes } from '../src/votes.js';
+import worker, { Game } from '../src/worker.js';
+
+const WEBHOOK_SECRET = 'made-up-for-these-tests';
+export const REVIEW_KEY = 'also-made-up-for-these-tests';
+export const PORTAL = 'https://billing.stripe.com/p/login/test_portal';
+const ENV = {
+  GUESSES_BY: 'player',
+  STRIPE_SINGLE_LINK: 'https://buy.stripe.com/test_single',
+  STRIPE_MONTHLY_LINK: 'https://buy.stripe.com/test_monthly',
+  STRIPE_PORTAL_LINK: PORTAL,
+  STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
+  REVIEW_KEY
+};
+
+/** What the page sends once the box is ticked. */
+export const AGREED = { consent: true, consentVersion: CONSENT.version };
+/** Not a picture anybody could look at, only something the server takes for a JPEG and that can be recognised again. */
+export const photo = mark => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from(mark.repeat(400))]).toString('base64');
+export const bearer = key => ({ Authorization: `Bearer ${key}` });
+
+/** The parts of a Durable Object's storage that src/worker.js uses. Like the real one it hands out ArrayBuffers, and it turns down transaction statements and other kinds of values. */
+function durableStorage(db) {
+  return {
+    sql: {
+      exec(query, ...values) {
+        if (/^\s*(BEGIN|COMMIT|ROLLBACK|SAVEPOINT)/i.test(query) || /^\s*PRAGMA(?!\s+table_info)/i.test(query)) throw new Error(`A Durable Object does not run: ${query}`);
+        const given = values.map(value => {
+          if (value instanceof ArrayBuffer) return new Uint8Array(value);
+          if (value === null || ['string', 'number'].includes(typeof value)) return value;
+          throw new TypeError(`A Durable Object cannot store: ${value}`);
+        });
+        const rows = db.prepare(query).all(...given).map(row => Object.fromEntries(Object.entries(row).map(([key, value]) =>
+          [key, value instanceof Uint8Array ? value.slice().buffer : value])));
+        return { toArray: () => rows };
+      }
+    },
+    transactionSync(work) {
+      db.exec('BEGIN');
+      try {
+        const result = work();
+        db.exec('COMMIT');
+        return result;
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    }
+  };
+}
+
+/** Each opens a site on a database file and gives back a way to send it requests and a way to stop it. */
+const BACKENDS = {
+  local(file, env, ai) {
+    const votes = openVotes(file), app = createApp({ ...madeUp, votes, settings: readSettings(env), ai });
+    return { send: app, stop: () => votes.close() };
+  },
+  live(file, env, ai) {
+    const db = new DatabaseSync(file), game = new Game({ storage: durableStorage(db) }, { ...env, AI: ai });
+    const bindings = { GAME: { idFromName: name => name, get: () => ({ fetch: request => game.fetch(request) }) } };
+    return { send: request => worker.fetch(request, bindings), stop: () => db.close() };
+  }
+};
+export const backends = Object.keys(BACKENDS);
+
+/** `prepare` gets the empty database first, to fill it the way an older version left it. */
+export function openSite(backend, { env = {}, ai = null, prepare } = {}) {
+  const file = join(mkdtempSync(join(tmpdir(), 'site-')), 'guesses.db');
+  if (prepare) {
+    const old = new DatabaseSync(file);
+    prepare(old);
+    old.close();
+  }
+  const start = () => BACKENDS[backend](file, { ...ENV, ...env }, ai);
+  let site = start();
+
+  async function call(path, body, headers = {}) {
+    const response = await site.send(new Request(`http://localhost${path}`, body === undefined
+      ? { headers }
+      : { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) }));
+    const json = response.headers.get('Content-Type')?.includes('json');
+    return { status: response.status, headers: response.headers, body: json ? await response.json() : new Uint8Array(await response.arrayBuffer()) };
+  }
+  async function stripe(type, object) {
+    const body = JSON.stringify({ type, data: { object } }), time = Math.floor(Date.now() / 1000);
+    return call('/api/stripe/webhook', body, { 'Stripe-Signature': `t=${time},v1=${await computeStripeHmacHex(WEBHOOK_SECRET, time, body)}` });
+  }
+
+  const decide = decision => call('/api/review', decision, bearer(REVIEW_KEY));
+  return {
+    file, call,
+    approve: id => decide({ id, decision: 'approve' }),
+    reject: (id, reason = 'not-you') => decide({ id, decision: 'reject', reason }),
+    toCheck: async () => (await decide()).body,
+    pay: (id, subscription = null) => stripe('checkout.session.completed', { id: 'cs_test', client_reference_id: id, payment_status: 'paid', customer: 'cus_test', subscription }),
+    endSubscription: id => stripe('customer.subscription.deleted', { id }),
+    /** Looks straight into the database, past everything the site itself would leave out. */
+    rows(query, ...values) {
+      const db = new DatabaseSync(file, { readOnly: true });
+      try { return db.prepare(query).all(...values).map(row => ({ ...row })); } finally { db.close(); }
+    },
+    restart() { site.stop(); site = start(); },
+    close() { site.stop(); rmSync(dirname(file), { recursive: true, force: true }); }
+  };
+}

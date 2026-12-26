@@ -27,24 +27,35 @@
 
   <section class="removal-callout" aria-labelledby="removal-heading">
     <div class="removal-callout-head">
-      <p class="removal-kicker">Instant Photo Removal</p>
+      <p class="removal-kicker">Photo Removal</p>
       <h2 id="removal-heading">Two clear ways to take a portrait down</h2>
-      <p class="removal-callout-lede">Every submitted portrait can be deleted immediately by its uploader, and any curated portrait can be removed on request.</p>
+      <p class="removal-callout-lede">Every submitted portrait can be deleted at any time by its uploader, and anybody who appears in a portrait here can ask for it to be removed.</p>
     </div>
 
     <div class="removal-paths">
       <article class="removal-path">
         <span class="removal-path-num">Path 01 · Self-uploaded</span>
         <h3>Delete your own submitted portrait</h3>
-        <p>Withdraw and permanently delete any free or Priority Pass portrait in two clicks from your <a href="/evaluate.html">Evaluation Dashboard</a> or private <code>/results/:id</code> page using your browser uploader key. Deletion removes the JPEG from active rotation and immediately disables its <code>/guess/:id</code> link.</p>
+        <p>Remove any free or Priority Pass portrait in two clicks from your <a href="/evaluate.html">Evaluation Dashboard</a> or private <code>/results/:id</code> page using your browser uploader key. That deletes the portrait, the first name and nicknames you gave, and every guess made about it, so its report goes too and its <code>/guess/:id</code> link stops working.</p>
+        <p>A browser that already loaded the portrait can keep showing it for up to five minutes, and our hosting provider's automatic recovery copies can hold it for up to 30 days before they expire.</p>
       </article>
 
       <article class="removal-path">
-        <span class="removal-path-num">Path 02 · Curated archive</span>
-        <h3>Request removal of a curated portrait</h3>
-        <p>If you appear in a curated portrait here and want it removed, open a removal request on <a href="https://github.com/patrg444/whats-my-name/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a> with the first name or photo origin link shown after guessing.</p>
+        <span class="removal-path-num">Path 02 · Any other portrait</span>
+        <h3>Request removal of a portrait of you</h3>
+        <p>If you appear in a portrait here, curated or sent in by somebody else, and want it removed, open a removal request on <a href="https://github.com/patrg444/whats-my-name/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a> with the first name or photo origin link shown after guessing.</p>
       </article>
     </div>
+  </section>
+
+  <section class="sources-band" aria-labelledby="review-heading">
+    <h2 id="review-heading">Every submitted photo is checked first</h2>
+    <p>A person checks every submitted photo before players see it. Until it is approved, only its sender and the reviewer can open it. A photo that isn't approved is deleted, and its sender is told why.</p>
+  </section>
+
+  <section class="sources-band" aria-labelledby="ai-heading">
+    <h2 id="ai-heading">AI estimates</h2>
+    <p>Until enough people have guessed a portrait, the game can show an AI estimate. It is always marked as coming from an AI model and never counts as somebody's guess. For a submitted portrait this only happens if its sender ticks the AI box. Once approved, the photo is then sent to Cloudflare Workers AI, where an image model estimates which first names people are likely to say, partly from the gender and age group it sees. Cloudflare <a href="https://developers.cloudflare.com/workers-ai/platform/data-usage/" target="_blank" rel="noopener noreferrer">says</a> it keeps such content only as long as it needs to and doesn't train AI models with it. The resulting list of names and scores is stored with the photo and deleted with it. Without that tick, the photo is never sent there.</p>
   </section>
 
   <section class="data-grid-section" aria-labelledby="data-heading">
@@ -55,21 +66,27 @@
         <ul class="data-list">
           <li><strong>Guesses &amp; random player ID:</strong> Each guess is stored as typed with its timestamp and an anonymous random browser ID (<code>player</code>) so each browser counts at most once per portrait.</li>
           <li><strong>Daily round summaries:</strong> Finishing Daily Classic or 1940s Archive records an anonymous row in <code>daily_runs</code> (UTC date, mode, random player ID, counts, and average vote share) for crowd histograms, while your browser keeps local streak progress in <code>wmn_streak</code> and <code>wmn_daily_progress</code>.</li>
-          <li><strong>Uploaded 4:5 portraits:</strong> Storing a submission saves your cropped 4:5 JPEG portrait, first name and optional accepted nicknames, and a random 32-character owner key (<code>profile_owner</code>) kept in your browser for <code>/results/:id</code> access and instant deletion.</li>
-          <li><strong>Paid Priority Passes:</strong> If you choose a paid pass, the server stores the Stripe payment session reference to activate priority placement.</li>
+          <li><strong>Uploaded 4:5 portraits:</strong> Storing a submission saves your cropped 4:5 JPEG portrait, first name and optional accepted nicknames, which wording you agreed to and when, whether you asked for an AI estimate, and a random 32-character owner key (<code>profile_owner</code>) kept in your browser for <code>/results/:id</code> access and removal.</li>
+          <li><strong>What stays after a photo is gone:</strong> A record under its random ID: which wording you agreed to and when, whether you ticked the AI box, and when the photo was approved and removed. It has no name, photo or guesses in it. If we didn't approve your photo it also has the reason, and your owner key until you dismiss that message. Your owner key stays there too while you can still replace a photo you paid for.</li>
+          <li><strong>Paid Priority Passes:</strong> If you choose a paid pass, the server stores Stripe's references to your payment and customer record to activate priority placement. For a monthly pass it also keeps the subscription reference with your owner key, so the pass still works after you remove a portrait.</li>
         </ul>
       </div>
 
       <div class="data-col is-never">
         <h3>What is never collected</h3>
         <ul class="data-list">
-          <li><strong>No accounts, emails, or passwords:</strong> Playing rounds and uploading free or paid portraits never requires signing up or sharing an email address.</li>
-          <li><strong>No ad trackers or cross-site cookies:</strong> There are zero third-party analytics scripts, advertising pixels, or cross-site tracking cookies.</li>
+          <li><strong>No accounts or passwords:</strong> Playing rounds and uploading portraits never requires signing up. If you pay, Stripe asks for your email address, and we don't store it.</li>
+          <li><strong>No ad trackers or cross-site cookies:</strong> The site runs no third-party analytics scripts, advertising pixels, or cross-site tracking cookies.</li>
           <li><strong>No payment card numbers:</strong> Credit card and billing details are processed exclusively by Stripe and never touch this server.</li>
           <li><strong>No raw camera EXIF metadata:</strong> The browser cropper exports a fresh 4:5 JPEG from an HTML canvas, stripping camera location and device tags before upload.</li>
         </ul>
       </div>
     </div>
+  </section>
+
+  <section class="sources-band" aria-labelledby="cancel-heading">
+    <h2 id="cancel-heading">Cancelling a monthly pass</h2>
+    <p>An Unlimited Profile Pass renews every month until you cancel it, and removing a portrait does not cancel it. To cancel, choose "Manage or cancel" on the <a href="/evaluate.html">Post a Photo</a> page and sign in to Stripe with the email address you paid with. When the pass ends, your live portrait is paused, and it stays in your dashboard until you remove it.</p>
   </section>
 
   <section class="sources-band" aria-labelledby="sources-heading">

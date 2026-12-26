@@ -1,15 +1,19 @@
 // Interactive 4:5 portrait cropper, Free Community Share / Stripe Checkout launcher, and live Name-Evaluation Dashboard.
+import { CONSENT } from './consent.js';
 import { isName } from './names.js';
+import { STAGES, showPhoto, whyGone } from './photo.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('crop-canvas'), ctx = canvas.getContext('2d');
 const frame = $('crop-frame'), photoInput = $('photo-input'), zoomWrap = $('zoom-wrap'), zoomSlider = $('zoom-slider');
-const realNameInput = $('real-name'), aliasesInput = $('also-right'), consentBox = $('consent-box');
+const realNameInput = $('real-name'), aliasesInput = $('also-right'), consentBox = $('consent-box'), aiConsentBox = $('ai-consent-box');
 const formError = $('form-error'), submitBtn = $('submit-btn'), submitLabel = $('submit-label');
 const evalSection = $('my-evaluations'), evalList = $('eval-list'), banner = $('payment-banner'), copyKeyBtn = $('copy-key');
-const planFieldset = $('plan-fieldset');
-const freeSuccess = $('free-success'), freeGuessUrl = $('free-guess-url'), freeResultsUrl = $('free-results-url');
-const copyFreeGuess = $('copy-free-guess'), openFreeGuess = $('open-free-guess');
+const planFieldset = $('plan-fieldset'), monthlyPlan = $('monthly-plan'), passPanel = $('pass-panel');
+const builderTitle = $('builder-title'), builderLede = $('builder-lede');
+const NEW_TITLE = builderTitle.textContent, NEW_LEDE = builderLede.textContent;
+const freeSuccess = $('free-success'), freeResultsUrl = $('free-results-url');
+const evalForm = $('eval-form'), guidelines = $('photo-guidelines'), notices = $('notices'), replacementNote = $('replacement-note');
 const copyFreeResults = $('copy-free-results'), openFreeResults = $('open-free-results');
 const restoreToggle = $('restore-key-toggle'), restorePanel = $('restore-key-panel');
 const restoreInput = $('restore-key-input'), restoreError = $('restore-key-error');
@@ -17,9 +21,12 @@ const restoreInput = $('restore-key-input'), restoreError = $('restore-key-error
 let sourceImage = null;
 let panX = 0, panY = 0, zoom = 1;
 let dragging = false, lastPt = null;
-let hasActiveMonthly = false;
+let hasPass = false, passPhotoLive = false, canManagePass = false, replacementDue = false;
 let busy = false;
-let lastFreeLinks = { guessUrl: '', resultsUrl: '' };
+let lastResultsUrl = '';
+
+$('consent-text').textContent = CONSENT.photo;
+$('ai-consent-text').textContent = CONSENT.ai;
 
 function ownerToken() {
   const hashMatch = location.hash.match(/key=([0-9a-f]{32})/i);
@@ -82,13 +89,11 @@ function selectedPlan() {
 }
 
 function syncSubmitLabel() {
-  if (hasActiveMonthly) {
-    submitLabel.textContent = 'Swap active photo now (Included) →';
-    return;
-  }
-  submitLabel.textContent = selectedPlan() === 'free'
-    ? 'Publish free & get share link →'
-    : 'Continue to Stripe Checkout →';
+  if (busy) return;
+  if (hasPass) submitLabel.textContent = passPhotoLive ? 'Send a swap for approval (Included) →' : 'Send photo for approval (Included) →';
+  else if (selectedPlan() === 'free') submitLabel.textContent = 'Send free photo for approval →';
+  else if (selectedPlan() === 'single' && replacementDue) submitLabel.textContent = 'Send photo for approval (Already paid) →';
+  else submitLabel.textContent = 'Continue to Stripe Checkout →';
 }
 
 /* 4:5 Portrait Canvas Cropper (800x1000) */
@@ -190,10 +195,7 @@ for (const radio of document.querySelectorAll('input[name="plan"]')) {
 
 function renderProfileCard(item) {
   const token = ownerToken();
-  const statusLabel = item.status === 'active'
-    ? '● Live in rotation'
-    : (item.status === 'pending' ? 'Awaiting Stripe checkout' : 'Paused');
-  const statusClass = item.status === 'active' ? 'right' : (item.status === 'pending' ? 'agree' : 'skip');
+  const stage = STAGES[item.status] ?? STAGES.paused;
   const planText = item.plan === 'monthly'
     ? 'Unlimited Pass'
     : (item.plan === 'single' ? 'Single Priority' : 'Free Community');
@@ -244,89 +246,149 @@ function renderProfileCard(item) {
 
   const removeBtn = make('button', 'secondary small-btn danger-btn', 'Remove photo');
   removeBtn.type = 'button';
+  const removeError = make('p', 'form-error');
+  removeError.setAttribute('role', 'alert');
+  removeError.hidden = true;
+  let undoConfirm;
+  const resetRemove = () => {
+    clearTimeout(undoConfirm);
+    delete removeBtn.dataset.confirm;
+    removeBtn.disabled = false;
+    removeBtn.textContent = 'Remove photo';
+  };
   removeBtn.addEventListener('click', async () => {
+    removeError.hidden = true;
     if (removeBtn.dataset.confirm !== 'yes') {
       removeBtn.dataset.confirm = 'yes';
-      removeBtn.textContent = 'Click again to confirm removal';
-      setTimeout(() => {
-        if (removeBtn.isConnected) {
-          delete removeBtn.dataset.confirm;
-          removeBtn.textContent = 'Remove photo';
-        }
-      }, 3500);
+      removeBtn.textContent = 'Click again to delete photo and report';
+      undoConfirm = setTimeout(resetRemove, 3500);
       return;
     }
+    clearTimeout(undoConfirm);
     removeBtn.disabled = true;
-    await fetch('/api/profile/remove', {
+    removeBtn.textContent = 'Deleting…';
+    const res = await fetch('/api/profile/remove', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id: item.id, ownerToken: token })
-    });
-    await refreshDashboard();
+    }).catch(() => null);
+    if (!res?.ok && res?.status !== 404) {                 // 404 means it is already gone, for example removed in another tab
+      resetRemove();
+      removeError.textContent = "This photo wasn't deleted. Check your connection and try again.";
+      removeError.hidden = false;
+      return;
+    }
+    if (!await refreshDashboard()) card.remove();
+    let note = '';
+    if (hasPass) note = ` Your Unlimited Pass is still active${canManagePass ? ', and you can cancel it below' : ''}.`;
+    else if (replacementDue && item.status === 'review' && item.plan === 'single') note = ' You can send another one without paying again.';
+    setBanner(`Photo and report deleted.${note}`, 'success');
+    scrollTo({ top: 0, behavior: 'smooth' });
   });
   actions.push(removeBtn);
 
   const thumb = make('img', 'eval-thumb');
-  thumb.src = item.face;
+  showPhoto(thumb, item.face, token);
   thumb.alt = `Submitted portrait for ${item.name}`;
   thumb.width = 800;
   thumb.height = 1000;
 
-  return make('article', 'prose-card eval-card',
+  const card = make('article', 'prose-card eval-card',
     make('div', 'eval-card-head',
       thumb,
       make('div', 'eval-card-meta',
-        make('div', 'eval-chips', make('span', `status-chip ${statusClass}`, statusLabel), planBadge),
+        make('div', 'eval-chips', make('span', `status-chip ${stage.tone}`, stage.label), planBadge),
         make('h3', 'eval-headline', item.headline),
-        statsLine,
+        item.status === 'active' || item.voters ? statsLine : '',
         item.alsoRight.length ? make('p', 'muted-copy', `Also accepted: ${item.alsoRight.join(', ')}`) : ''
       )
     ),
     make('div', 'eval-actions', ...actions),
+    removeError,
     item.breakdown.length ? bars : ''
   );
+  return card;
+}
+
+/** Tells the owner about a photo that is gone. One that comes with a replacement stays until that is used. */
+function renderNotice(notice) {
+  const text = make('p', '', whyGone(notice));
+  if (notice.replacement) return make('div', 'banner notice', text);
+  const dismiss = make('button', 'secondary small-btn', 'OK');
+  dismiss.type = 'button';
+  dismiss.setAttribute('aria-label', 'Dismiss this message');
+  dismiss.addEventListener('click', async () => {
+    dismiss.disabled = true;
+    await fetch('/api/profile/remove', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: notice.id, ownerToken: ownerToken() })
+    }).catch(() => null);
+    if (!await refreshDashboard()) dismiss.disabled = false;
+  });
+  return make('div', 'banner notice', text, dismiss);
 }
 
 async function refreshDashboard() {
   const res = await fetch(`/api/profile?owner=${ownerToken()}`).catch(() => null);
   if (!res || !res.ok) return null;
   const data = await res.json();
-  const profiles = data.profiles ?? [];
+  const profiles = data.profiles ?? [], manageUrl = data.pass?.manageUrl ?? '';
 
-  hasActiveMonthly = profiles.some(p => p.plan === 'monthly' && p.status === 'active');
+  hasPass = data.pass?.active === true;
+  passPhotoLive = profiles.some(p => p.plan === 'monthly' && p.status === 'active');
+  canManagePass = Boolean(manageUrl);
+  const waitingOnPass = hasPass && profiles.some(p => p.plan === 'monthly' && p.status === 'review');
+  const wasDue = replacementDue;
+  replacementDue = !hasPass && data.replacementDue === true;
   evalSection.hidden = profiles.length === 0;
-  copyKeyBtn.hidden = profiles.length === 0;
+  copyKeyBtn.hidden = profiles.length === 0 && !hasPass && !data.replacementDue && !data.notices?.length;
   evalList.replaceChildren(...profiles.map(renderProfileCard));
+  notices.replaceChildren(...(data.notices ?? []).map(renderNotice));
+  notices.hidden = !data.notices?.length;
 
-  if (hasActiveMonthly) {
-    planFieldset.hidden = true;
-    $('builder-title').textContent = 'Swap your active Unlimited Pass photo';
-    $('builder-lede').textContent = 'Your Unlimited Pass is active! Upload a new portrait anytime to start a fresh name-perception report.';
+  passPanel.hidden = !hasPass;
+  for (const el of document.querySelectorAll('[data-manage-pass]')) {
+    if (canManagePass && el.matches('a')) el.href = manageUrl;
+    el.hidden = !canManagePass;
+  }
+
+  planFieldset.hidden = hasPass;
+  monthlyPlan.hidden = !data.plans?.monthlyConfigured;     // not sold unless there is somewhere to cancel it
+  if (monthlyPlan.hidden && selectedPlan() === 'monthly') document.querySelector('input[name="plan"][value="free"]').checked = true;
+  replacementNote.hidden = !replacementDue;
+  if (replacementDue && !wasDue) document.querySelector('input[name="plan"][value="single"]').checked = true;
+
+  evalForm.hidden = guidelines.hidden = !data.open || waitingOnPass;
+  if (!data.open) {
+    builderTitle.textContent = NEW_TITLE;
+    builderLede.textContent = "We're not taking new photos right now. Please check back soon.";
+  } else if (!hasPass) {
+    builderTitle.textContent = NEW_TITLE;
+    builderLede.textContent = NEW_LEDE;
+  } else if (waitingOnPass) {
+    builderTitle.textContent = 'Your Unlimited Pass photo is waiting for approval';
+    builderLede.textContent = 'You can send another one once this one is checked. To send a different one now, remove it above first.';
+  } else if (passPhotoLive) {
+    builderTitle.textContent = 'Swap your active Unlimited Pass photo';
+    builderLede.textContent = 'Your Unlimited Pass is active! Send a new portrait anytime to start a fresh name-perception report. Your current one stays live until the new one is approved.';
   } else {
-    planFieldset.hidden = false;
-    $('builder-title').textContent = 'What do strangers think your name is?';
-    $('builder-lede').textContent = 'Frame your portrait, enter your real first name, and publish free to Community Faces or pick a Priority Pass for front-of-deck placement.';
+    builderTitle.textContent = 'Add a photo to your Unlimited Pass';
+    builderLede.textContent = 'Your Unlimited Pass is active, but no photo is live. Upload a portrait to start a new report.';
   }
   syncSubmitLabel();
   return data;
 }
 
-function showFreeSuccess(payload) {
-  const token = ownerToken();
-  const guessPath = payload.guessUrl || `/guess/${payload.id}`;
-  const resultsPath = `${payload.resultsUrl || `/results/${payload.id}`}#key=${token}`;
-  lastFreeLinks = {
-    guessUrl: `${location.origin}${guessPath}`,
-    resultsUrl: `${location.origin}${resultsPath}`
-  };
-  freeGuessUrl.textContent = lastFreeLinks.guessUrl;
-  freeResultsUrl.textContent = lastFreeLinks.resultsUrl;
-  openFreeGuess.href = guessPath;
+function showSent(id) {
+  const resultsPath = `/results/${id}#key=${ownerToken()}`;
+  lastResultsUrl = `${location.origin}${resultsPath}`;
+  freeResultsUrl.textContent = lastResultsUrl;
   openFreeResults.href = resultsPath;
   freeSuccess.hidden = false;
 }
 
-/* Checkout / Free Publish / Swap Submission */
+/* Checkout / Free Submission / Swap Submission */
 
 function exportCroppedJpeg() {
   for (const quality of [0.85, 0.72, 0.58]) {
@@ -336,7 +398,7 @@ function exportCroppedJpeg() {
   return canvas.toDataURL('image/jpeg', 0.45);
 }
 
-$('eval-form').addEventListener('submit', async event => {
+evalForm.addEventListener('submit', async event => {
   event.preventDefault();
   if (busy) return;
   showError('');
@@ -351,20 +413,19 @@ $('eval-form').addEventListener('submit', async event => {
     return;
   }
   if (!consentBox.checked) {
-    showError('Please check the 18+ consent box before continuing.');
+    showError('Please tick the first box to agree before continuing.');
+    consentBox.focus();
     return;
   }
 
   busy = true;
   submitBtn.disabled = true;
-  const plan = selectedPlan();
-  submitLabel.textContent = hasActiveMonthly
-    ? 'Swapping portrait…'
-    : (plan === 'free' ? 'Publishing portrait…' : 'Preparing Stripe Checkout…');
+  const plan = selectedPlan(), usingPass = hasPass;
+  submitLabel.textContent = usingPass || plan === 'free' || (plan === 'single' && replacementDue) ? 'Sending portrait…' : 'Preparing Stripe Checkout…';
 
   try {
     const imageBase64 = exportCroppedJpeg();
-    const endpoint = hasActiveMonthly ? '/api/profile/swap' : '/api/profile/draft';
+    const endpoint = usingPass ? '/api/profile/swap' : '/api/profile/draft';
 
     const res = await fetch(endpoint, {
       method: 'POST',
@@ -375,6 +436,8 @@ $('eval-form').addEventListener('submit', async event => {
         alsoRight: aliasesInput.value,
         plan,
         consent: consentBox.checked,
+        consentVersion: CONSENT.version,
+        aiConsent: aiConsentBox.checked,
         imageBase64
       })
     });
@@ -384,21 +447,13 @@ $('eval-form').addEventListener('submit', async event => {
       return;
     }
 
-    if (hasActiveMonthly) {
-      setBanner('Your new portrait is now live in priority rotation!', 'success');
-      resetCropper();
-      await refreshDashboard();
-      scrollTo({ top: 0, behavior: 'smooth' });
-      return;
-    }
-
-    if (payload.status === 'active') {
-      setBanner('Published! Your portrait is live in Community Faces & Free Play.', 'success');
-      showFreeSuccess(payload);
+    if (payload.status === 'review') {
+      setBanner('');
+      showSent(payload.id);
       resetCropper();
       realNameInput.value = '';
       aliasesInput.value = '';
-      consentBox.checked = false;
+      consentBox.checked = aiConsentBox.checked = false;
       await refreshDashboard();
       scrollTo({ top: 0, behavior: 'smooth' });
       return;
@@ -433,16 +488,9 @@ copyKeyBtn.addEventListener('click', async () => {
   }
 });
 
-copyFreeGuess.addEventListener('click', async () => {
-  if (!lastFreeLinks.guessUrl) return;
-  const ok = await copyText(lastFreeLinks.guessUrl);
-  copyFreeGuess.textContent = ok ? '✓ Copied!' : 'Copy /guess/ link';
-  setTimeout(() => { copyFreeGuess.textContent = 'Copy /guess/ link'; }, 2500);
-});
-
 copyFreeResults.addEventListener('click', async () => {
-  if (!lastFreeLinks.resultsUrl) return;
-  const ok = await copyText(lastFreeLinks.resultsUrl);
+  if (!lastResultsUrl) return;
+  const ok = await copyText(lastResultsUrl);
   copyFreeResults.textContent = ok ? '✓ Copied!' : 'Copy results link';
   setTimeout(() => { copyFreeResults.textContent = 'Copy results link'; }, 2500);
 });
@@ -497,14 +545,15 @@ async function init() {
     setBanner('Confirming your Stripe payment…', 'info');
     for (let attempt = 0; attempt < 8; attempt++) {
       const latest = attempt === 0 ? data : await refreshDashboard();
-      if (latest?.profiles?.some(p => p.status === 'active')) {
-        setBanner('Payment confirmed — your portrait is now live in priority rotation!', 'success');
+      const newest = latest?.profiles?.find(p => p.plan !== 'free');
+      if (newest && newest.status !== 'pending') {
+        setBanner(newest.status === 'review' ? 'Payment confirmed. We check every photo before it goes live, and yours is waiting for approval.' : 'Payment confirmed.', 'success');
         history.replaceState(null, '', '/evaluate.html');
         return;
       }
       await new Promise(r => setTimeout(r, 1200));
     }
-    setBanner('Payment received! Your portrait will activate as soon as Stripe finishes notifying the server (click Refresh in a moment).', 'info');
+    setBanner("We haven't heard from Stripe about your payment yet. This can take a minute, so press Refresh in a moment.", 'info');
   }
 }
 
