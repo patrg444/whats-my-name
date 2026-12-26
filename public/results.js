@@ -109,13 +109,13 @@ function renderResults(item) {
   const shareUrl = `${location.origin}${guessPath}`;
   const privateUrl = `${location.origin}${resultsPath}`;
 
-  const copyShareBtn = make('button', 'primary small-btn', `Copy friend-share /guess/${item.id} link`);
+  const copyShareBtn = make('button', 'primary small-btn', 'Copy link for friends');
   copyShareBtn.type = 'button';
   copyShareBtn.addEventListener('click', async () => {
     const ok = await copyText(shareUrl);
-    copyShareBtn.textContent = ok ? '✓ Copied friend-share link!' : shareUrl;
+    copyShareBtn.textContent = ok ? '✓ Link copied' : shareUrl;
     setTimeout(() => {
-      if (copyShareBtn.isConnected) copyShareBtn.textContent = `Copy friend-share /guess/${item.id} link`;
+      if (copyShareBtn.isConnected) copyShareBtn.textContent = 'Copy link for friends';
     }, 2500);
   });
 
@@ -129,7 +129,7 @@ function renderResults(item) {
     }, 2500);
   });
 
-  const openGuessLink = make('a', 'action-link-btn', 'Open /guess/ page');
+  const openGuessLink = make('a', 'action-link-btn', 'Open the page your friends see');
   openGuessLink.href = guessPath;
 
   const withdrawBtn = make('button', 'secondary small-btn danger-btn', 'Withdraw & remove photo');
@@ -188,7 +188,7 @@ function renderResults(item) {
   });
 
   const emptyNote = !item.breakdown.length && item.status === 'active'
-    ? make('p', 'muted-copy', '0 guesses recorded yet. Share your /guess/ link with friends or wait for Community Faces players to vote!')
+    ? make('p', 'muted-copy', 'No guesses yet. Send your link to friends, or wait for players in Community Faces to guess.')
     : '';
 
   panelEl.replaceChildren(
@@ -219,8 +219,8 @@ async function loadResults(key) {
     const match = (data.profiles ?? []).find(p => p.id === personId);
     if (!match) {
       const notice = (data.notices ?? []).find(n => n.id === personId);
-      $('not-found-title').textContent = notice ? 'This photo is gone' : 'Portrait not found for this key';
-      $('not-found-copy').textContent = notice ? whyGone(notice) : 'This portrait may have already been removed, or it belongs to a different owner key.';
+      $('not-found-title').textContent = notice ? 'This photo is gone' : 'Portrait not found';
+      $('not-found-copy').textContent = notice ? whyGone(notice) : 'This photo may have been removed already, or this private link belongs to a different photo.';
       showPanel('not-found');
       return;
     }
@@ -237,7 +237,7 @@ tokenForm.addEventListener('submit', event => {
   tokenError.hidden = true;
   const parsed = parseKey(keyInput.value);
   if (!parsed) {
-    tokenError.textContent = 'Enter a valid 32-character hex owner key (or paste your full private link).';
+    tokenError.textContent = "That isn't a complete private link. Paste the whole link you copied.";
     tokenError.hidden = false;
     keyInput.focus();
     return;
@@ -261,7 +261,7 @@ function init() {
   personId = extractPersonId();
   if (!personId) {
     $('not-found-title').textContent = 'No portrait specified';
-    $('not-found-copy').textContent = 'Open a portrait results link from your Evaluation Dashboard.';
+    $('not-found-copy').textContent = 'Open the results of one of your photos from the Upload your photo page.';
     showPanel('not-found');
     return;
   }

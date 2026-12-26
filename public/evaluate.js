@@ -226,14 +226,14 @@ function renderProfileCard(item) {
 
   const actions = [];
   if (item.status === 'active') {
-    const copyGuessBtn = make('button', 'secondary small-btn', 'Copy /guess/ link');
+    const copyGuessBtn = make('button', 'secondary small-btn', 'Copy link for friends');
     copyGuessBtn.type = 'button';
-    copyGuessBtn.setAttribute('aria-label', `Copy friend-share link ${guessPath}`);
+    copyGuessBtn.setAttribute('aria-label', `Copy the link to send to friends, where they guess ${item.name}'s name`);
     copyGuessBtn.addEventListener('click', async () => {
       const ok = await copyText(`${location.origin}${guessPath}`);
-      copyGuessBtn.textContent = ok ? '✓ Copied /guess/ link' : guessPath;
+      copyGuessBtn.textContent = ok ? '✓ Link copied' : `${location.origin}${guessPath}`;
       setTimeout(() => {
-        if (copyGuessBtn.isConnected) copyGuessBtn.textContent = 'Copy /guess/ link';
+        if (copyGuessBtn.isConnected) copyGuessBtn.textContent = 'Copy link for friends';
       }, 2500);
     });
     actions.push(copyGuessBtn);
@@ -370,7 +370,7 @@ async function refreshDashboard() {
     builderLede.textContent = 'You can send another one once this one is checked. To send a different one now, remove it above first.';
   } else if (passPhotoLive) {
     builderTitle.textContent = 'Swap your active Unlimited Pass photo';
-    builderLede.textContent = 'Your Unlimited Pass is active! Send a new portrait anytime to start a fresh name-perception report. Your current one stays live until the new one is approved.';
+    builderLede.textContent = 'Your Unlimited Pass is active! Send a new portrait anytime to start a new report. Your current one stays live until the new one is approved.';
   } else {
     builderTitle.textContent = 'Add a photo to your Unlimited Pass';
     builderLede.textContent = 'Your Unlimited Pass is active, but no photo is live. Upload a portrait to start a new report.';
@@ -479,8 +479,8 @@ copyKeyBtn.addEventListener('click', async () => {
   const url = `${location.origin}/evaluate.html#key=${ownerToken()}`;
   const ok = await copyText(url);
   if (ok) {
-    copyKeyBtn.textContent = '✓ Copied private link!';
-    setTimeout(() => { copyKeyBtn.textContent = 'Copy private dashboard link'; }, 2500);
+    copyKeyBtn.textContent = '✓ Private link copied';
+    setTimeout(() => { copyKeyBtn.textContent = 'Copy my private link'; }, 2500);
   } else {
     location.hash = `key=${ownerToken()}`;
   }
@@ -514,7 +514,7 @@ restorePanel.addEventListener('submit', async event => {
   restoreError.hidden = true;
   const parsed = parseRestoreKey(restoreInput.value);
   if (!parsed) {
-    restoreError.textContent = 'Enter a valid 32-character hex key or paste your full #key=… link.';
+    restoreError.textContent = "That isn't a complete private link. Paste the whole link you copied.";
     restoreError.hidden = false;
     restoreInput.focus();
     return;
@@ -528,8 +528,8 @@ restorePanel.addEventListener('submit', async event => {
   const count = data?.profiles?.length ?? 0;
   setBanner(
     count > 0
-      ? `Uploader key restored: loaded ${count} ${count === 1 ? 'portrait' : 'portraits'}.`
-      : 'Uploader key restored for this browser. No active portraits were found for that key.',
+      ? `Found ${count} ${count === 1 ? 'photo' : 'photos'} for that private link.`
+      : 'That private link works, but there are no photos for it.',
     count > 0 ? 'success' : 'info'
   );
 });

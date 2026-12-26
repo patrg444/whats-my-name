@@ -21,22 +21,12 @@
   --btn-disabled-bg: #e6dfd0;
   --btn-disabled-fg: #5a5f6e;
   --focus-ring: #b3122d;
-  --agree-bg: #ece4d3;
   --agree-fg: #17233f;
-  --agree-border: #c4b89f;
-  --estimate-bg: #f3eadb;
-  --estimate-fg: #5c3a10;
-  --estimate-border: #cbb796;
-  --unavail-bg: #ece4d3;
   --unavail-fg: #3d4658;
-  --unavail-border: #c4b89f;
   --right-bg: #e4efe2;
   --right-fg: #1d6a3e;
-  --right-border: #9cc7a4;
   --wrong-bg: #f9e4e2;
   --wrong-fg: #8c1d18;
-  --wrong-border: #e5a9a4;
-  --skip-bg: #ece4d3;
   --skip-fg: #3d4658;
   --pip-track: #d9cfbb;
   --pip-done: #17233f;
@@ -70,22 +60,12 @@
     --btn-disabled-bg: #1f2b49;
     --btn-disabled-fg: #aab3c7;
     --focus-ring: #ff9d94;
-    --agree-bg: #1f2b49;
     --agree-fg: #f3ecdd;
-    --agree-border: #5b6a8f;
-    --estimate-bg: #32271b;
-    --estimate-fg: #fde68a;
-    --estimate-border: #785228;
-    --unavail-bg: #1f2b49;
     --unavail-fg: #d5dcea;
-    --unavail-border: #45547a;
     --right-bg: #17332a;
     --right-fg: #a8d5b5;
-    --right-border: #2f6a4c;
     --wrong-bg: #3b1c20;
     --wrong-fg: #ffb4ab;
-    --wrong-border: #7f2f33;
-    --skip-bg: #1f2b49;
     --skip-fg: #c9d1e3;
     --pip-track: #2b3a5e;
     --pip-done: #f3ecdd;
@@ -209,13 +189,12 @@ button:focus-visible, a:focus-visible {
 .top-links { grid-area: links; display: flex; flex-wrap: wrap; gap: 0 18px; }
 .top-cta,
 .top-link {
-  display: inline-flex;
-  align-items: center;
+  display: inline-block;
   min-height: 32px;
   color: var(--text);
   font-size: 15px;
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 32px;
   text-decoration: underline;
   text-decoration-thickness: 1.5px;
   text-underline-offset: 4px;
@@ -516,7 +495,6 @@ button:focus-visible, a:focus-visible {
   white-space: nowrap;
 }
 .status-chip.agree { color: var(--agree-fg); }
-.status-chip.estimate { color: var(--estimate-fg); }
 .status-chip.unavail { color: var(--unavail-fg); }
 .status-chip.right { color: var(--right-fg); }
 .status-chip.wrong { color: var(--wrong-fg); }
@@ -569,7 +547,7 @@ button:focus-visible, a:focus-visible {
   .topbar-row { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "brand links meta"; gap: 0 8px; }
   .brand { font-size: 16px; }
   .top-links { flex-wrap: nowrap; gap: 0 12px; }
-  .top-cta, .top-link { min-height: 28px; }
+  .top-cta, .top-link { min-height: 28px; line-height: 28px; }
   .top-more, #tally, #tally-dot { display: none; }
   #meta { font-size: 15px; }
   #mode-bar { display: none; }
@@ -728,12 +706,12 @@ button:focus-visible, a:focus-visible {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 0 22px;
+  gap: 0 16px;
   margin-bottom: 24px;
   border-bottom: 1px solid var(--border);
 }
 .end-nav .top-cta,
-.end-nav .top-link { min-height: 44px; font-size: 16px; }
+.end-nav .top-link { min-height: 44px; line-height: 44px; }
 .end-head {
   display: flex;
   flex-direction: column;
@@ -880,6 +858,7 @@ button:focus-visible, a:focus-visible {
 }
 button.checklist-btn {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: stretch;
   gap: 2px;
   width: 100%;

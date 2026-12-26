@@ -265,8 +265,8 @@ async function init() {
     $('owner-results-link').href = `/results/${personId}#key=${ownerKey}`;
     $('owner-copy-share').addEventListener('click', async () => {
       const ok = await copyText(shareUrl);
-      $('owner-copy-share').textContent = ok ? '✓ Copied share link!' : shareUrl;
-      setTimeout(() => { $('owner-copy-share').textContent = 'Copy /guess/ share link'; }, 2500);
+      $('owner-copy-share').textContent = ok ? '✓ Link copied' : shareUrl;
+      setTimeout(() => { $('owner-copy-share').textContent = 'Copy link for friends'; }, 2500);
     });
     showPanel('owner');
     return;

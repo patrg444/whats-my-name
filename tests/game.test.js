@@ -180,9 +180,11 @@ game('it opens with clear title, progress, placeholder, controls and privacy/upl
   assert.equal(await page.run(() => document.getElementById('guess').placeholder), 'Type a first name…');
   assert.equal(await page.focused(), 'guess');
   assert.equal(await page.run(() => document.getElementById('last')), null);
-  assert.equal(await page.run(() => document.querySelector('#bottom a[href="/evaluate.html"]').textContent.trim()), 'Upload your photo →');
-  assert.equal(await page.run(() => document.querySelector('#bottom a[href="/privacy.html"]').checkVisibility()), true);
-  assert.equal(await page.run(() => document.querySelector('#bottom a[href="/privacy.html"]').textContent.trim()), 'Privacy & photo removal');
+  assert.equal(await page.run(() => document.querySelector('#topbar a[href="/evaluate.html"]').textContent.trim()), 'Upload your photo');
+  assert.equal(await page.run(() => document.querySelector('#topbar a[href="/evaluate.html"]').checkVisibility()), true);
+  assert.equal(await page.run(() => document.querySelector('#topbar a[href="/privacy.html"]').checkVisibility()), true);
+  assert.equal(await page.run(() => document.querySelector('#topbar a[href="/privacy.html"]').textContent.trim()), 'Privacy & photo removal');
+  assert.equal(await page.run(() => document.querySelectorAll('#bottom a').length), 0, 'the two links are at the top, not repeated under the buttons');
 });
 
 game('privacy page links cleanly back to the game without raw bracket placeholders', COMPUTER, async (page, server) => {

@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Post a Photo: What Name Do People Guess? · What's My Name?</title>
+<title>Upload Your Photo: What Name Do People Guess? · What's My Name?</title>
 <meta name="description" content="Adults 18+ can frame a 4:5 portrait, enter their first name, and send a photo for approval to see what first names friends and strangers guess.">
 <link rel="canonical" href="https://namemyface.com/evaluate">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="What's My Name?">
-<meta property="og:title" content="Post a Photo: What Name Do People Guess? · What's My Name?">
+<meta property="og:title" content="Upload Your Photo: What Name Do People Guess? · What's My Name?">
 <meta property="og:description" content="Adults 18+ can frame a 4:5 portrait, enter their first name, and send a photo for approval to see what first names friends and strangers guess.">
 <meta property="og:url" content="https://namemyface.com/evaluate">
 <meta name="twitter:card" content="summary">
-<meta name="twitter:title" content="Post a Photo: What Name Do People Guess? · What's My Name?">
+<meta name="twitter:title" content="Upload Your Photo: What Name Do People Guess? · What's My Name?">
 <meta name="twitter:description" content="Adults 18+ can frame a 4:5 portrait, enter their first name, and send a photo for approval to see what first names friends and strangers guess.">
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/style.css">
@@ -23,37 +23,17 @@
 <main class="eval-page">
   <nav class="page-nav eval-nav" aria-label="Site">
     <div class="eval-nav-links">
-      <a class="nav-pill" href="/">← Play game</a>
-      <a class="nav-pill is-current" href="/evaluate.html" aria-current="page">Post a photo</a>
+      <a class="nav-pill" href="/">← Play</a>
+      <a class="nav-pill is-current" href="/evaluate.html" aria-current="page">Upload your photo</a>
+      <a class="nav-pill" href="/privacy.html">Privacy &amp; photo removal</a>
     </div>
   </nav>
-
-  <section id="uploader-key-strip" class="key-strip" aria-labelledby="key-strip-title">
-    <div class="key-strip-top">
-      <div class="key-strip-copy">
-        <h2 id="key-strip-title" class="key-strip-title">How your private uploader key works</h2>
-        <p class="muted-copy">No account signup or password needed. Your browser automatically holds a private uploader key so you can view live results and remove photos anytime.</p>
-      </div>
-      <div class="key-strip-actions">
-        <button id="copy-key" class="secondary small-btn" type="button" hidden>Copy private dashboard link</button>
-        <button id="restore-key-toggle" class="secondary small-btn" type="button" aria-expanded="false" aria-controls="restore-key-panel">Restore existing key</button>
-      </div>
-    </div>
-    <form id="restore-key-panel" class="restore-key-panel" novalidate hidden>
-      <label for="restore-key-input">Paste your 32-character uploader key or private dashboard link</label>
-      <div class="restore-key-row">
-        <input id="restore-key-input" class="text-input" type="text" maxlength="200" placeholder="Paste #key=… or 32-character hex key" autocomplete="off" spellcheck="false">
-        <button id="restore-key-submit" class="primary small-btn" type="submit">Load dashboard</button>
-      </div>
-      <p id="restore-key-error" class="form-error" role="alert" hidden></p>
-    </form>
-  </section>
 
   <div id="payment-banner" class="banner" role="status" hidden></div>
 
   <section id="free-success" class="free-success-card" role="status" aria-live="polite" hidden>
     <h2>Your photo is waiting for approval</h2>
-    <p id="free-success-copy">We check every photo before it goes live. Your private results page shows when yours is approved, and you'll get a <code>/guess/:id</code> link for friends there.</p>
+    <p id="free-success-copy">We check every photo before it goes live. Your private results page shows when yours is approved, and you'll get a link to send to friends there.</p>
     <div class="share-link-box">
       <div class="share-link-row">
         <code id="free-results-url" class="share-url-code"></code>
@@ -68,8 +48,8 @@
   <section id="my-evaluations" hidden>
     <header class="section-head">
       <div>
-        <h2>Your Name-Evaluation Dashboard</h2>
-        <p class="muted-copy">Live breakdown of the first names strangers and friends guess when they see your portrait.</p>
+        <h2>Your photos</h2>
+        <p class="muted-copy">The first names that strangers and friends guess when they see each photo you sent.</p>
       </div>
       <button id="refresh-evals" class="secondary small-btn" type="button">Refresh</button>
     </header>
@@ -87,8 +67,8 @@
   <section id="sample-preview" class="prose-card sample-preview-card" aria-labelledby="sample-preview-title">
     <div class="sample-preview-top">
       <div>
-        <p class="end-brand">See what you get</p>
-        <h2 id="sample-preview-title">Example Name-Perception Report</h2>
+        <p class="end-brand">What you get</p>
+        <h2 id="sample-preview-title">A report like this one</h2>
       </div>
       <span class="sample-eyebrow">Sample preview</span>
     </div>
@@ -98,7 +78,7 @@
       <div class="sample-meta">
         <p class="sample-headline">Strangers think you look most like a Claire (28%), followed by Hannah (19%).</p>
         <p class="sample-sub">142 strangers guessed · Top guesses: Claire (28%), Hannah (19%), Sarah (14%)</p>
-        <p class="muted-copy">Illustrative example only. Your live report tracks real votes from Community Faces, Free Play, and your shareable <code>/guess/:id</code> link.</p>
+        <p class="muted-copy">An example, not a real person. Your own report counts real guesses from players in Community Faces and Free Play, and from friends you send your link to.</p>
       </div>
     </div>
 
@@ -129,19 +109,19 @@
 
   <section class="builder-section" id="builder-section">
     <header class="builder-head">
-      <p class="end-brand">Post a Photo</p>
+      <p class="end-brand">Upload your photo</p>
       <h1 id="builder-title">What do strangers think your name is?</h1>
       <p class="muted-copy" id="builder-lede">Frame your portrait, enter your real first name, and send a free photo for approval to Community Faces or pick a Priority Pass for front-of-deck placement.</p>
-      <p class="muted-copy eval-note">Adults 18+ using their own photo can add optional nicknames or alternate spellings, share a direct <code>/guess/:id</code> link, and remove their photo anytime.</p>
+      <p class="muted-copy eval-note">For adults 18 or older, with a photo of yourself. You get a link to send to friends and a private page with your results, and you can remove your photo anytime.</p>
     </header>
 
     <aside id="photo-guidelines" class="guidelines-box" aria-labelledby="guidelines-heading">
       <h2 id="guidelines-heading" class="guidelines-title">Photo quality guidelines</h2>
       <ul class="guidelines-list">
-        <li><span class="guide-num" aria-hidden="true">01</span><span><strong>Even natural light:</strong> avoid harsh shadows or strong backlighting.</span></li>
-        <li><span class="guide-num" aria-hidden="true">02</span><span><strong>Face forward &amp; centered:</strong> frame head and shoulders in the 4:5 crop.</span></li>
-        <li><span class="guide-num" aria-hidden="true">03</span><span><strong>No sunglasses, hats, or filters:</strong> clear view helps players guess naturally.</span></li>
-        <li><span class="guide-num" aria-hidden="true">04</span><span><strong>Single adult 18+ only:</strong> your own portrait, never group photos or minors.</span></li>
+        <li><span class="guide-num" aria-hidden="true">1</span><span><strong>Even natural light:</strong> avoid harsh shadows or strong backlighting.</span></li>
+        <li><span class="guide-num" aria-hidden="true">2</span><span><strong>Face forward &amp; centered:</strong> frame head and shoulders in the 4:5 crop.</span></li>
+        <li><span class="guide-num" aria-hidden="true">3</span><span><strong>No sunglasses, hats, or filters:</strong> clear view helps players guess naturally.</span></li>
+        <li><span class="guide-num" aria-hidden="true">4</span><span><strong>Single adult 18+ only:</strong> your own portrait, never group photos or minors.</span></li>
       </ul>
     </aside>
 
@@ -194,7 +174,7 @@
                   <strong>Free Community Share</strong>
                   <span class="plan-price">$0 <small>free</small></span>
                 </div>
-                <p>Enters Community Faces &amp; Free Play once approved, with a <code>/guess/:id</code> link to share with friends and a live <code>/results/:id</code> page (up to 2 free photos at a time).</p>
+                <p>Shown in Community Faces &amp; Free Play once approved. You get a link to send to friends and a private page with your results. Up to 2 free photos at a time.</p>
               </div>
             </label>
 
@@ -235,6 +215,27 @@
           </button>
         </div>
       </div>
+    </form>
+  </section>
+
+  <section id="uploader-key-strip" class="key-strip" aria-labelledby="key-strip-title">
+    <div class="key-strip-top">
+      <div class="key-strip-copy">
+        <h2 id="key-strip-title" class="key-strip-title">No account needed</h2>
+        <p class="muted-copy">This browser remembers the photos you send, so you can see your results and remove a photo anytime. To get to them from another browser or device, copy your private link here and open it there.</p>
+      </div>
+      <div class="key-strip-actions">
+        <button id="copy-key" class="secondary small-btn" type="button" hidden>Copy my private link</button>
+        <button id="restore-key-toggle" class="secondary small-btn" type="button" aria-expanded="false" aria-controls="restore-key-panel">I have a private link</button>
+      </div>
+    </div>
+    <form id="restore-key-panel" class="restore-key-panel" novalidate hidden>
+      <label for="restore-key-input">Paste your private link</label>
+      <div class="restore-key-row">
+        <input id="restore-key-input" class="text-input" type="text" maxlength="200" placeholder="Paste the whole link here" autocomplete="off" spellcheck="false">
+        <button id="restore-key-submit" class="primary small-btn" type="submit">Show my photos</button>
+      </div>
+      <p id="restore-key-error" class="form-error" role="alert" hidden></p>
     </form>
   </section>
 

@@ -121,7 +121,7 @@ test('/evaluate.html sample preview, guidelines, 3-tier selector, free cropper s
 
     // Private uploader key strip + restore existing key toggle
     const keyStripText = await page.run(() => document.getElementById('uploader-key-strip')?.innerText ?? '');
-    assert.ok(keyStripText.includes('How your private uploader key works'));
+    assert.ok(keyStripText.includes('No account needed'));
     assert.equal(await page.run(() => document.getElementById('restore-key-panel').hidden), true);
     await clickVisible(page, '#restore-key-toggle');
     assert.equal(await page.run(() => document.getElementById('restore-key-panel').hidden), false);
@@ -169,7 +169,7 @@ test('/evaluate.html sample preview, guidelines, 3-tier selector, free cropper s
 
     // Owner dashboard links & 2-click removal on the newest card
     const cardLinks = await page.run(() => ({
-      hasCopyGuess: Boolean(document.querySelector('#eval-list .eval-card button[aria-label*="Copy friend-share link"]')),
+      hasCopyGuess: Boolean(document.querySelector('#eval-list .eval-card button[aria-label*="Copy the link to send to friends"]')),
       resultsHref: document.querySelector('#eval-list .eval-card a.action-link-btn')?.getAttribute('href')
     }));
     assert.equal(cardLinks.hasCopyGuess, true);
@@ -477,7 +477,7 @@ test('/evaluate.html mobile dashboard buttons do not shrink/clip text and restor
     assert.equal(await freshPage.run(() => localStorage.getItem('profile_owner')), savedKey);
     assert.equal(await freshPage.run(() => document.querySelector('#eval-list .eval-card img.eval-thumb').getAttribute('alt')), 'Submitted portrait for Claire');
     assert.ok((await freshPage.run(() => document.querySelector('#eval-list .eval-card').innerText)).includes('Waiting for approval'));
-    assert.ok((await freshPage.run(() => document.getElementById('payment-banner').textContent)).includes('Uploader key restored'));
+    assert.ok((await freshPage.run(() => document.getElementById('payment-banner').textContent)).includes('for that private link'));
     assert.deepEqual(freshPage.errors, []);
 
     // Mobile viewports: verify no button text clips or encroaches its horizontal padding (catches squished #refresh-evals in .section-head)
