@@ -5,7 +5,7 @@ import { whole } from './score.js';
 const articleFor = name => (/^[aeiouáéíóúàèìòùâêîôûäëïöü]/i.test(name) && !/^(eu|uni|ulys|ewa)/i.test(name) ? 'an' : 'a');
 
 const NO_GUESSES_YET = {
-  active: 'Your portrait is live — waiting for the first guesses!',
+  active: 'Your portrait is live, waiting for the first guesses!',
   review: 'Waiting for approval. We check every photo before it goes live.',
   pending: 'Complete checkout to send your photo for approval.'
 };

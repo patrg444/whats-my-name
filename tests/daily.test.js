@@ -124,7 +124,7 @@ test('daily UTC determinism across independent contexts, era separation, communi
   }
 });
 
-test('player-paced reveal stays > 1.5s, shows Name match + Top 5 AI/crowd guesses, and supports Space/zoom modal', { timeout: 90_000 }, async () => {
+test('player-paced reveal stays > 2.0s, shows Name match + Top 5 AI/crowd guesses, and supports Space/zoom modal', { timeout: 90_000 }, async () => {
   const server = await startServer({ env: { MIN_VOTES: '3' } });
   const page = await chrome.open(server.url, COMPUTER);
   try {
@@ -137,13 +137,13 @@ test('player-paced reveal stays > 1.5s, shows Name match + Top 5 AI/crowd guesse
       server.votes.take({ ...server.settings, person: p2, player: String(idx + 1).padStart(32, 'b'), by: 'player', typed });
     }
 
-    // Guess portrait #1 exactly -> AI priors mode + Name match + player-paced > 1.5s
+    // Guess portrait #1 exactly -> AI priors mode + Name match + player-paced > 2.0s
     await write(page, p1.name);
     await page.enter();
     await revealed(page, 'reveal');
 
-    await page.wait(1600);
-    assert.equal(await page.run(() => document.getElementById('tag').dataset.mode), 'reveal', 'reveal does not auto-advance after 1.6s');
+    await page.wait(2200);
+    assert.equal(await page.run(() => document.getElementById('tag').dataset.mode), 'reveal', 'reveal does not auto-advance after 2.2s');
     assert.equal(await currentFace(page), p1.face);
     assert.equal(await page.run(() => document.getElementById('step').textContent), '1 / 8');
     assert.equal(await page.run(() => document.getElementById('reveal-sub').textContent), `Real name: ${p1.name}`);
@@ -311,6 +311,7 @@ test('#end daily suite renders share/X, 14-day streak + countdown, percentile + 
     assert.ok(await page.run(() => document.querySelector('#checklist-grid button[data-mode="daily"]').classList.contains('is-done')));
     assert.equal(await page.run(() => document.getElementById('end-promo-card').checkVisibility()), true);
     assert.equal(await page.run(() => document.querySelector('#end-promo-card a[href="/evaluate.html"]').checkVisibility()), true);
+    assert.equal(await page.run(() => document.querySelector('#end-promo-card a[href="/evaluate.html"]').textContent), 'Upload your photo & get started →');
 
     // Returning completed player lands straight on #end
     await page.go(server.url);

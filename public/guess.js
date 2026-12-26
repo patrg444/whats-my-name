@@ -226,7 +226,7 @@ stageEl.addEventListener('submit', async event => {
     phase = 'guessing';
     field.readOnly = false;
     nextWords.textContent = 'Guess';
-    const err = "That didn't send — press Enter to retry.";
+    const err = "That didn't send. Press Enter to retry.";
     setNote(err);
     news.textContent = err;
     syncControls();

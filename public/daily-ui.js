@@ -99,7 +99,7 @@ export function formatCountdown(resetsAt) {
 export function buildShareText({ mode, date, history = [], stats = null, roundSize = 8 }) {
   const label = MODE_LABELS[mode] ?? 'Daily Classic';
   const day = date || utcToday();
-  const lines = [`What's My Name? — ${label} (${day})`];
+  const lines = [`What's My Name? · ${label} (${day})`];
 
   if (history.length > 0) {
     const grid = history.map(entry => {

@@ -467,7 +467,7 @@ evalForm.addEventListener('submit', async event => {
     await refreshDashboard();
     setBanner('Draft saved! Stripe checkout link is being finalized.', 'info');
   } catch {
-    showError('Network error — please check your connection and try again.');
+    showError('Network error. Please check your connection and try again.');
   } finally {
     busy = false;
     submitBtn.disabled = false;
@@ -530,7 +530,7 @@ restorePanel.addEventListener('submit', async event => {
   const count = data?.profiles?.length ?? 0;
   setBanner(
     count > 0
-      ? `Uploader key restored — loaded ${count} ${count === 1 ? 'portrait' : 'portraits'}.`
+      ? `Uploader key restored: loaded ${count} ${count === 1 ? 'portrait' : 'portraits'}.`
       : 'Uploader key restored for this browser. No active portraits were found for that key.',
     count > 0 ? 'success' : 'info'
   );
