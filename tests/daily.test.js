@@ -11,8 +11,6 @@ import { openChrome } from './chrome.js';
 const COMPUTER = { width: 1280, height: 800 };
 const today = utcToday();
 const dailyDeck = selectDailyDeck({ people: madeUp.people, date: today, mode: 'daily', size: 8 });
-const vintageDeck = selectDailyDeck({ people: madeUp.people, date: today, mode: 'vintage', size: 8 });
-const vintageFaces = new Set(madeUp.people.filter(p => p.era === 'vintage').map(p => p.face));
 
 let chrome;
 before(async () => { chrome = await openChrome(); });
@@ -56,13 +54,23 @@ function makeDoCtx() {
   return { ctx: { storage }, close: () => db.close() };
 }
 
-test('daily UTC determinism across independent contexts, era separation, community empty state, and endless free play', { timeout: 90_000 }, async () => {
+test('daily UTC determinism across independent contexts, zero mode tabs/checklists, and Play again replay rounds', { timeout: 90_000 }, async () => {
   const server = await startServer();
   const pageA = await chrome.open(server.url, COMPUTER);
   const pageB = await chrome.open(server.url, COMPUTER);
   try {
     await started(pageA);
     await started(pageB);
+
+    // Confirm unrequested mode switcher, empty state, and checklist do not exist in DOM
+    assert.deepEqual(
+      await pageA.run(() => [
+        document.getElementById('mode-bar'),
+        document.getElementById('community-empty'),
+        document.getElementById('mode-checklist')
+      ]),
+      [null, null, null]
+    );
 
     const facesA = [];
     const facesB = [];
@@ -79,41 +87,22 @@ test('daily UTC determinism across independent contexts, era separation, communi
 
     assert.deepEqual(facesA, dailyDeck.map(p => p.face));
     assert.deepEqual(facesA, facesB, 'two independent browser contexts see identical daily order');
-    assert.equal(facesA.some(f => vintageFaces.has(f)), false, 'daily mode excludes 1940s vintage portraits');
 
-    // Switch to 1940s Archive
-    await pageA.click('button[data-mode="vintage"]');
-    await pageA.until(() => document.querySelector('button[data-mode="vintage"]').getAttribute('aria-pressed') === 'true' && document.getElementById('skip').disabled === false && document.querySelector('#photo img')?.complete);
-    const vFaces = [];
-    for (let i = 0; i < 8; i++) {
-      const f = await currentFace(pageA);
-      vFaces.push(f);
-      assert.equal(vintageFaces.has(f), true, `1940s mode includes only vintage portraits, got ${f}`);
-      if (i < 7) {
-        await pageA.click('#skip');
-        await pageA.until(step => document.getElementById('step').textContent === step, `${i + 2} / 8`);
-      }
-    }
-    assert.deepEqual(vFaces, vintageDeck.map(p => p.face));
-
-    // Switch to Community empty state when no community portraits exist
-    await pageA.click('button[data-mode="community"]');
-    await pageA.until(() => document.getElementById('community-empty').checkVisibility());
-    assert.equal(await pageA.run(() => document.getElementById('trouble').hidden), true);
-    assert.ok((await pageA.run(() => document.getElementById('community-empty-title').textContent)).includes('No community portraits'));
-
-    // Switch to Free Play via empty-state CTA and play across two rounds endlessly
-    await pageA.click('#empty-free');
-    await pageA.until(() => document.querySelector('button[data-mode="free"]').getAttribute('aria-pressed') === 'true' && document.getElementById('skip').disabled === false && document.querySelector('#photo img')?.complete);
-    for (let i = 0; i < 8; i++) {
-      await pageA.click('#skip');
-      if (i < 7) await pageA.until(step => document.getElementById('step').textContent === step, `${i + 2} / 8`);
-    }
+    // Finish 8th turn and verify Play again deals a fresh replay round with no mode pills
+    await pageA.click('#skip');
     await pageA.until(() => document.getElementById('end').checkVisibility());
     assert.equal(await pageA.run(() => document.getElementById('again-words').textContent), 'Play again');
     await pageA.click('#again');
     await pageA.until(() => document.getElementById('play').checkVisibility() && document.getElementById('skip').disabled === false && document.querySelector('#photo img')?.complete);
     assert.equal(await pageA.run(() => document.getElementById('step').textContent), '1 / 8');
+
+    for (let i = 0; i < 8; i++) {
+      await pageA.click('#skip');
+      if (i < 7) await pageA.until(step => document.getElementById('step').textContent === step, `${i + 2} / 8`);
+    }
+    await pageA.until(() => document.getElementById('end').checkVisibility());
+    assert.equal(await pageA.run(() => document.getElementById('over').textContent), 'Round complete');
+    assert.equal(await pageA.run(() => document.getElementById('again-words').textContent), 'Play again');
 
     assert.deepEqual(pageA.errors, []);
     assert.deepEqual(pageB.errors, []);
@@ -279,8 +268,8 @@ test('#end daily suite renders share/X, 14-day streak + countdown, percentile + 
     }
 
     await page.until(() => document.getElementById('end').checkVisibility());
-    assert.equal(await page.run(() => document.getElementById('over').textContent), 'Daily Challenge complete');
-    assert.equal(await page.run(() => document.getElementById('again-words').textContent), 'Play Free Play');
+    assert.equal(await page.run(() => document.getElementById('over').textContent), 'Daily round complete');
+    assert.equal(await page.run(() => document.getElementById('again-words').textContent), 'Play again');
 
     // Share result + Share on X
     await page.click('#share-result');
@@ -288,14 +277,14 @@ test('#end daily suite renders share/X, 14-day streak + countdown, percentile + 
     assert.equal(await page.run(() => document.getElementById('share-toast').textContent), 'Copied!');
     const xHref = await page.run(() => document.getElementById('share-x').getAttribute('href'));
     assert.ok(xHref.startsWith('https://x.com/intent/tweet?text='));
-    assert.ok(decodeURIComponent(xHref).includes(`Daily Classic (${today})`));
+    assert.ok(decodeURIComponent(xHref).includes(`What's My Name? (${today})`));
 
     // Streak card (14 dots + UTC countdown)
     assert.equal(await page.run(() => document.querySelectorAll('#streak-dots .streak-dot').length), 14);
     assert.equal(await page.run(() => document.querySelectorAll('#streak-dots .streak-dot.is-done.is-today').length), 1);
     assert.match(
       await page.run(() => document.getElementById('streak-summary').textContent),
-      /^1 day streak · New rounds in \d+h \d+m\. Play tomorrow to make it 2\.$/
+      /^1 day streak · New daily round in \d+h \d+m\. Play tomorrow to make it 2\.$/
     );
 
     // Crowd percentile + expandable histogram
@@ -306,9 +295,8 @@ test('#end daily suite renders share/X, 14-day streak + countdown, percentile + 
     assert.equal(playerBars.length, 1);
     assert.ok(playerBars[0].includes('2/8') && playerBars[0].includes('Your bar'));
 
-    // Checklist + promo card
-    assert.equal(await page.run(() => document.getElementById('checklist-count').textContent), '1 of 2 dailies');
-    assert.ok(await page.run(() => document.querySelector('#checklist-grid button[data-mode="daily"]').classList.contains('is-done')));
+    // Promo card present, mode checklist removed
+    assert.equal(await page.run(() => document.getElementById('mode-checklist')), null);
     assert.equal(await page.run(() => document.getElementById('end-promo-card').checkVisibility()), true);
     assert.equal(await page.run(() => document.querySelector('#end-promo-card a[href="/evaluate.html"]').checkVisibility()), true);
     assert.equal(await page.run(() => document.querySelector('#end-promo-card a[href="/evaluate.html"]').textContent), 'Upload your photo & get started →');
@@ -317,13 +305,13 @@ test('#end daily suite renders share/X, 14-day streak + countdown, percentile + 
     await page.go(server.url);
     await page.until(() => document.getElementById('end').checkVisibility());
     assert.equal(await page.run(() => document.getElementById('play').hidden), true);
-    assert.equal(await page.run(() => document.getElementById('again-words').textContent), 'Play Free Play');
+    assert.equal(await page.run(() => document.getElementById('again-words').textContent), 'Play again');
     assert.equal(await page.run(() => document.getElementById('stats-headline').textContent), 'Ahead of 100% of 2 players today');
 
-    // Clicking Play Free Play switches to free mode
+    // Clicking Play again starts a replay round
     await page.click('#again');
     await page.until(() => document.getElementById('play').checkVisibility() && document.querySelector('#photo img')?.complete);
-    assert.equal(await page.run(() => document.querySelector('button[data-mode="free"]').getAttribute('aria-pressed')), 'true');
+    assert.equal(await page.run(() => document.getElementById('step').textContent), '1 / 8');
 
     assert.deepEqual(page.errors, []);
   } finally {

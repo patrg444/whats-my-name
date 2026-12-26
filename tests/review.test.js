@@ -24,14 +24,14 @@ async function sent(site, more) {
 }
 /** Every way a player could come across a photo. */
 async function seen(site, id) {
-  const decks = await Promise.all(['', '?mode=free', '?mode=community', '?mode=daily', '?mode=vintage'].map(mode => site.call(`/api/people${mode}`)));
+  const decks = await Promise.all(['', '?mode=daily'].map(mode => site.call(`/api/people${mode}`)));
   return {
     decks: decks.map(({ body }) => body.people.some(one => one.id === id)),
     link: (await site.call(`/api/person/${id}`)).status, guess: (await guess(site, id)).status, photo: (await site.call(`/api/photo/${id}.jpg`)).status
   };
 }
-const HIDDEN = { decks: [false, false, false, false, false], link: 404, guess: 404, photo: 404 };
-const SHOWN = { decks: [true, true, true, false, false], link: 200, guess: 200, photo: 200 };
+const HIDDEN = { decks: [false, false], link: 404, guess: 404, photo: 404 };
+const SHOWN = { decks: [true, false], link: 200, guess: 200, photo: 200 };
 
 both('free, paid and swapped photos all stay hidden until they are approved', async backend => {
   const site = openSite(backend);

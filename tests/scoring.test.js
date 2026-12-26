@@ -397,7 +397,7 @@ test('summarizeTopGuesses and votes.topGuesses default to limit 5, exclude playe
   votes.close();
 });
 
-test('selectDailyDeck deterministically separates modern and vintage eras and is invariant to input order', () => {
+test('selectDailyDeck deterministically selects 8 portraits, is invariant to input order, and rejects removed modes', () => {
   const date = '2026-12-26';
   assert.equal(utcPrevDay(date), '2026-12-25');
   assert.equal(utcNextMidnight(date), '2026-12-27T00:00:00.000Z');
@@ -407,11 +407,10 @@ test('selectDailyDeck deterministically separates modern and vintage eras and is
   const dailyB = selectDailyDeck({ people: [...madeUp.people].reverse(), date, mode: 'daily', size: 8 });
   assert.equal(dailyA.length, 8);
   assert.deepEqual(dailyA.map(p => p.id), dailyB.map(p => p.id));
-  assert.ok(dailyA.every(p => (p.era ?? 'modern') === 'modern'));
 
-  const vintage = selectDailyDeck({ people: madeUp.people, date, mode: 'vintage', size: 8 });
-  assert.equal(vintage.length, 8);
-  assert.ok(vintage.every(p => p.era === 'vintage'));
+  for (const removed of ['vintage', 'community', 'free']) {
+    assert.deepEqual(selectDailyDeck({ people: madeUp.people, date, mode: removed, size: 8 }), []);
+  }
 });
 
 test('openVotes safely migrates pre-existing DBs without score_source or daily_runs', () => {

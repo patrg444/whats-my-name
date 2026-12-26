@@ -92,6 +92,11 @@ function renderResults(item) {
   const planText = item.plan === 'monthly'
     ? 'Unlimited Pass'
     : (item.plan === 'single' ? 'Single Priority' : 'Free Community');
+  const mlBadge = make(
+    'span',
+    `status-chip ${item.mlConsent ? 'estimate' : 'skip'} ml-status-chip`,
+    item.mlConsent ? 'ML training: Opted in' : 'ML training: Off'
+  );
 
   const thumb = make('img', 'eval-thumb');
   showPhoto(thumb, item.face, activeKey);
@@ -109,13 +114,13 @@ function renderResults(item) {
   const shareUrl = `${location.origin}${guessPath}`;
   const privateUrl = `${location.origin}${resultsPath}`;
 
-  const copyShareBtn = make('button', 'primary small-btn', 'Copy link for friends');
+  const copyShareBtn = make('button', 'primary small-btn', `Copy friend-share /guess/${item.id} link`);
   copyShareBtn.type = 'button';
   copyShareBtn.addEventListener('click', async () => {
     const ok = await copyText(shareUrl);
-    copyShareBtn.textContent = ok ? '✓ Link copied' : shareUrl;
+    copyShareBtn.textContent = ok ? '✓ Copied friend-share link!' : shareUrl;
     setTimeout(() => {
-      if (copyShareBtn.isConnected) copyShareBtn.textContent = 'Copy link for friends';
+      if (copyShareBtn.isConnected) copyShareBtn.textContent = `Copy friend-share /guess/${item.id} link`;
     }, 2500);
   });
 
@@ -129,8 +134,36 @@ function renderResults(item) {
     }, 2500);
   });
 
-  const openGuessLink = make('a', 'action-link-btn', 'Open the page your friends see');
+  const openGuessLink = make('a', 'action-link-btn', 'Open /guess/ page');
   openGuessLink.href = guessPath;
+
+  const mlToggleBtn = make(
+    'button',
+    'secondary small-btn ml-consent-btn',
+    item.mlConsent ? 'Withdraw ML consent' : 'Allow ML training'
+  );
+  mlToggleBtn.type = 'button';
+  mlToggleBtn.addEventListener('click', async () => {
+    mlToggleBtn.disabled = true;
+    try {
+      const res = await fetch('/api/profile/consent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: item.id, ownerToken: activeKey, mlConsent: !item.mlConsent })
+      });
+      if (!res.ok) throw new Error('Failed');
+      await loadResults(activeKey);
+      setBanner(
+        !item.mlConsent
+          ? 'Opted in to offline ML score calibration for this portrait.'
+          : 'ML score-calibration consent withdrawn for this portrait.',
+        'info'
+      );
+    } catch {
+      mlToggleBtn.disabled = false;
+      setBanner('Could not update ML consent right now. Please try again.', 'info');
+    }
+  });
 
   const withdrawBtn = make('button', 'secondary small-btn danger-btn', 'Withdraw & remove photo');
   withdrawBtn.type = 'button';
@@ -168,8 +201,8 @@ function renderResults(item) {
   });
 
   const actionItems = item.status === 'active'
-    ? [copyShareBtn, copyPrivateBtn, openGuessLink]
-    : [copyPrivateBtn];
+    ? [copyShareBtn, copyPrivateBtn, openGuessLink, mlToggleBtn]
+    : [copyPrivateBtn, mlToggleBtn];
 
   const bars = make('ol', 'rank-list');
   bars.setAttribute('aria-label', `Guessed name breakdown for ${item.name}`);
@@ -188,14 +221,14 @@ function renderResults(item) {
   });
 
   const emptyNote = !item.breakdown.length && item.status === 'active'
-    ? make('p', 'muted-copy', 'No guesses yet. Send your link to friends, or wait for players in Community Faces to guess.')
+    ? make('p', 'muted-copy', '0 guesses recorded yet. Share your /guess/ link with friends or wait for players to vote!')
     : '';
 
   panelEl.replaceChildren(
     make('div', 'eval-card-head',
       thumb,
       make('div', 'eval-card-meta',
-        make('div', 'eval-chips', make('span', `status-chip ${stage.tone}`, stage.label), make('span', 'status-chip skip', planText)),
+        make('div', 'eval-chips', make('span', `status-chip ${stage.tone}`, stage.label), make('span', 'status-chip skip', planText), mlBadge),
         make('h1', 'eval-headline', item.headline),
         item.status === 'active' || item.voters ? statsLine : '',
         item.alsoRight.length ? make('p', 'muted-copy', `Also accepted: ${item.alsoRight.join(', ')}`) : ''
@@ -219,8 +252,8 @@ async function loadResults(key) {
     const match = (data.profiles ?? []).find(p => p.id === personId);
     if (!match) {
       const notice = (data.notices ?? []).find(n => n.id === personId);
-      $('not-found-title').textContent = notice ? 'This photo is gone' : 'Portrait not found';
-      $('not-found-copy').textContent = notice ? whyGone(notice) : 'This photo may have been removed already, or this private link belongs to a different photo.';
+      $('not-found-title').textContent = notice ? 'This photo is gone' : 'Portrait not found for this key';
+      $('not-found-copy').textContent = notice ? whyGone(notice) : 'This portrait may have already been removed, or it belongs to a different owner key.';
       showPanel('not-found');
       return;
     }
@@ -237,7 +270,7 @@ tokenForm.addEventListener('submit', event => {
   tokenError.hidden = true;
   const parsed = parseKey(keyInput.value);
   if (!parsed) {
-    tokenError.textContent = "That isn't a complete private link. Paste the whole link you copied.";
+    tokenError.textContent = 'Enter a valid 32-character hex owner key (or paste your full private link).';
     tokenError.hidden = false;
     keyInput.focus();
     return;
@@ -261,7 +294,7 @@ function init() {
   personId = extractPersonId();
   if (!personId) {
     $('not-found-title').textContent = 'No portrait specified';
-    $('not-found-copy').textContent = 'Open the results of one of your photos from the Upload your photo page.';
+    $('not-found-copy').textContent = 'Open a portrait results link from your Evaluation Dashboard.';
     showPanel('not-found');
     return;
   }

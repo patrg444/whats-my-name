@@ -2,196 +2,153 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>What's My Name? · Guess a First Name from a Photo</title>
-<meta name="description" content="Guess a person's first name from their portrait in What's My Name?, a browser-based photo name-guessing game with daily rounds and community portraits.">
+<meta name="description" content="Guess a person's first name from their portrait in What's My Name?, a browser-based photo name-guessing game with a new round every day.">
 <link rel="canonical" href="https://namemyface.com/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="What's My Name?">
 <meta property="og:title" content="What's My Name? · Guess a First Name from a Photo">
-<meta property="og:description" content="Guess a person's first name from their portrait in What's My Name?, a browser-based photo name-guessing game with daily rounds and community portraits.">
+<meta property="og:description" content="Guess a person's first name from their portrait in What's My Name?, a browser-based photo name-guessing game with a new round every day.">
 <meta property="og:url" content="https://namemyface.com/">
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="What's My Name? · Guess a First Name from a Photo">
-<meta name="twitter:description" content="Guess a person's first name from their portrait in What's My Name?, a browser-based photo name-guessing game with daily rounds and community portraits.">
+<meta name="twitter:description" content="Guess a person's first name from their portrait in What's My Name?, a browser-based photo name-guessing game with a new round every day.">
+<meta name="theme-color" content="#121214">
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/style.css">
 <script type="module" src="/game.js"></script>
 </head>
 <body>
+<header id="topbar" class="bar">
+  <h1 class="brand">What's My Name?</h1>
+  <div id="meta">
+    <div id="pips" aria-hidden="true"></div>
+    <span id="step">1 / 8</span>
+    <span id="tally" hidden></span>
+  </div>
+</header>
+
+<nav class="tabs" aria-label="Site">
+  <a href="/" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg><span>Play</span></a>
+  <a href="/evaluate.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg><span>Upload<span class="more"> your photo</span></span></a>
+  <a href="/privacy.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 5 3 8 7 10 4-2 7-5 7-10V6z"/></svg><span>Privacy<span class="more"> &amp; photo removal</span></span></a>
+</nav>
+
 <main>
-  <form id="play" novalidate>
-    <div class="screen">
-      <header id="topbar">
-        <div class="topbar-row">
-          <h1 class="brand">What's My Name?</h1>
-          <nav class="top-links" aria-label="Site">
-            <a class="top-cta" href="/evaluate.html" aria-label="Upload your photo">Upload<span class="top-more"> your photo</span></a>
-            <a class="top-link" href="/privacy.html" aria-label="Privacy and photo removal">Privacy<span class="top-more"> &amp; photo removal</span></a>
-          </nav>
-          <div id="meta">
-            <span id="step">1 / 8</span>
-            <span class="dot" id="tally-dot" aria-hidden="true" hidden>·</span>
-            <span id="tally" hidden></span>
-          </div>
-        </div>
-        <nav id="mode-bar" aria-label="Game modes">
-          <button type="button" class="mode-pill" data-mode="daily" aria-pressed="true">Daily</button>
-          <button type="button" class="mode-pill" data-mode="vintage" aria-pressed="false">1940s</button>
-          <button type="button" class="mode-pill" data-mode="community" aria-pressed="false">Community</button>
-          <button type="button" class="mode-pill" data-mode="free" aria-pressed="false">Free Play</button>
-        </nav>
-        <div id="pips" aria-hidden="true"></div>
-      </header>
-
+  <form id="play" class="split" novalidate>
+    <div class="stage">
       <div id="photo"></div>
+      <div id="sticker" class="sticker" hidden>
+        <p class="sticker-hello" aria-hidden="true"><b>HELLO</b> my name is</p>
+        <p id="reveal-sub" class="sticker-name"></p>
+      </div>
+      <button id="zoom-btn" class="stage-btn" type="button" aria-label="See the whole photo" title="See the whole photo">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+      </button>
+    </div>
 
-      <section id="community-empty" class="empty-card" aria-labelledby="community-empty-title" hidden>
-        <h2 id="community-empty-title">No community portraits live yet</h2>
-        <p class="empty-copy">Upload a portrait for free friend sharing and Community Faces rotation, or jump into today's 8-face Daily Classic.</p>
-        <div class="empty-actions">
-          <a class="primary cta-btn" href="/evaluate.html">Upload your photo</a>
-          <button id="empty-daily" class="secondary" type="button">Play Daily Classic</button>
-          <button id="empty-free" class="secondary" type="button">Play Free Play</button>
-        </div>
-      </section>
-
+    <div class="side">
       <div id="tag" data-mode="guess">
-        <div class="tag-head">
-          <p id="note" hidden></p>
-          <p class="hello" id="hello-band"><b>HELLO</b> <span>my name is</span></p>
-          <p class="verdict" id="verdict-band" hidden>
-            <span id="verdict-pill"></span>
-            <span id="verdict-extra"></span>
-          </p>
-        </div>
-
-        <label class="tag-body" id="guess-wrap">
+        <p class="hello" id="hello-band"><b>HELLO</b> <span>my name is</span></p>
+        <label class="write" id="guess-wrap">
           <span class="unseen">First name</span>
           <input id="guess" type="text" maxlength="40" placeholder="Type a first name…" aria-label="First name" aria-describedby="photo" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="go">
         </label>
+        <p id="note" class="note" hidden></p>
 
-        <div class="tag-body reveal-body" id="reveal" hidden>
-          <p id="reveal-match" class="reveal-match" hidden>Name match</p>
-          <p class="reveal-guess"><span class="reveal-kicker">Your guess:</span> <span id="reveal-name"></span></p>
-          <p id="reveal-sub"></p>
-          <div id="reveal-top" class="reveal-top" hidden>
-            <p id="reveal-top-title" class="reveal-top-title"></p>
-            <ol id="reveal-top-list" class="reveal-top-list"></ol>
+        <div id="reveal" class="board" hidden>
+          <div class="said">
+            <p id="reveal-match" class="reveal-match" hidden>Name match</p>
+            <p class="reveal-guess"><span class="reveal-kicker">Your guess:</span> <span id="reveal-name"></span></p>
+          </div>
+          <div class="others">
+            <p id="verdict-band" class="verdict" hidden><span id="verdict-pill"></span> <span id="verdict-extra"></span></p>
+            <div id="reveal-top" class="reveal-top" hidden>
+              <p id="reveal-top-title" class="reveal-top-title"></p>
+              <div id="vote-meter" class="vote-meter" aria-hidden="true" hidden></div>
+              <ol id="reveal-top-list" class="reveal-top-list" hidden></ol>
+            </div>
           </div>
         </div>
       </div>
 
-      <div class="row">
-        <button id="next" class="primary" type="submit" aria-disabled="true">
+      <div class="dock">
+        <button id="next" class="go" type="submit" aria-disabled="true">
           <span class="words" id="next-words">Guess</span>
           <kbd class="keycap" aria-hidden="true">↵</kbd>
-          <span class="arrow"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+          <span class="arrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
         </button>
-        <button id="skip" class="secondary" type="button">Skip</button>
-        <button id="zoom-btn" class="secondary zoom-btn" type="button" aria-label="Inspect portrait larger" title="Inspect portrait larger">
-          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm5 12 4.5 4.5M11 8v6M8 11h6"/></svg>
-        </button>
+        <button id="skip" type="button">Skip</button>
       </div>
-
-      <footer id="bottom">
-        <p class="play-blurb">Guess each person's first name in an 8-portrait round.</p>
-      </footer>
     </div>
   </form>
-  <p id="news" class="unseen" role="status" aria-live="polite"></p>
 
-  <div id="zoom-modal" class="zoom-modal" role="dialog" aria-modal="true" aria-labelledby="zoom-title" hidden>
-    <div class="zoom-card">
-      <div class="zoom-head">
-        <h2 id="zoom-title" class="zoom-title">Portrait</h2>
-        <button id="zoom-close" class="secondary zoom-close" type="button">Close</button>
+  <section id="end" class="split" aria-labelledby="over" hidden>
+    <div class="side">
+      <div class="end-tag">
+        <h2 id="over" tabindex="-1">Round complete</h2>
+        <div class="end-score">
+          <p id="count"></p>
+          <p id="subcount"></p>
+        </div>
       </div>
-      <div class="zoom-frame">
-        <img id="zoom-img" alt="">
-      </div>
-    </div>
-  </div>
 
-  <section id="end" aria-labelledby="over" hidden>
-    <nav class="end-nav" aria-label="Site">
-      <a class="top-cta" href="/evaluate.html">Upload your photo</a>
-      <a class="top-link" href="/privacy.html">Privacy &amp; photo removal</a>
-    </nav>
-    <header class="end-head">
-      <p class="end-brand">What's My Name?</p>
-      <h2 id="over" tabindex="-1">Round complete</h2>
-      <p id="count"></p>
-      <p id="subcount"></p>
-      <div class="end-actions">
-        <button id="again" class="primary" type="button">
+      <div class="end-facts">
+        <section id="streak-card" class="fact" aria-labelledby="streak-heading" hidden>
+          <h3 id="streak-heading" class="unseen">Daily streak</h3>
+          <p id="streak-summary" class="fact-line"></p>
+          <ol id="streak-dots" class="streak-dots" role="list" aria-label="14-day streak history"></ol>
+        </section>
+
+        <section id="daily-stats" class="fact" aria-labelledby="stats-headline" hidden>
+          <p id="stats-headline" class="fact-line"></p>
+          <p id="stats-sub" class="fact-sub"></p>
+          <details id="histogram-details">
+            <summary>Today's score distribution</summary>
+            <ol id="histogram-bars" class="histogram-bars" role="list"></ol>
+          </details>
+        </section>
+
+        <section id="end-promo-card" class="fact your-turn" aria-labelledby="promo-heading">
+          <div>
+            <h3 id="promo-heading">Your turn: what do you look like?</h3>
+            <p class="fact-sub">Upload your photo and see which name strangers give you. It's free and needs no account.</p>
+          </div>
+          <a class="btn is-red" href="/evaluate.html">Upload your photo</a>
+        </section>
+
+        <p class="credits-line"><a href="/attribution.html">Photo attribution &amp; licenses</a></p>
+      </div>
+
+      <div class="dock">
+        <button id="share-result" type="button" hidden>Share result</button>
+        <a id="share-x" href="https://x.com/intent/tweet" target="_blank" rel="noopener noreferrer" hidden>Share on X</a>
+        <button id="again" class="go" type="button">
           <span id="again-words">Play again</span>
           <kbd class="keycap" aria-hidden="true">↵</kbd>
         </button>
-        <button id="share-result" class="secondary" type="button" hidden>Share result</button>
-        <a id="share-x" class="secondary share-x-link" href="https://x.com/intent/tweet" target="_blank" rel="noopener noreferrer" hidden>Share on X</a>
+        <p id="share-toast" class="toast" role="status" aria-live="polite" hidden>Copied!</p>
       </div>
-      <p id="share-toast" class="share-toast" role="status" aria-live="polite" hidden>Copied!</p>
-    </header>
+    </div>
 
-    <section id="streak-card" class="end-panel streak-panel" aria-labelledby="streak-heading" hidden>
-      <h3 id="streak-heading" class="unseen">Daily streak</h3>
-      <p id="streak-summary" class="streak-summary"></p>
-      <ol id="streak-dots" class="streak-dots" role="list" aria-label="14-day streak history"></ol>
-    </section>
-
-    <section id="daily-stats" class="end-panel stats-panel" aria-labelledby="stats-headline" hidden>
-      <p id="stats-headline" class="stats-headline"></p>
-      <p id="stats-sub" class="stats-sub"></p>
-      <details id="histogram-details">
-        <summary>Today's score distribution</summary>
-        <ol id="histogram-bars" class="histogram-bars" role="list"></ol>
-      </details>
-    </section>
-
-    <section id="mode-checklist" class="end-panel checklist-panel" aria-labelledby="checklist-heading">
-      <div class="checklist-head">
-        <h3 id="checklist-heading" class="panel-title">Today's challenges</h3>
-        <span id="checklist-count" class="checklist-count"></span>
-      </div>
-      <div id="checklist-grid" class="checklist-grid"></div>
-    </section>
-
-    <ol id="list" role="list"></ol>
-
-    <section id="end-promo-card" class="end-panel promo-panel" aria-labelledby="promo-heading">
-      <div class="promo-copy">
-        <h3 id="promo-heading" class="panel-title">Upload your photo (no account signup needed)</h3>
-        <p class="promo-sub">Upload a portrait and enter your first name. You get a link to send to friends and a private page with your results, and you can remove your photo anytime.</p>
-      </div>
-      <a class="primary promo-cta" href="/evaluate.html">Upload your photo &amp; get started →</a>
-    </section>
-
-    <section id="end-removal-card" class="end-panel removal-panel" aria-labelledby="removal-heading">
-      <div class="promo-copy">
-        <h3 id="removal-heading" class="panel-title">Is a photo of you in the game?</h3>
-        <p class="promo-sub">You can have it taken down, whether you uploaded it yourself or not.</p>
-      </div>
-      <a class="removal-cta" href="/privacy.html">Privacy &amp; photo removal</a>
-    </section>
-
-    <footer class="end-foot">
-      <div class="foot-links">
-        <a class="foot-link privacy-link" href="/privacy.html">Privacy &amp; photo removal</a>
-        <span class="foot-sep" aria-hidden="true">·</span>
-        <a class="foot-link" href="/attribution.html">Photo attribution &amp; licenses</a>
-      </div>
-    </footer>
+    <ol id="list" class="tiles" role="list"></ol>
   </section>
 
-  <section id="trouble" hidden>
-    <div class="trouble-card">
-      <p class="end-brand">What's My Name?</p>
-      <p id="why" role="alert"></p>
-      <button id="retry" class="primary" type="button">Try again</button>
-      <p class="trouble-foot"><a class="foot-link" href="/privacy.html">Privacy &amp; photo removal</a></p>
-    </div>
+  <section id="trouble" class="message" hidden>
+    <p id="why" role="alert"></p>
+    <button id="retry" class="btn" type="button">Try again</button>
   </section>
 </main>
+
+<div id="zoom-modal" class="zoom-modal" role="dialog" aria-modal="true" aria-labelledby="zoom-title" hidden>
+  <div class="zoom-card">
+    <h2 id="zoom-title" class="unseen">The whole photo</h2>
+    <img id="zoom-img" alt="">
+    <button id="zoom-close" class="btn" type="button">Close</button>
+  </div>
+</div>
+
+<p id="news" class="unseen" role="status" aria-live="polite"></p>
 </body>
 </html>

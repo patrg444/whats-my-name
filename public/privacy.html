@@ -4,16 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Privacy and Photo Removal · What's My Name?</title>
-<meta name="description" content="How What's My Name? handles guesses, daily rounds, portrait sources and the portraits people upload, and how to have a photo removed.">
+<meta name="description" content="How What's My Name? handles guesses, daily challenge runs, curated portrait sources, free and paid submitted portraits, /guess/:id and /results/:id links, and photo removal.">
 <link rel="canonical" href="https://namemyface.com/privacy">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="What's My Name?">
 <meta property="og:title" content="Privacy and Photo Removal · What's My Name?">
-<meta property="og:description" content="How What's My Name? handles guesses, daily rounds, portrait sources and the portraits people upload, and how to have a photo removed.">
+<meta property="og:description" content="How What's My Name? handles guesses, daily challenge runs, curated portrait sources, free and paid submitted portraits, /guess/:id and /results/:id links, and photo removal.">
 <meta property="og:url" content="https://namemyface.com/privacy">
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="Privacy and Photo Removal · What's My Name?">
-<meta name="twitter:description" content="How What's My Name? handles guesses, daily rounds, portrait sources and the portraits people upload, and how to have a photo removed.">
+<meta name="twitter:description" content="How What's My Name? handles guesses, daily challenge runs, curated portrait sources, free and paid submitted portraits, /guess/:id and /results/:id links, and photo removal.">
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/community.css">
@@ -22,50 +22,44 @@
 <main class="text-page">
   <nav class="page-nav eval-nav" aria-label="Site">
     <div class="eval-nav-links">
-      <a class="nav-pill" href="/">← Play</a>
-      <a class="nav-pill" href="/evaluate.html">Upload your photo</a>
-      <a class="nav-pill is-current" href="/privacy.html" aria-current="page">Privacy &amp; photo removal</a>
+      <a class="nav-pill" href="/">← Play game</a>
+      <a class="nav-pill" href="/evaluate.html">Post a photo</a>
+      <a class="nav-pill" href="/attribution.html">Attribution</a>
     </div>
   </nav>
 
   <header class="privacy-hero">
-    <p class="end-brand">What's My Name?</p>
+    <p class="end-brand">Privacy &amp; Data Lifecycle</p>
     <h1>Privacy and photo removal</h1>
-    <p>What's My Name? is <a href="/">a daily game of guessing first names from 8 portraits</a> (Daily Classic, 1940s Archive, Community Faces and Free Play). Adults can also <a href="/evaluate.html">upload a photo of themselves</a> to see what name strangers give them. No account or password is needed.</p>
-    <ul class="privacy-jump" aria-label="On this page">
-      <li><a href="#removal-heading">Take a photo down</a></li>
-      <li><a href="#data-heading">What is stored</a></li>
-      <li><a href="#cancel-heading">Cancel a monthly pass</a></li>
-      <li><a href="#sources-heading">Where the portraits come from</a></li>
-    </ul>
+    <p>What's My Name? pairs <a href="/">the daily 8-portrait first-name guessing game</a> with <a href="/evaluate.html">Post a Photo</a> for adults submitting their own portrait. No account or password is required.</p>
   </header>
 
   <section class="removal-callout" aria-labelledby="removal-heading">
     <div class="removal-callout-head">
-      <p class="removal-kicker">Photo removal</p>
+      <p class="removal-kicker">Photo Removal</p>
       <h2 id="removal-heading">Two clear ways to take a portrait down</h2>
       <p class="removal-callout-lede">Every submitted portrait can be deleted at any time by its uploader, and anybody who appears in a portrait here can ask for it to be removed.</p>
     </div>
 
     <div class="removal-paths">
       <article class="removal-path">
-        <span class="removal-path-num">If you uploaded it</span>
+        <span class="removal-path-num">Path 01 · Self-uploaded</span>
         <h3>Delete your own submitted portrait</h3>
-        <p>Remove any portrait you sent, free or paid, in two clicks: on the <a href="/evaluate.html">Upload your photo</a> page in the browser you sent it from, or on its private results page. That deletes the portrait, the first name and nicknames you gave, and every guess made about it, so its report goes too and the link you sent to friends stops working.</p>
+        <p>Remove any free or Priority Pass portrait in two clicks from your <a href="/evaluate.html">Evaluation Dashboard</a> or private <code>/results/:id</code> page using your browser uploader key. That deletes the portrait, the first name and nicknames you gave, and every guess made about it, so its report goes too, its <code>/guess/:id</code> link stops working, and any optional ML calibration consent is permanently revoked.</p>
         <p>A browser that already loaded the portrait can keep showing it for up to five minutes, and our hosting provider's automatic recovery copies can hold it for up to 30 days before they expire.</p>
       </article>
 
       <article class="removal-path">
-        <span class="removal-path-num">If somebody else did</span>
+        <span class="removal-path-num">Path 02 · Any other portrait</span>
         <h3>Request removal of a portrait of you</h3>
-        <p>If you appear in a portrait here, whether we chose it or somebody else sent it in, and want it removed, open a removal request on <a href="https://github.com/patrg444/whats-my-name/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a>. Give the first name or the photo origin link shown after a guess, so we can find it.</p>
+        <p>If you appear in a portrait here, curated or sent in by somebody else, and want it removed, open a removal request on <a href="https://github.com/patrg444/whats-my-name/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a> with the first name or photo origin link shown after guessing.</p>
       </article>
     </div>
   </section>
 
   <section class="sources-band" aria-labelledby="review-heading">
     <h2 id="review-heading">Every submitted photo is checked first</h2>
-    <p>A person checks every submitted photo before players see it. Until it is approved, only its sender and the reviewer can open it. A photo that isn't approved is deleted, and its sender is told why. Submitted photos aren't sent to an AI service or used to train one.</p>
+    <p>A person checks every submitted photo before players see it. Until it is approved, only its sender and the reviewer can open it. A photo that isn't approved is deleted, and its sender is told why.</p>
   </section>
 
   <section class="data-grid-section" aria-labelledby="data-heading">
@@ -74,21 +68,22 @@
       <div class="data-col is-stored">
         <h3>What is stored</h3>
         <ul class="data-list">
-          <li><strong>Your guesses</strong> Each guess is stored as you typed it, with the time and an anonymous random ID for your browser, so that each browser counts at most once per portrait.</li>
-          <li><strong>Finished daily rounds</strong> Finishing Daily Classic or 1940s Archive stores one anonymous line: the date and time, which round it was, your browser's random ID, how many portraits you guessed, skipped and matched, and the average share of players who guessed the same as you. It feeds the chart that compares you with other players. Your streak and today's progress are kept only in your browser.</li>
-          <li><strong>Portraits you upload</strong> Your cropped portrait, your first name and any nicknames you added, which wording you agreed to and when, and a random private key. Your browser keeps that key: it opens your results and lets you remove the portrait.</li>
-          <li><strong>What stays after a photo is gone</strong> A record under its random ID: which wording you agreed to and when, and when the photo was approved and removed. It has no name, photo or guesses in it. If we didn't approve your photo it also has the reason, and your private key until you dismiss that message. Your private key stays there too while you can still replace a photo you paid for.</li>
-          <li><strong>Paid passes</strong> If you choose a paid pass, the server stores Stripe's references to your payment and customer record, so that your portrait gets its priority placement. For a monthly pass it also keeps the subscription reference with your private key, so the pass still works after you remove a portrait.</li>
+          <li><strong>Guesses &amp; random player ID:</strong> Each guess is stored as typed with its timestamp and an anonymous random browser ID (<code>player</code>) so each browser counts at most once per portrait.</li>
+          <li><strong>Daily round summaries:</strong> Finishing today's 8-portrait round records an anonymous row in <code>daily_runs</code> (UTC date, random player ID, counts, and average vote share) for crowd histograms, while your browser keeps local streak progress in <code>wmn_streak</code>.</li>
+          <li><strong>Uploaded 4:5 portraits:</strong> Storing a submission saves your cropped 4:5 JPEG portrait, first name and optional accepted nicknames, which wording you agreed to and when, and a random 32-character owner key (<code>profile_owner</code>) kept in your browser for <code>/results/:id</code> access and removal.</li>
+          <li><strong>Optional ML calibration opt-in:</strong> Only if you check the separate optional ML calibration box (unchecked by default), your approved 18+ portrait and anonymous pre-reveal first-exposure human guesses may be used offline to train and calibrate preliminary first-name scores: never for facial recognition, identity lookup, or public dataset sharing. You can withdraw ML consent in one click anytime from your dashboard or results page without taking down your photo.</li>
+          <li><strong>What stays after a photo is gone:</strong> A record under its random ID: which wording you agreed to and when, and when the photo was approved and removed. It has no name, photo or guesses in it. If we didn't approve your photo it also has the reason, and your owner key until you dismiss that message. Your owner key stays there too while you can still replace a photo you paid for. If a deleted portrait ever had ML calibration consent enabled, a one-way salted SHA-256 revocation tombstone of your uploader key (and Stripe customer or subscription reference, if any) is kept so neither that portrait nor any linked portrait can enter future ML training exports. That tombstone stores no raw tokens, names, photos, or guesses.</li>
+          <li><strong>Paid Priority Passes:</strong> If you choose a paid pass, the server stores Stripe's references to your payment and customer record to activate priority placement. For a monthly pass it also keeps the subscription reference with your owner key, so the pass still works after you remove a portrait.</li>
         </ul>
       </div>
 
       <div class="data-col is-never">
         <h3>What is never collected</h3>
         <ul class="data-list">
-          <li><strong>No accounts or passwords</strong> Playing rounds and uploading portraits never requires signing up. If you pay, Stripe asks for your email address, and we don't store it.</li>
-          <li><strong>No ad trackers or cross-site cookies</strong> The site runs no third-party analytics scripts, advertising pixels, or cross-site tracking cookies.</li>
-          <li><strong>No payment card numbers</strong> Card and billing details are handled only by Stripe and never reach this server.</li>
-          <li><strong>No camera location or device details</strong> Before a portrait is sent, your browser makes a fresh cropped copy of it, which leaves out the location and device details that a camera stores in the file.</li>
+          <li><strong>No accounts or passwords:</strong> Playing rounds and uploading portraits never requires signing up. If you pay, Stripe asks for your email address, and we don't store it.</li>
+          <li><strong>No ad trackers or cross-site cookies:</strong> The site runs no third-party analytics scripts, advertising pixels, or cross-site tracking cookies.</li>
+          <li><strong>No payment card numbers:</strong> Credit card and billing details are processed exclusively by Stripe and never touch this server.</li>
+          <li><strong>No raw camera EXIF metadata:</strong> The browser cropper exports a fresh 4:5 JPEG from an HTML canvas, stripping camera location and device tags before upload.</li>
         </ul>
       </div>
     </div>
@@ -96,15 +91,15 @@
 
   <section class="sources-band" aria-labelledby="cancel-heading">
     <h2 id="cancel-heading">Cancelling a monthly pass</h2>
-    <p>An Unlimited Profile Pass renews every month until you cancel it, and removing a portrait does not cancel it. To cancel, choose "Manage or cancel" on the <a href="/evaluate.html">Upload your photo</a> page and sign in to Stripe with the email address you paid with. When the pass ends, your live portrait is paused, and it stays on that page until you remove it.</p>
+    <p>An Unlimited Profile Pass renews every month until you cancel it, and removing a portrait does not cancel it. To cancel, choose "Manage or cancel" on the <a href="/evaluate.html">Post a Photo</a> page and sign in to Stripe with the email address you paid with. When the pass ends, your live portrait is paused, and it stays in your dashboard until you remove it.</p>
   </section>
 
   <section class="sources-band" aria-labelledby="sources-heading">
-    <h2 id="sources-heading">Where the portraits come from</h2>
-    <p>The portraits we chose come from openly licensed photographs on Wikimedia Commons (CC0, CC BY and CC BY-SA) and public-domain collections at the Library of Congress. Each one links to its origin after a guess, and all credits are listed on one page.</p>
+    <h2 id="sources-heading">Portrait sources, licenses &amp; credits</h2>
+    <p>Curated portraits come from openly licensed photographs on Wikimedia Commons (CC0, CC BY, and CC BY-SA) and public-domain collections at the Library of Congress, with individual origin links after every guess and full fine-print attribution on a dedicated page.</p>
     <div class="sources-actions">
-      <a class="action-link-btn is-primary" href="/attribution.html">Photo attribution &amp; licenses →</a>
-      <a class="action-link-btn" href="/evaluate.html">Upload your photo →</a>
+      <a class="action-link-btn is-primary" href="/attribution.html">View photo attribution &amp; licenses →</a>
+      <a class="action-link-btn" href="/evaluate.html">Post your own photo →</a>
     </div>
   </section>
 

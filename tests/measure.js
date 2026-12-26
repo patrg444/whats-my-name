@@ -3,7 +3,8 @@
 /** Everything wrong with the current screen geometry or legibility; an empty array means clean fit. */
 export function faults() {
   const found = [], say = (bad, what) => { if (bad) found.push(what); };
-  const visible = element => element?.checkVisibility() && !element.closest('.unseen');
+  const unseen = element => { for (let at = element; at; at = at.parentElement) if (getComputedStyle(at).clipPath === 'inset(50%)') return true; return false; };
+  const visible = element => element?.checkVisibility() && !unseen(element);
   const place = element => {
     const { left, top, right, bottom, width, height } = element.getBoundingClientRect();
     return { left, top, right, bottom, width, height };
@@ -22,12 +23,12 @@ export function faults() {
   const tag = document.getElementById('tag');
   const next = document.getElementById('next');
   const skip = document.getElementById('skip');
-  const bottom = document.getElementById('bottom');
+  const tabs = document.querySelector('.tabs');
 
-  const topLevel = [topbar, image, tag, next, skip, bottom].filter(visible);
-  const name = part => part.id || 'face';
+  const topLevel = [topbar, tabs, image, tag, next, skip].filter(visible);
+  const name = part => part.id || (part === tabs ? 'tabs' : 'face');
 
-  for (const part of [topbar, image, tag, next, skip].filter(visible)) {
+  for (const part of topLevel) {
     say(!inside(place(part), screen), `${name(part)} is not on the screen (${round(place(part))} vs ${round(screen)})`);
   }
 
@@ -40,8 +41,11 @@ export function faults() {
   }));
 
   const shape = place(image);
-  say(Math.abs(shape.width / shape.height / (image.naturalWidth / image.naturalHeight) - 1) > 0.015, 'the face is out of shape');
-  say(!tiny && shape.height < 159.5, `the face is only ${shape.height} high`);
+  say(getComputedStyle(image).objectFit !== 'cover', 'the face is out of shape');
+  // After a guess the votes take some of the room on a phone.
+  const least = document.getElementById('tag').dataset.mode === 'guess' ? (visible(document.getElementById('note')) ? 120 : 159.5) : 100;
+  say(!tiny && shape.height < least, `the face is only ${shape.height} high`);
+  say(!tiny && shape.width < 159.5, `the face is only ${shape.width} wide`);
   say(play.scrollWidth > play.clientWidth + 1 || document.documentElement.scrollWidth > innerWidth + 1, 'it scrolls sideways');
 
   for (const button of document.querySelectorAll('button')) if (visible(button)) {
@@ -61,10 +65,13 @@ export function faults() {
     if (!text.textContent.trim() || !visible(element)) continue;
     const range = document.createRange();
     range.selectNodeContents(text);
-    const minPx = element.closest('.keycap, .status-chip, .foot-link, .foot-sep, .end-brand, .card-credit') ? 12.5 : 15;
+    const minPx = element.closest('.keycap, .tabs, .top-who, .sticker-hello, .status-chip, .foot-link, .card, .credits-line') ? 12.5 : 15;
     say(parseFloat(getComputedStyle(element).fontSize) < minPx, `"${text.textContent}" is smaller than ${minPx} px`);
-    const box = element.closest('button, #tag, .card, .recap, #end, #trouble');
-    say(box && !inside(place(range), place(box), 1.5), `"${text.textContent}" (${round(place(range))}) sticks out of ${box?.id || box?.className} (${box && round(place(box))})`);
+    const box = element.closest('button, #tag, .sticker, .card, #end, #trouble');
+    // What a panel can scroll to is only measured across.
+    const words = place(range), frame = box && place(box);
+    if (box && element.closest('#reveal, .end-facts')) Object.assign(frame, { top: -Infinity, bottom: Infinity });
+    say(box && !inside(words, frame, box.id === 'sticker' ? 6 : 1.5), `"${text.textContent}" (${round(place(range))}) sticks out of ${box?.id || box?.className} (${box && round(place(box))})`);
   }
 
   return found;
