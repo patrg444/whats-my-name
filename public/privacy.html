@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Privacy and Photo Removal · What's My Name?</title>
-<meta name="description" content="How What's My Name? handles guesses, curated portrait sources, submitted evaluation photos, and self-serve or curated photo removal.">
+<meta name="description" content="How What's My Name? handles guesses, daily challenge runs, curated portrait sources, free and paid submitted portraits, /guess/:id and /results/:id links, and photo removal.">
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/style.css">
 </head>
@@ -15,20 +15,21 @@
   </nav>
   <article class="prose-card">
     <h1>Privacy and photo removal</h1>
-    <p class="muted-copy privacy-lede">What's My Name? features <a href="/">the 8-portrait first-name guessing game</a> and <a href="/evaluate.html">Photo Name Evaluation</a> for adults submitting their own portrait. Below is how portraits, guesses, and photo removal work.</p>
+    <p class="muted-copy privacy-lede">What's My Name? features <a href="/">the daily 8-portrait first-name guessing game</a> (including Daily Classic, 1940s Archive, Community Faces, and Free Play) and <a href="/evaluate.html">Post a Photo</a> for adults submitting their own portrait—either free in Community Faces or via a Priority Pass. Below is how portraits, guesses, daily scores, and photo removal work.</p>
 
     <h2>Where portraits come from</h2>
-    <p>Curated portraits come from openly licensed photographs on Wikimedia Commons (CC0, CC BY, and CC BY-SA) and public-domain collections at the Library of Congress, with photographer credits, source links, and license links displayed after each guess. Players aged 18 or older may also submit their own portrait via <a href="/evaluate.html">Photo Name Evaluation</a> to see which first names strangers associate with them.</p>
+    <p>Curated portraits come from openly licensed photographs on Wikimedia Commons (CC0, CC BY, and CC BY-SA) and public-domain collections at the Library of Congress, with photographer credits, source links, and license links displayed after each guess. Adults aged 18 or older may also submit their own portrait via <a href="/evaluate.html">Post a Photo</a>—either with a Free Community Share (up to 2 active free portraits per browser owner key) or a paid Priority Pass—to enter Community Faces and Free Play rotation, receive a direct shareable <code>/guess/:id</code> friend link, and track live guesses on their private <code>/results/:id</code> page.</p>
 
     <h2>Taking a photo down</h2>
-    <p>If you submitted your own portrait for evaluation, you can remove it at any time from your <a href="/evaluate.html">Evaluation Dashboard</a>. Removing it deletes the portrait, the first name and nicknames you gave, everything else stored with it, and every guess made about it, so its report goes too. A browser that already loaded the portrait can keep showing it for up to five minutes, and our hosting provider's automatic recovery copies can hold it for up to 30 days before they expire.</p>
+    <p>If you submitted your own portrait (free or paid), you can remove it at any time from your <a href="/evaluate.html">Evaluation Dashboard</a> or from your private <code>/results/:id</code> page using your owner key. Removing it deletes the portrait, the first name and nicknames you gave, everything else stored with it, and every guess made about it, so its report goes too and its <code>/guess/:id</code> link stops working. A browser that already loaded the portrait can keep showing it for up to five minutes, and our hosting provider's automatic recovery copies can hold it for up to 30 days before they expire.</p>
     <p class="privacy-next">If you appear in a curated portrait here and want it removed, open a removal request on <a href="https://github.com/patrg444/whats-my-name/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a> with the first name or photo credit displayed after guessing.</p>
 
     <h2>Cancelling a monthly pass</h2>
-    <p>An Unlimited Profile Pass renews every month until you cancel it, and removing a portrait does not cancel it. To cancel, choose "Manage or cancel" on the <a href="/evaluate.html">Photo Name Evaluation</a> page and sign in to Stripe with the email address you paid with. When the pass ends, your live portrait is paused, and it stays in your dashboard until you remove it.</p>
+    <p>An Unlimited Profile Pass renews every month until you cancel it, and removing a portrait does not cancel it. To cancel, choose "Manage or cancel" on the <a href="/evaluate.html">Post a Photo</a> page and sign in to Stripe with the email address you paid with. When the pass ends, your live portrait is paused, and it stays in your dashboard until you remove it.</p>
 
     <h2>What is kept</h2>
-    <p>Each guess is stored as typed along with the timestamp and a random identifier generated in your browser on your first guess so each browser counts at most once per portrait. For submitted evaluation profiles, the server stores your cropped portrait, first name and optional accepted nicknames, an anonymous owner token stored in your browser, and the Stripe payment session reference (card details are processed exclusively by Stripe and never touch this server). For a monthly pass it also keeps the Stripe subscription reference with your owner token, so the pass still works after you remove a portrait.</p>
+    <p>Each guess is stored as typed along with the timestamp and a random browser identifier (<code>player</code>) generated on your first guess so each browser counts at most once per portrait. When you finish a Daily Classic or 1940s Archive round, the server records an anonymous summary row in <code>daily_runs</code> (UTC date, mode, random player ID, and round counts/average vote share) to compute daily crowd percentiles and score histograms, while your browser stores local streak and daily completion progress in <code>wmn_streak</code> and <code>wmn_daily_progress</code>.</p>
+    <p>For submitted portraits, the server stores your cropped 4:5 JPEG portrait, first name and optional accepted nicknames, and an anonymous random owner key (<code>profile_owner</code>) stored in your browser so you can access your <code>/results/:id</code> dashboard and remove your photo anytime. For paid Priority Passes, the server also stores the Stripe payment session reference; card details are processed exclusively by Stripe and never touch this server. For a monthly pass it also keeps the Stripe subscription reference with your owner key, so the pass still works after you remove a portrait.</p>
   </article>
 </main>
 </body>

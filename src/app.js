@@ -1,11 +1,21 @@
 // Core HTTP application shared by local Node server and Cloudflare Worker + Durable Object.
 import { exactKey, isName, written } from '../public/names.js';
-import { ensureProfileAiPriors } from './ai.js';
+import { ensureProfileAiPriors, topAiGuesses } from './ai.js';
+import {
+  DAILY_MODES,
+  VALID_MODES,
+  isValidDailyDate,
+  isValidIsoDateFormat,
+  selectDailyDeck,
+  utcNextMidnight,
+  utcToday
+} from './daily.js';
 import { whole } from './score.js';
 import { verifyStripeWebhook } from './stripe.js';
 
-const LONGEST_GUESS = 40, LONGEST_GUESS_REQ = 1_000, LONGEST_PROFILE_REQ = 550_000, MAX_JPEG_BYTES = 350_000;
+const LONGEST_GUESS = 40, LONGEST_GUESS_REQ = 1_000, LONGEST_DAILY_REQ = 10_000, LONGEST_PROFILE_REQ = 550_000, MAX_JPEG_BYTES = 350_000;
 const HEX_32 = /^[0-9a-f]{32}$/;
+const PERSON_ID_RE = /^[a-zA-Z0-9_-]{1,40}$/;
 
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), {
   status,
@@ -16,6 +26,8 @@ const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(b
     ...headers
   }
 });
+
+const publicPerson = ({ id, face, alt, width, height }) => ({ id, face, alt, width, height });
 
 function randomProfileId() {
   const bytes = crypto.getRandomValues(new Uint8Array(8));
@@ -76,12 +88,84 @@ export function createApp({
   const basePeople = all.filter(({ cleared }) => cleared === true);
   const fullPool = () => [...(votes.activeProfiles?.() ?? []), ...basePeople];
 
-  function listPeople() {
-    const pool = fullPool();
+  function listPeople(request) {
+    const url = new URL(request.url);
+    const mode = url.searchParams.get('mode');
+    if (mode === null) {
+      return json({
+        sample,
+        people: fullPool().map(publicPerson)
+      });
+    }
+    if (!VALID_MODES.includes(mode)) return json({ error: 'Invalid mode.' }, 400);
+
+    const today = utcToday();
+    const dateParam = url.searchParams.get('date');
+    let date = today;
+    if (mode === 'daily' || mode === 'vintage') {
+      date = dateParam ?? today;
+      if (!isValidDailyDate(date, today)) return json({ error: 'Invalid date.' }, 400);
+    } else if (dateParam !== null) {
+      if (!isValidIsoDateFormat(dateParam)) return json({ error: 'Invalid date.' }, 400);
+      date = dateParam;
+    }
+
+    const dailyDeck = selectDailyDeck({ people: basePeople, date, mode: 'daily', size: 8 });
+    const vintageDeck = selectDailyDeck({ people: basePeople, date, mode: 'vintage', size: 8 });
+    const communityDeck = votes.activeProfiles?.() ?? [];
+    const freeDeck = [...communityDeck, ...basePeople];
+
+    const selected =
+      mode === 'daily'
+        ? dailyDeck
+        : mode === 'vintage'
+          ? vintageDeck
+          : mode === 'community'
+            ? communityDeck
+            : freeDeck;
+
     return json({
       sample,
-      people: pool.map(({ id, face, alt, width, height }) => ({ id, face, alt, width, height }))
+      mode,
+      date,
+      resetsAt: utcNextMidnight(date),
+      people: selected.map(publicPerson),
+      modes: {
+        daily: { count: dailyDeck.length, available: dailyDeck.length > 0 },
+        vintage: { count: vintageDeck.length, available: vintageDeck.length > 0 },
+        community: { count: communityDeck.length, available: communityDeck.length > 0 },
+        free: { count: freeDeck.length, available: freeDeck.length > 0 }
+      }
     });
+  }
+
+  function getPerson(id) {
+    if (!PERSON_ID_RE.test(id)) return json({ error: 'Portrait not found.' }, 404);
+    const curated = basePeople.find(one => one.id === id);
+    if (curated) {
+      return json({
+        status: 'active',
+        person: { ...publicPerson(curated), community: false }
+      });
+    }
+    const status = votes.profileStatus?.(id) ?? null;
+    if (status === 'active') {
+      return json({
+        status: 'active',
+        person: {
+          id,
+          face: `/api/photo/${id}.jpg`,
+          alt: 'Community portrait submitted for first-name evaluation',
+          width: 800,
+          height: 1000,
+          community: true
+        }
+      });
+    }
+    if (status === 'removed') {
+      return json({ error: 'This portrait was removed by its owner.' }, 410);
+    }
+    return json({ error: 'Portrait not found.' }, 404);
   }
 
   async function guess(request) {
@@ -111,6 +195,16 @@ export function createApp({
       }
     }
     const result = votes.take({ person, player, by: guessesBy, typed, groupAccents, minVotes });
+    let topGuesses = [];
+    let topGuessesSource = 'unavailable';
+    if (result.source === 'votes') {
+      topGuesses = votes.topGuesses?.({ personId: person.id, player, groupAccents, limit: 3 }) ?? [];
+      topGuessesSource = 'votes';
+    } else if (result.source === 'ai_estimate') {
+      topGuesses = topAiGuesses({ person, groupAccents, limit: 3 });
+      topGuessesSource = 'ai_estimate';
+    }
+
     return json({
       guess: written(typed),
       name: person.name,
@@ -120,9 +214,44 @@ export function createApp({
       voters: result.voters,
       minVotes: result.minVotes,
       same: result.source === 'votes' ? result.same : null,
+      topGuesses,
+      topGuessesSource,
       ...(result.source === 'ai_estimate' && { calibrated: false }),
       ...(person.credit && { credit: person.credit })
     });
+  }
+
+  async function completeDaily(request) {
+    if (!/^application\/json\b/i.test(request.headers.get('Content-Type') ?? '')) return json({ error: 'Send JSON.' }, 415);
+    const text = await request.text();
+    if (text.length > LONGEST_DAILY_REQ) return json({ error: 'Too long.' }, 413);
+    let body = null;
+    try { body = JSON.parse(text); } catch { /* handled below */ }
+    const { date, mode, player } = body ?? {};
+    if (typeof player !== 'string' || !HEX_32.test(player)) return json({ error: 'Invalid player.' }, 400);
+    if (typeof mode !== 'string' || !DAILY_MODES.includes(mode)) return json({ error: 'Invalid mode.' }, 400);
+    if (typeof date !== 'string' || !isValidDailyDate(date)) return json({ error: 'Invalid date.' }, 400);
+
+    const dailyIds = selectDailyDeck({ people: basePeople, date, mode, size: 8 }).map(p => p.id);
+    if (!dailyIds.length) return json({ error: 'No portraits available for this daily challenge.' }, 400);
+
+    return json(votes.completeDailyRun({ date, mode, player, dailyIds }), 200);
+  }
+
+  function dailyStats(request) {
+    const url = new URL(request.url);
+    const mode = url.searchParams.get('mode') ?? 'daily';
+    if (!DAILY_MODES.includes(mode)) return json({ error: 'Invalid mode.' }, 400);
+    const date = url.searchParams.get('date') ?? utcToday();
+    if (!isValidDailyDate(date)) return json({ error: 'Invalid date.' }, 400);
+    const playerParam = url.searchParams.get('player');
+    if (playerParam !== null && playerParam !== '' && !HEX_32.test(playerParam)) {
+      return json({ error: 'Invalid player.' }, 400);
+    }
+    const player = playerParam || null;
+    const dailyIds = selectDailyDeck({ people: basePeople, date, mode, size: 8 }).map(p => p.id);
+    const roundSize = dailyIds.length || 8;
+    return json(votes.dailyStats({ date, mode, player, roundSize }), 200);
   }
 
   function getProfile(request) {
@@ -144,18 +273,38 @@ export function createApp({
     if (text.length > LONGEST_PROFILE_REQ) return json({ error: 'Too long.' }, 413);
     let body = null;
     try { body = JSON.parse(text); } catch { /* handled below */ }
-    const { ownerToken, name: rawName, alsoRight: rawAliases, plan, imageBase64 } = body ?? {};
+    const { ownerToken, name: rawName, alsoRight: rawAliases, plan, imageBase64, consent } = body ?? {};
     if (typeof ownerToken !== 'string' || !HEX_32.test(ownerToken)) return json({ error: 'Invalid owner token.' }, 400);
     if (typeof rawName !== 'string' || rawName.length > LONGEST_GUESS || !isName(rawName)) return json({ error: 'Enter a valid first name.' }, 400);
-    if (!['single', 'monthly'].includes(plan)) return json({ error: 'Choose single or monthly plan.' }, 400);
-    if (plan === 'monthly' && !monthlyOffered) return json({ error: "The monthly pass isn't available right now. Choose Single Photo Evaluation instead." }, 400);
+    if (!['free', 'single', 'monthly'].includes(plan)) return json({ error: 'Choose free, single, or monthly plan.' }, 400);
+    if (plan === 'free' && consent !== true) {
+      return json({ error: 'Please confirm photo consent to publish in Community Faces.' }, 400);
+    }
+    if (plan === 'monthly' && !monthlyOffered) return json({ error: "The monthly pass isn't available right now. Choose another way to publish." }, 400);
     const imageBytes = decodeJpegBase64(imageBase64);
     if (!imageBytes) return json({ error: 'Upload a valid cropped JPEG portrait under 350 KB.' }, 400);
+
+    if (plan === 'free' && (votes.countActiveFreeProfiles?.(ownerToken) ?? 0) >= 2) {
+      return json({ error: 'You already have 2 active free community portraits. Remove one first or choose a Priority Pass.' }, 429);
+    }
 
     const name = written(rawName);
     const alsoRight = parseAliases(rawAliases, name);
     const id = randomProfileId();
     const aiPriors = ai ? await ensureProfileAiPriors({ ai, imageBytes, personId: id }) : null;
+
+    if (plan === 'free') {
+      votes.createProfileDraft({ id, ownerToken, name, alsoRight, plan: 'free', imageBytes, status: 'active', aiPriors });
+      return json({
+        id,
+        status: 'active',
+        plan: 'free',
+        checkoutUrl: null,
+        guessUrl: `/guess/${id}`,
+        resultsUrl: `/results/${id}`
+      }, 201);
+    }
+
     votes.createProfileDraft({ id, ownerToken, name, alsoRight, plan, imageBytes, status: 'pending', aiPriors });
 
     const baseLink = plan === 'monthly' ? stripeMonthlyUrl : stripeSingleUrl;
@@ -245,6 +394,8 @@ export function createApp({
   const routes = {
     '/api/people': [['GET', 'HEAD'], listPeople],
     '/api/guess': [['POST'], guess],
+    '/api/daily/complete': [['POST'], completeDaily],
+    '/api/daily/stats': [['GET', 'HEAD'], dailyStats],
     '/api/profile': [['GET', 'HEAD'], getProfile],
     '/api/profile/draft': [['POST'], createDraft],
     '/api/profile/swap': [['POST'], swapPhoto],
@@ -257,6 +408,14 @@ export function createApp({
     if (pathname.startsWith('/api/photo/')) {
       if (!['GET', 'HEAD'].includes(request.method)) return json({ error: 'GET, HEAD only.' }, 405, { Allow: 'GET, HEAD' });
       const response = servePhoto(pathname);
+      if (request.method !== 'HEAD') return response;
+      await response.body?.cancel();
+      return new Response(null, { status: response.status, headers: response.headers });
+    }
+    const personMatch = pathname.match(/^\/api\/person\/([^/]+)$/);
+    if (personMatch) {
+      if (!['GET', 'HEAD'].includes(request.method)) return json({ error: 'GET, HEAD only.' }, 405, { Allow: 'GET, HEAD' });
+      const response = getPerson(personMatch[1]);
       if (request.method !== 'HEAD') return response;
       await response.body?.cancel();
       return new Response(null, { status: response.status, headers: response.headers });

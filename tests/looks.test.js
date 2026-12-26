@@ -163,13 +163,17 @@ for (const dark of [false, true]) for (const touch of [false, true]) {
       assert.notEqual(enabledBg, disabledBg, 'Guess button visibly activates as soon as a name is typed');
       await checkContrast('with valid name typed (enabled Guess)');
 
+      const shownFace = await page.run(() => document.querySelector('#photo img')?.getAttribute('src'));
+      const shownPerson = [short, madeUp.people[1]].find(p => p.face === shownFace);
+      assert.ok(shownPerson, `expected shown portrait in test deck, got ${shownFace}`);
+
       await page.enter();
       await page.until(() => document.getElementById('tag').dataset.mode === 'reveal');
       await page.wait(150);
       await checkContrast('during in-place reveal');
       const revealText = await page.run(() => document.body.innerText);
       assert.equal(/Missed|Spot on|\+100 pts/i.test(revealText), false);
-      assert.ok(revealText.includes(`Real name: ${short.name}`));
+      assert.ok(revealText.includes(`Real name: ${shownPerson.name}`));
 
       await page.click('#next');
       await page.until(() => document.getElementById('tag').dataset.mode === 'guess');
@@ -200,6 +204,9 @@ test('keyboard focus rings and forced-colors outlines remain clearly visible', {
 
     await page.tab();
     assert.equal(await page.focused(), 'skip');
+
+    await page.tab();
+    assert.equal(await page.focused(), 'zoom-btn');
 
     await page.look({ forced: true });
     await page.run(() => document.getElementById('next').focus());

@@ -1,9 +1,10 @@
-// Local Node SQLite storage for guesses and paid community photo-evaluation profiles.
+// Local Node SQLite storage for guesses, daily runs, and community photo-evaluation profiles.
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { exactKey, looseKey } from '../public/names.js';
-import { summarizeProfileEvaluation } from './evaluation.js';
+import { buildDailyStatsResponse } from './daily.js';
+import { summarizeProfileEvaluation, summarizeTopGuesses } from './evaluation.js';
 import { ACTIVE_PASS, END_PASS, PASS_SETUP, START_PASS } from './passes.js';
 import { score } from './score.js';
 
@@ -19,7 +20,8 @@ const SCHEMA = `
     loose TEXT NOT NULL,
     vote INTEGER NOT NULL,
     is_right INTEGER NOT NULL,
-    score REAL
+    score REAL,
+    score_source TEXT
   );
   CREATE UNIQUE INDEX IF NOT EXISTS one_vote_each ON guesses (person, player) WHERE vote = 1;
 
@@ -40,6 +42,20 @@ const SCHEMA = `
   );
   CREATE INDEX IF NOT EXISTS profiles_owner_idx ON profiles (owner_token);
   CREATE INDEX IF NOT EXISTS profiles_status_idx ON profiles (status);
+
+  CREATE TABLE IF NOT EXISTS daily_runs (
+    date TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    player TEXT NOT NULL,
+    completed_at TEXT NOT NULL,
+    guessed_count INTEGER NOT NULL,
+    skipped_count INTEGER NOT NULL,
+    right_count INTEGER NOT NULL,
+    vote_scored_count INTEGER NOT NULL,
+    avg_vote_share INTEGER,
+    PRIMARY KEY (date, mode, player)
+  );
+  CREATE INDEX IF NOT EXISTS daily_runs_date_mode_idx ON daily_runs (date, mode);
 `;
 
 function parseStoredAiPriors(raw) {
@@ -59,6 +75,10 @@ export function openVotes(file = ':memory:') {
   if (file !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
   db.exec('PRAGMA secure_delete = ON;');                   // a deleted photo is overwritten in the file, not just forgotten
   db.exec(SCHEMA);
+  const guessCols = db.prepare('PRAGMA table_info(guesses)').all();
+  if (!guessCols.some(col => col.name === 'score_source')) {
+    db.exec('ALTER TABLE guesses ADD COLUMN score_source TEXT');
+  }
   const profileCols = db.prepare('PRAGMA table_info(profiles)').all();
   if (!profileCols.some(col => col.name === 'ai_priors')) {
     db.exec('ALTER TABLE profiles ADD COLUMN ai_priors TEXT');
@@ -71,8 +91,9 @@ export function openVotes(file = ':memory:') {
     FROM guesses WHERE vote = 1 AND person = ? AND player <> ?`);
   const tally = { exact: others('exact'), loose: others('loose') };
   const voted = db.prepare('SELECT 1 FROM guesses WHERE vote = 1 AND person = ? AND player = ?');
-  const add = db.prepare(`INSERT INTO guesses (time, person, player, guessed_by, typed, exact, loose, vote, is_right, score)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const add = db.prepare(`INSERT INTO guesses (time, person, player, guessed_by, typed, exact, loose, vote, is_right, score, score_source)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const topVotesStmt = db.prepare(`SELECT typed, exact, loose FROM guesses WHERE vote = 1 AND person = ? AND player <> ?`);
 
   const insertProfile = db.prepare(`INSERT INTO profiles
     (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg, ai_priors)
@@ -82,8 +103,10 @@ export function openVotes(file = ':memory:') {
            (SELECT COUNT(*) FROM guesses g WHERE g.person = p.id AND g.vote = 1) AS vote_count
     FROM profiles p
     WHERE p.status = 'active'
-    ORDER BY vote_count ASC, p.created_at DESC
+    ORDER BY CASE WHEN p.plan IN ('single', 'monthly') THEN 0 ELSE 1 END ASC, vote_count ASC, p.created_at DESC
   `);
+  const findProfileStatus = db.prepare(`SELECT status FROM profiles WHERE id = ? LIMIT 1`);
+  const countActiveFreeStmt = db.prepare(`SELECT COUNT(*) AS count FROM profiles WHERE owner_token = ? AND plan = 'free' AND status = 'active'`);
   const findPhoto = db.prepare(`SELECT image_jpeg FROM profiles WHERE id = ? AND status IN ('active', 'pending', 'paused')`);
   const findAiPriors = db.prepare(`SELECT ai_priors FROM profiles WHERE id = ?`);
   const updateAiPriors = db.prepare(`UPDATE profiles SET ai_priors = ?, updated_at = ? WHERE id = ?`);
@@ -98,6 +121,14 @@ export function openVotes(file = ':memory:') {
   const deleteGuesses = db.prepare('DELETE FROM guesses WHERE person = ?');
   const startPass = db.prepare(START_PASS), endPass = db.prepare(END_PASS), activePass = db.prepare(ACTIVE_PASS);
 
+  const findDailyRun = db.prepare(`SELECT 1 FROM daily_runs WHERE date = ? AND mode = ? AND player = ? LIMIT 1`);
+  const earliestDailyGuess = db.prepare(`SELECT is_right, score, score_source FROM guesses WHERE person = ? AND player = ? AND time >= ? ORDER BY number ASC LIMIT 1`);
+  const insertDailyRun = db.prepare(`INSERT OR IGNORE INTO daily_runs
+    (date, mode, player, completed_at, guessed_count, skipped_count, right_count, vote_scored_count, avg_vote_share)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const listDailyRuns = db.prepare(`SELECT player, guessed_count, skipped_count, right_count, vote_scored_count, avg_vote_share
+    FROM daily_runs WHERE date = ? AND mode = ?`);
+
   return {
     take({ person, player, by, typed, groupAccents, minVotes }) {
       const exact = exactKey(typed), loose = looseKey(typed);
@@ -106,13 +137,18 @@ export function openVotes(file = ':memory:') {
         const { voters, same } = groupAccents ? tally.loose.get(loose, person.id, player) : tally.exact.get(exact, person.id, player);
         const result = score({ person, guess: typed, voters, same, minVotes, groupAccents });
         const vote = by === 'player' && !voted.get(person.id, player);
-        add.run(new Date().toISOString(), person.id, player, by, typed, exact, loose, Number(vote), Number(result.right), result.score);
+        add.run(new Date().toISOString(), person.id, player, by, typed, exact, loose, Number(vote), Number(result.right), result.score, result.source);
         db.exec('COMMIT');
         return result;
       } catch (error) {
         db.exec('ROLLBACK');
         throw error;
       }
+    },
+
+    topGuesses({ personId, player, groupAccents = true, limit = 3 }) {
+      const voteRows = topVotesStmt.all(personId, player);
+      return summarizeTopGuesses(voteRows, { groupAccents, limit });
     },
 
     createProfileDraft({ id, ownerToken, name, alsoRight, plan, imageBytes, status = 'pending', aiPriors = null }) {
@@ -174,6 +210,16 @@ export function openVotes(file = ':memory:') {
       return removed;
     },
 
+    profileStatus(id) {
+      const row = findProfileStatus.get(id);
+      return row ? row.status : null;
+    },
+
+    countActiveFreeProfiles(ownerToken) {
+      const row = countActiveFreeStmt.get(ownerToken);
+      return Number(row?.count ?? 0);
+    },
+
     photoBytes(id) {
       const row = findPhoto.get(id);
       return row ? new Uint8Array(row.image_jpeg) : null;
@@ -219,6 +265,53 @@ export function openVotes(file = ':memory:') {
           groupAccents
         });
       });
+    },
+
+    completeDailyRun({ date, mode, player, dailyIds }) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        if (!findDailyRun.get(date, mode, player)) {
+          const minTime = `${date}T00:00:00.000Z`;
+          let guessedCount = 0;
+          let rightCount = 0;
+          let voteScoredCount = 0;
+          let voteScoreSum = 0;
+          for (const personId of dailyIds) {
+            const g = earliestDailyGuess.get(personId, player, minTime);
+            if (!g) continue;
+            guessedCount += 1;
+            if (g.is_right === 1) rightCount += 1;
+            if (g.score_source === 'votes' && g.score !== null && Number.isFinite(Number(g.score))) {
+              voteScoredCount += 1;
+              voteScoreSum += Number(g.score);
+            }
+          }
+          const skippedCount = dailyIds.length - guessedCount;
+          const avgVoteShare = voteScoredCount > 0 ? Math.round(voteScoreSum / voteScoredCount) : null;
+          insertDailyRun.run(
+            date,
+            mode,
+            player,
+            new Date().toISOString(),
+            guessedCount,
+            skippedCount,
+            rightCount,
+            voteScoredCount,
+            avgVoteShare
+          );
+        }
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+      const rows = listDailyRuns.all(date, mode);
+      return buildDailyStatsResponse({ date, mode, roundSize: dailyIds.length, rows, player });
+    },
+
+    dailyStats({ date, mode, player = null, roundSize = 8 }) {
+      const rows = listDailyRuns.all(date, mode);
+      return buildDailyStatsResponse({ date, mode, roundSize, rows, player });
     },
 
     all: () => db.prepare('SELECT * FROM guesses ORDER BY number').all().map(row => ({ ...row })),

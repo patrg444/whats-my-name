@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import { createServer, request } from 'node:http';
 import { after, before, describe, test } from 'node:test';
 import { predictAiAgreement } from '../src/ai.js';
+import { selectDailyDeck, utcToday } from '../src/daily.js';
 import { madeUp } from '../src/people.js';
 import { whole } from '../src/score.js';
 import { startServer } from '../src/server.js';
 import { openChrome } from './chrome.js';
 
-const everybody = madeUp.people.slice(0, 8), [first, second, third] = everybody;
+const everybody = selectDailyDeck({ people: madeUp.people, date: utcToday(), mode: 'daily', size: 8 }), [first, second, third] = everybody;
 const WRONG = 'Osmira';                                    // nobody in the game has this name
 const COMPUTER = { width: 1280, height: 800 }, PHONE = { width: 402, height: 714, touch: true };
 
@@ -77,7 +78,7 @@ const WAYS = [
 ];
 
 for (const [way, look, act] of WAYS) {
-  game(`${way} reveals honest AI estimate and real name in place on the nametag and auto-advances seamlessly`, look, async (page, server) => {
+  game(`${way} reveals honest AI estimate and real name in place on the nametag and advances cleanly when requested`, look, async (page, server) => {
     const firstScore = whole(predictAiAgreement({ person: first, guess: WRONG }));
     await write(page, WRONG);
     await act(page);
@@ -91,7 +92,10 @@ for (const [way, look, act] of WAYS) {
     assert.equal(firstReveal.revealSub, `Real name: ${first.name}`);
     await assertNoSlop(page);
 
-    // Wait for automatic hands-free advance (~1.15s) without pressing anything else
+    // Player-paced reveal stays put until the player chooses Next / Enter
+    await page.wait(180);
+    assert.equal((await now(page)).mode, 'reveal');
+    await act(page);
     await upNow(page, second);
     const onSecond = await now(page);
     assert.equal(onSecond.typed, '');
@@ -102,7 +106,7 @@ for (const [way, look, act] of WAYS) {
     await assertNoSlop(page);
     if (look === COMPUTER) assert.equal(await page.focused(), 'guess');
 
-    // Guess second person's real name in Trial 1: must show uncalibrated AI estimate (not fake 100%) and skip countdown early
+    // Guess second person's real name in Trial 1: must show uncalibrated AI estimate (not fake 100%)
     const secondScore = whole(predictAiAgreement({ person: second, guess: second.name }));
     assert.ok(secondScore >= 0 && secondScore < 100, `expected non-100 Trial 1 estimate, got ${secondScore}`);
     await write(page, second.name);
@@ -215,6 +219,7 @@ game('Enter works even when focus moved off the input field', COMPUTER, async pa
   await write(page, WRONG);
   await page.click('#photo');
   assert.equal(await page.focused(), 'BODY');
+  assert.equal(await page.run(() => document.getElementById('zoom-modal').hidden), true, 'clicking photo does not open zoom modal');
   await page.enter();
   await revealed(page, 'reveal');
   await page.wait(160);
@@ -295,7 +300,7 @@ game('completing a Trial-1 round distinguishes uncalibrated AI estimates from hu
   // Seamless Enter key on Round complete starts a clean shuffled round
   await page.wait(160);
   await page.enter();
-  await page.until(() => document.getElementById('play').checkVisibility());
+  await page.until(() => document.getElementById('play').checkVisibility() && document.getElementById('skip').disabled === false);
   assert.equal((await now(page)).recapHidden, true);
   assert.equal((await now(page)).tallyHidden, true);
   assert.equal((await now(page)).step, '1 / 8');
@@ -405,21 +410,23 @@ for (const missing of ['*/api/people', '*/faces/*']) {
   });
 }
 
+const daily8Order = selectDailyDeck({ people: everybody, date: utcToday(), mode: 'daily', size: 8 });
 game('a portrait whose image fails to load is skipped automatically and total count adjusts', COMPUTER, async (page, server) => {
-  await page.cut(`*${first.face}`, `*${third.face}`);
+  await page.cut(`*${daily8Order[0].face}`, `*${daily8Order[2].face}`);
   await page.go(server.url);
-  await upNow(page, second);
+  await upNow(page, daily8Order[1]);
   assert.equal((await now(page)).step, '1 / 6');
   await write(page, WRONG);
   await page.enter();
   await revealed(page, 'reveal');
   await page.click('#next');
-  await upNow(page, everybody[3]);
+  await upNow(page, daily8Order[3]);
   page.errors.length = 0;
 }, { deck: { sample: false, people: everybody } });
 
+const pairOrder = selectDailyDeck({ people: [first, second], date: utcToday(), mode: 'daily', size: 8 });
 for (const [label, people] of [
-  ['advances to the next person', [first, second]],
+  ['advances to the next person', pairOrder],
   ['shows trouble if none remain', [first]]
 ]) {
   test(`a portrait error during a failing in-flight guess removes the broken person (${label})`, { timeout: 90_000 }, async () => {
@@ -443,10 +450,10 @@ for (const [label, people] of [
       await page.enter();
       const pending = await guessInFlight;
       await page.run(() => document.querySelector('#photo img').dispatchEvent(new Event('error')));
-      assert.equal((await now(page)).face, first.face, 'stays put until in-flight guess resolves');
+      assert.equal((await now(page)).face, people[0].face, 'stays put until in-flight guess resolves');
       pending.writeHead(500).end();
       if (people.length > 1) {
-        await upNow(page, second);
+        await upNow(page, people[1]);
         assert.equal(await page.run(() => document.getElementById('note').hidden), true);
         assert.equal(await page.screen(), 'play');
       } else {

@@ -181,3 +181,158 @@ test('draft -> signed Stripe webhook activation -> priority live rotation -> eva
     await server.close();
   }
 });
+
+test('free tier activates immediately with consent, enforces max-2 cap, ranks after paid priority, and returns 410 after removal', async () => {
+  const server = await startServer({
+    env: {
+      STRIPE_SINGLE_LINK: 'https://buy.stripe.com/test_single',
+      STRIPE_MONTHLY_LINK: 'https://buy.stripe.com/test_monthly',
+      STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET
+    }
+  });
+
+  try {
+    // 1. Free plan requires consent: true
+    const noConsent = await ask(server, '/api/profile/draft', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ownerToken: OWNER,
+        name: 'Alice',
+        plan: 'free',
+        imageBase64: SAMPLE_BASE64
+      })
+    });
+    assert.equal(noConsent.status, 400);
+
+    // 2. First free portrait activates immediately
+    const f1Res = await ask(server, '/api/profile/draft', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ownerToken: OWNER,
+        name: 'Alice',
+        alsoRight: 'Ali',
+        plan: 'free',
+        consent: true,
+        imageBase64: SAMPLE_BASE64
+      })
+    });
+    assert.equal(f1Res.status, 201);
+    const f1 = JSON.parse(f1Res.text);
+    assert.equal(f1.status, 'active');
+    assert.equal(f1.plan, 'free');
+    assert.equal(f1.checkoutUrl, null);
+    assert.equal(f1.guessUrl, `/guess/${f1.id}`);
+    assert.equal(f1.resultsUrl, `/results/${f1.id}`);
+
+    // Visible via /api/person/:id and /api/people?mode=community
+    const p1 = JSON.parse((await ask(server, `/api/person/${f1.id}`)).text);
+    assert.equal(p1.status, 'active');
+    assert.equal(p1.person.community, true);
+    assert.equal(JSON.stringify(p1).toLowerCase().includes('alice'), false);
+
+    // 3. Second free portrait succeeds
+    const f2Res = await ask(server, '/api/profile/draft', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ownerToken: OWNER,
+        name: 'Claire',
+        plan: 'free',
+        consent: true,
+        imageBase64: SAMPLE_BASE64
+      })
+    });
+    assert.equal(f2Res.status, 201);
+    const f2 = JSON.parse(f2Res.text);
+
+    // 4. Third active free portrait hits max-2 cap (429)
+    const f3Res = await ask(server, '/api/profile/draft', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ownerToken: OWNER,
+        name: 'Sophie',
+        plan: 'free',
+        consent: true,
+        imageBase64: SAMPLE_BASE64
+      })
+    });
+    assert.equal(f3Res.status, 429);
+
+    // 5. Paid single profile ranks ahead of free profiles even when free profiles have 0 votes and paid has votes
+    await ask(server, '/api/guess', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ person: f1.id, player: STRANGER_1, guess: 'Alice' })
+    });
+    const paidDraft = JSON.parse((await ask(server, '/api/profile/draft', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ownerToken: STRANGER_2,
+        name: 'Lucas',
+        plan: 'single',
+        imageBase64: SAMPLE_BASE64
+      })
+    })).text);
+    // Pending paid draft is 404 on /api/person/:id before activation
+    assert.equal((await ask(server, `/api/person/${paidDraft.id}`)).status, 404);
+
+    const payload = JSON.stringify({
+      id: 'evt_paid_1',
+      type: 'checkout.session.completed',
+      data: { object: { id: 'cs_1', client_reference_id: paidDraft.id, payment_status: 'paid' } }
+    });
+    const nowSec = Math.floor(Date.now() / 1000);
+    const hmac = await computeStripeHmacHex(WEBHOOK_SECRET, nowSec, payload);
+    await ask(server, '/api/stripe/webhook', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Stripe-Signature': `t=${nowSec},v1=${hmac}` },
+      body: payload
+    });
+    // Give paid profile 2 votes (more than f2's 0 votes)
+    await ask(server, '/api/guess', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ person: paidDraft.id, player: STRANGER_1, guess: 'Lucas' })
+    });
+    await ask(server, '/api/guess', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ person: paidDraft.id, player: STRANGER_3, guess: 'Luke' })
+    });
+
+    const communityMode = JSON.parse((await ask(server, '/api/people?mode=community')).text);
+    assert.deepEqual(communityMode.people.map(p => p.id), [paidDraft.id, f2.id, f1.id]);
+
+    // 6. Owner profile evaluation includes guessUrl and resultsUrl
+    const evalList = JSON.parse((await ask(server, `/api/profile?owner=${OWNER}`)).text).profiles;
+    assert.equal(evalList.length, 2);
+    assert.equal(evalList[0].guessUrl, `/guess/${evalList[0].id}`);
+    assert.equal(evalList[0].resultsUrl, `/results/${evalList[0].id}`);
+
+    // 7. Removing a free profile returns 410 on /api/person/:id and frees a slot for a new free profile
+    const rm = await ask(server, '/api/profile/remove', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: f1.id, ownerToken: OWNER })
+    });
+    assert.equal(rm.status, 200);
+    assert.equal((await ask(server, `/api/person/${f1.id}`)).status, 410);
+
+    const f3Retry = await ask(server, '/api/profile/draft', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ownerToken: OWNER,
+        name: 'Sophie',
+        plan: 'free',
+        consent: true,
+        imageBase64: SAMPLE_BASE64
+      })
+    });
+    assert.equal(f3Retry.status, 201);
+  } finally {
+    await server.close();
+  }
+});

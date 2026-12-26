@@ -1,4 +1,4 @@
-// Interactive 4:5 portrait cropper, Stripe Checkout launcher, and live Name-Evaluation Dashboard.
+// Interactive 4:5 portrait cropper, Free Community Share / Stripe Checkout launcher, and live Name-Evaluation Dashboard.
 import { isName } from './names.js';
 
 const $ = id => document.getElementById(id);
@@ -10,12 +10,16 @@ const evalSection = $('my-evaluations'), evalList = $('eval-list'), banner = $('
 const planFieldset = $('plan-fieldset'), monthlyPlan = $('monthly-plan'), passPanel = $('pass-panel');
 const builderTitle = $('builder-title'), builderLede = $('builder-lede');
 const NEW_TITLE = builderTitle.textContent, NEW_LEDE = builderLede.textContent;
+const freeSuccess = $('free-success'), freeGuessUrl = $('free-guess-url'), freeResultsUrl = $('free-results-url');
+const copyFreeGuess = $('copy-free-guess'), openFreeGuess = $('open-free-guess');
+const copyFreeResults = $('copy-free-results'), openFreeResults = $('open-free-results');
 
 let sourceImage = null;
 let panX = 0, panY = 0, zoom = 1;
 let dragging = false, lastPt = null;
 let hasPass = false, passPhotoLive = false, canManagePass = false;
 let busy = false;
+let lastFreeLinks = { guessUrl: '', resultsUrl: '' };
 
 function ownerToken() {
   const hashMatch = location.hash.match(/key=([0-9a-f]{32})/i);
@@ -40,6 +44,28 @@ function make(tag, className = '', ...children) {
   return el;
 }
 
+async function copyText(text) {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch { /* fallback below */ }
+  }
+  try {
+    const helper = document.createElement('textarea');
+    helper.value = text;
+    helper.className = 'unseen';
+    helper.setAttribute('readonly', '');
+    document.body.append(helper);
+    helper.select();
+    const ok = document.execCommand('copy');
+    helper.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 function showError(msg = '') {
   formError.textContent = msg;
   formError.hidden = !msg;
@@ -49,6 +75,17 @@ function setBanner(msg = '', tone = 'info') {
   banner.textContent = msg;
   banner.dataset.tone = tone;
   banner.hidden = !msg;
+}
+
+function selectedPlan() {
+  return document.querySelector('input[name="plan"]:checked')?.value ?? 'free';
+}
+
+function syncSubmitLabel() {
+  if (busy) return;
+  submitLabel.textContent = hasPass
+    ? (passPhotoLive ? 'Swap active photo now (Included) →' : 'Put this photo live (Included) →')
+    : (selectedPlan() === 'free' ? 'Publish free & get share link →' : 'Continue to Stripe Checkout →');
 }
 
 /* 4:5 Portrait Canvas Cropper (800x1000) */
@@ -76,6 +113,18 @@ function drawCrop() {
   ctx.drawImage(sourceImage, x, y, drawW, drawH);
 }
 
+function resetCropper() {
+  sourceImage = null;
+  zoom = 1;
+  panX = 0;
+  panY = 0;
+  zoomSlider.value = '1';
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  $('crop-empty').hidden = false;
+  zoomWrap.hidden = true;
+  $('file-btn-label').textContent = 'Choose photo…';
+}
+
 photoInput.addEventListener('change', () => {
   const file = photoInput.files?.[0];
   photoInput.value = '';
@@ -87,7 +136,6 @@ photoInput.addEventListener('change', () => {
     sourceImage = img;
     zoom = 1;
     panX = 0;
-    // Slight top bias so head-and-shoulders portraits start centered naturally
     const baseScale = Math.max(canvas.width / img.naturalWidth, canvas.height / img.naturalHeight);
     const extraH = Math.max(0, img.naturalHeight * baseScale - canvas.height);
     panY = extraH * 0.25;
@@ -131,14 +179,22 @@ for (const evt of ['pointerup', 'pointercancel']) {
   frame.addEventListener(evt, () => { dragging = false; lastPt = null; });
 }
 
+for (const radio of document.querySelectorAll('input[name="plan"]')) {
+  radio.addEventListener('change', syncSubmitLabel);
+}
+
 /* Dashboard rendering */
 
 function renderProfileCard(item) {
+  const token = ownerToken();
   const statusLabel = item.status === 'active'
     ? '● Live in rotation'
     : (item.status === 'pending' ? 'Awaiting Stripe checkout' : 'Paused');
   const statusClass = item.status === 'active' ? 'right' : (item.status === 'pending' ? 'agree' : 'skip');
-  const planBadge = make('span', 'status-chip skip', item.plan === 'monthly' ? 'Unlimited Pass' : 'Single Evaluation');
+  const planText = item.plan === 'monthly'
+    ? 'Unlimited Pass'
+    : (item.plan === 'single' ? 'Single Priority' : 'Free Community');
+  const planBadge = make('span', 'status-chip skip', planText);
 
   const statsLine = make('p', 'eval-stats',
     `${item.voters} ${item.voters === 1 ? 'stranger guessed' : 'strangers guessed'} · `,
@@ -149,14 +205,38 @@ function renderProfileCard(item) {
   for (const row of item.breakdown) {
     const label = make('span', 'bar-name', row.name);
     if (row.isRight) label.append(' ', make('span', 'status-chip right', 'Real name'));
-    const fill = make('span', 'bar-fill');
-    fill.style.width = `${Math.max(3, row.percent)}%`;
-    const track = make('span', 'bar-track', fill);
-    const pct = make('span', 'bar-pct', `${row.percent}% (${row.count})`);
-    bars.append(make('li', 'bar-row', make('div', 'bar-top', label, pct), track));
+    const pctValue = Math.max(0, Math.min(100, Number(row.percent) || 0));
+    const progress = make('progress', `bar-progress${row.isRight ? ' is-right' : ''}`, `${pctValue}%`);
+    progress.value = pctValue;
+    progress.max = 100;
+    progress.setAttribute('aria-label', `${row.name} ${pctValue}%`);
+    const pct = make('span', 'bar-pct', `${pctValue}% (${row.count})`);
+    bars.append(make('li', 'bar-row', make('div', 'bar-top', label, pct), progress));
   }
 
-  const removeBtn = make('button', 'secondary small-btn', 'Remove photo');
+  const guessPath = item.guessUrl || `/guess/${item.id}`;
+  const resultsPath = `${item.resultsUrl || `/results/${item.id}`}#key=${token}`;
+
+  const actions = [];
+  if (item.status === 'active') {
+    const copyGuessBtn = make('button', 'secondary small-btn', 'Copy /guess/ link');
+    copyGuessBtn.type = 'button';
+    copyGuessBtn.setAttribute('aria-label', `Copy friend-share link ${guessPath}`);
+    copyGuessBtn.addEventListener('click', async () => {
+      const ok = await copyText(`${location.origin}${guessPath}`);
+      copyGuessBtn.textContent = ok ? '✓ Copied /guess/ link' : guessPath;
+      setTimeout(() => {
+        if (copyGuessBtn.isConnected) copyGuessBtn.textContent = 'Copy /guess/ link';
+      }, 2500);
+    });
+    actions.push(copyGuessBtn);
+  }
+
+  const openResultsLink = make('a', 'action-link-btn', 'Open results page');
+  openResultsLink.href = resultsPath;
+  actions.push(openResultsLink);
+
+  const removeBtn = make('button', 'secondary small-btn danger-btn', 'Remove photo');
   removeBtn.type = 'button';
   const removeError = make('p', 'form-error');
   removeError.setAttribute('role', 'alert');
@@ -182,7 +262,7 @@ function renderProfileCard(item) {
     const res = await fetch('/api/profile/remove', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: item.id, ownerToken: ownerToken() })
+      body: JSON.stringify({ id: item.id, ownerToken: token })
     }).catch(() => null);
     if (!res?.ok && res?.status !== 404) {                 // 404 means it is already gone, for example removed in another tab
       resetRemove();
@@ -195,6 +275,7 @@ function renderProfileCard(item) {
     setBanner(`Photo and report deleted.${passNote}`, 'success');
     scrollTo({ top: 0, behavior: 'smooth' });
   });
+  actions.push(removeBtn);
 
   const thumb = make('img', 'eval-thumb');
   thumb.src = item.face;
@@ -210,18 +291,13 @@ function renderProfileCard(item) {
         make('h3', 'eval-headline', item.headline),
         statsLine,
         item.alsoRight.length ? make('p', 'muted-copy', `Also accepted: ${item.alsoRight.join(', ')}`) : '',
-        make('div', 'eval-actions', removeBtn),
+        make('div', 'eval-actions', ...actions),
         removeError
       )
     ),
     item.breakdown.length ? bars : ''
   );
   return card;
-}
-
-function readyLabel() {
-  if (!hasPass) return 'Continue to Stripe Checkout →';
-  return passPhotoLive ? 'Swap active photo now (Included) →' : 'Put this photo live (Included) →';
 }
 
 async function refreshDashboard() {
@@ -245,7 +321,7 @@ async function refreshDashboard() {
 
   planFieldset.hidden = hasPass;
   monthlyPlan.hidden = !data.plans?.monthlyConfigured;     // not sold unless there is somewhere to cancel it
-  if (monthlyPlan.hidden) document.querySelector('input[name="plan"][value="single"]').checked = true;
+  if (monthlyPlan.hidden && selectedPlan() === 'monthly') document.querySelector('input[name="plan"][value="free"]').checked = true;
 
   if (!hasPass) {
     builderTitle.textContent = NEW_TITLE;
@@ -257,11 +333,26 @@ async function refreshDashboard() {
     builderTitle.textContent = 'Add a photo to your Unlimited Pass';
     builderLede.textContent = 'Your Unlimited Pass is active, but no photo is live. Upload a portrait to start a new report.';
   }
-  if (!busy) submitLabel.textContent = readyLabel();
+  syncSubmitLabel();
   return data;
 }
 
-/* Checkout / Swap Submission */
+function showFreeSuccess(payload) {
+  const token = ownerToken();
+  const guessPath = payload.guessUrl || `/guess/${payload.id}`;
+  const resultsPath = `${payload.resultsUrl || `/results/${payload.id}`}#key=${token}`;
+  lastFreeLinks = {
+    guessUrl: `${location.origin}${guessPath}`,
+    resultsUrl: `${location.origin}${resultsPath}`
+  };
+  freeGuessUrl.textContent = lastFreeLinks.guessUrl;
+  freeResultsUrl.textContent = lastFreeLinks.resultsUrl;
+  openFreeGuess.href = guessPath;
+  openFreeResults.href = resultsPath;
+  freeSuccess.hidden = false;
+}
+
+/* Checkout / Free Publish / Swap Submission */
 
 function exportCroppedJpeg() {
   for (const quality of [0.85, 0.72, 0.58]) {
@@ -292,13 +383,14 @@ $('eval-form').addEventListener('submit', async event => {
 
   busy = true;
   submitBtn.disabled = true;
-  const usingPass = hasPass;
-  submitLabel.textContent = !usingPass ? 'Preparing Stripe Checkout…' : (passPhotoLive ? 'Swapping portrait…' : 'Adding portrait…');
+  const plan = selectedPlan(), usingPass = hasPass;
+  submitLabel.textContent = usingPass
+    ? (passPhotoLive ? 'Swapping portrait…' : 'Adding portrait…')
+    : (plan === 'free' ? 'Publishing portrait…' : 'Preparing Stripe Checkout…');
 
   try {
     const imageBase64 = exportCroppedJpeg();
     const endpoint = usingPass ? '/api/profile/swap' : '/api/profile/draft';
-    const plan = document.querySelector('input[name="plan"]:checked')?.value ?? 'single';
 
     const res = await fetch(endpoint, {
       method: 'POST',
@@ -308,21 +400,31 @@ $('eval-form').addEventListener('submit', async event => {
         name: realNameInput.value,
         alsoRight: aliasesInput.value,
         plan,
+        consent: consentBox.checked,
         imageBase64
       })
     });
     const payload = await res.json().catch(() => ({}));
     if (!res.ok) {
-      showError(payload.error || 'Could not save your profile draft. Please try again.');
+      showError(payload.error || 'Could not save your portrait. Please try again.');
       return;
     }
 
     if (usingPass) {
       setBanner('Your new portrait is now live in priority rotation!', 'success');
-      sourceImage = null;
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      $('crop-empty').hidden = false;
-      zoomWrap.hidden = true;
+      resetCropper();
+      await refreshDashboard();
+      scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    if (payload.status === 'active') {
+      setBanner('Published! Your portrait is live in Community Faces & Free Play.', 'success');
+      showFreeSuccess(payload);
+      resetCropper();
+      realNameInput.value = '';
+      aliasesInput.value = '';
+      consentBox.checked = false;
       await refreshDashboard();
       scrollTo({ top: 0, behavior: 'smooth' });
       return;
@@ -340,7 +442,7 @@ $('eval-form').addEventListener('submit', async event => {
   } finally {
     busy = false;
     submitBtn.disabled = false;
-    submitLabel.textContent = readyLabel();
+    syncSubmitLabel();
   }
 });
 
@@ -348,17 +450,32 @@ $('refresh-evals').addEventListener('click', () => refreshDashboard());
 
 copyKeyBtn.addEventListener('click', async () => {
   const url = `${location.origin}/evaluate.html#key=${ownerToken()}`;
-  try {
-    await navigator.clipboard.writeText(url);
+  const ok = await copyText(url);
+  if (ok) {
     copyKeyBtn.textContent = '✓ Copied private link!';
     setTimeout(() => { copyKeyBtn.textContent = 'Copy private dashboard link'; }, 2500);
-  } catch {
+  } else {
     location.hash = `key=${ownerToken()}`;
   }
 });
 
+copyFreeGuess.addEventListener('click', async () => {
+  if (!lastFreeLinks.guessUrl) return;
+  const ok = await copyText(lastFreeLinks.guessUrl);
+  copyFreeGuess.textContent = ok ? '✓ Copied!' : 'Copy /guess/ link';
+  setTimeout(() => { copyFreeGuess.textContent = 'Copy /guess/ link'; }, 2500);
+});
+
+copyFreeResults.addEventListener('click', async () => {
+  if (!lastFreeLinks.resultsUrl) return;
+  const ok = await copyText(lastFreeLinks.resultsUrl);
+  copyFreeResults.textContent = ok ? '✓ Copied!' : 'Copy results link';
+  setTimeout(() => { copyFreeResults.textContent = 'Copy results link'; }, 2500);
+});
+
 /* Post-checkout polling when returning from Stripe (?paid=1) */
 async function init() {
+  syncSubmitLabel();
   const params = new URLSearchParams(location.search);
   const data = await refreshDashboard();
   if (params.get('paid') === '1') {

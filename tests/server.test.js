@@ -1,15 +1,17 @@
 // What the server gives away, what it accepts, and what it refuses.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { predictAiAgreement } from '../src/ai.js';
+import { predictAiAgreement, topAiGuesses } from '../src/ai.js';
+import { selectDailyDeck, utcPrevDay, utcToday } from '../src/daily.js';
 import { madeUp } from '../src/people.js';
 import { whole } from '../src/score.js';
 import { startServer } from '../src/server.js';
+import worker from '../src/worker.js';
 
 const NAMES = madeUp.people.flatMap(({ name, alsoRight }) => [name, ...alsoRight]);
 const [first] = madeUp.people;
@@ -53,6 +55,7 @@ served('a guess gets the name, explicit score provenance and denominator, and ph
 
   const realTrial = JSON.parse((await guess(server, { person: first.id, player: player(1), guess: ` ${lower}` })).text);
   const expectedRealAi = whole(predictAiAgreement({ person: first, guess: first.name }));
+  const expectedTopAi = topAiGuesses({ person: first, groupAccents: server.settings.groupAccents, limit: 3 });
   assert.deepEqual(realTrial, {
     guess: first.name,
     name: first.name,
@@ -62,6 +65,8 @@ served('a guess gets the name, explicit score provenance and denominator, and ph
     voters: 0,
     minVotes,
     same: null,
+    topGuesses: expectedTopAi,
+    topGuessesSource: 'ai_estimate',
     calibrated: false,
     ...extra
   });
@@ -78,6 +83,8 @@ served('a guess gets the name, explicit score provenance and denominator, and ph
     voters: 1,
     minVotes,
     same: null,
+    topGuesses: expectedTopAi,
+    topGuessesSource: 'ai_estimate',
     calibrated: false,
     ...extra
   });
@@ -89,6 +96,11 @@ served('a guess gets the name, explicit score provenance and denominator, and ph
   assert.equal(zeroShare.source, 'votes');
   assert.equal(zeroShare.same, 0);
   assert.equal(zeroShare.voters, minVotes);
+  assert.equal(zeroShare.topGuessesSource, 'votes');
+  assert.deepEqual(zeroShare.topGuesses, [
+    { name: 'Osmira', percent: whole(100 * (minVotes - 1) / minVotes), count: minVotes - 1 },
+    { name: first.name, percent: whole(100 / minVotes), count: 1 }
+  ]);
 
   const osmiraShare = JSON.parse((await guess(server, { person: first.id, player: player(998), guess: 'Osmira' })).text);
   assert.equal(osmiraShare.score, Math.round(100 * (minVotes - 1) / (minVotes + 1)));
@@ -254,3 +266,242 @@ served('guesses made as a test are never votes', async server => {
   for (let i = 0; i < 3; i++) assert.equal(JSON.parse((await guess(server, { person: first.id, player: player(i), guess: 'Osmira' })).text).score, trialScore);
   assert.deepEqual(server.votes.all().map(row => row.vote), [0, 0, 0]);
 }, { env: { MIN_VOTES: '1', GUESSES_BY: 'test' } });
+
+served('GET /api/people?mode=... deterministically serves daily, vintage, community, and free decks without leaking era or names', async server => {
+  const today = utcToday();
+  const yesterday = utcPrevDay(today);
+
+  const unfiltered = JSON.parse((await ask(server, `/api/people?date=not-a-date`)).text);
+  assert.equal(unfiltered.mode, undefined);
+  assert.equal(unfiltered.people.length, madeUp.people.length);
+
+  const badMode = await ask(server, '/api/people?mode=bogus');
+  assert.equal(badMode.status, 400);
+
+  const badDate = await ask(server, '/api/people?mode=daily&date=2020-01-01');
+  assert.equal(badDate.status, 400);
+
+  const badFreeDate = await ask(server, '/api/people?mode=free&date=2026-99-99');
+  assert.equal(badFreeDate.status, 400);
+
+  const d1Res = await ask(server, `/api/people?mode=daily&date=${today}`);
+  assert.equal(d1Res.status, 200);
+  const d1 = JSON.parse(d1Res.text);
+  const d2 = JSON.parse((await ask(server, `/api/people?mode=daily`)).text);
+  assert.equal(d1.mode, 'daily');
+  assert.equal(d1.date, today);
+  assert.equal(d1.people.length, 8);
+  assert.deepEqual(d1.people, d2.people);
+  for (const p of d1.people) {
+    assert.deepEqual(Object.keys(p), ['id', 'face', 'alt', 'width', 'height']);
+    assert.equal(p.id >= 'c37' && p.id <= 'c46', false, `vintage portrait leaked into daily: ${p.id}`);
+  }
+  assert.deepEqual(d1.modes, {
+    daily: { count: 8, available: true },
+    vintage: { count: 8, available: true },
+    community: { count: 0, available: false },
+    free: { count: madeUp.people.length, available: true }
+  });
+
+  const yRes = await ask(server, `/api/people?mode=daily&date=${yesterday}`);
+  assert.equal(yRes.status, 200);
+  assert.equal(JSON.parse(yRes.text).date, yesterday);
+
+  const vintage = JSON.parse((await ask(server, '/api/people?mode=vintage')).text);
+  assert.equal(vintage.people.length, 8);
+  for (const p of vintage.people) {
+    assert.ok(['c37', 'c38', 'c39', 'c40', 'c41', 'c43', 'c44', 'c46'].includes(p.id), p.id);
+  }
+
+  const community = JSON.parse((await ask(server, '/api/people?mode=community')).text);
+  assert.deepEqual(community.people, []);
+  assert.equal(community.modes.community.available, false);
+
+  const free = JSON.parse((await ask(server, '/api/people?mode=free&date=2025-02-01')).text);
+  assert.equal(free.people.length, madeUp.people.length);
+});
+
+served('GET /api/person/:id serves curated portraits cleanly and refuses unknown or non-GET methods', async server => {
+  const res = await ask(server, `/api/person/${first.id}`);
+  assert.equal(res.status, 200);
+  const body = JSON.parse(res.text);
+  assert.deepEqual(body, {
+    status: 'active',
+    person: {
+      id: first.id,
+      face: first.face,
+      alt: first.alt,
+      width: first.width,
+      height: first.height,
+      community: false
+    }
+  });
+  const head = await ask(server, `/api/person/${first.id}`, { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(head.text, '');
+  const post = await ask(server, `/api/person/${first.id}`, { method: 'POST' });
+  assert.equal(post.status, 405);
+  assert.equal(post.headers.allow, 'GET, HEAD');
+
+  assert.equal((await ask(server, '/api/person/does-not-exist')).status, 404);
+  assert.equal((await ask(server, '/api/person/u_0123456789abcdef')).status, 404);
+});
+
+served('POST /api/daily/complete and GET /api/daily/stats enforce idempotency, UTC filtering, and metric switching', async server => {
+  const date = utcToday();
+  const dailyIds = selectDailyDeck({ people: madeUp.people, date, mode: 'daily', size: 8 }).map(p => p.id);
+  const p1 = madeUp.people.find(p => p.id === dailyIds[0]);
+  const p2 = madeUp.people.find(p => p.id === dailyIds[1]);
+
+  // Validation checks
+  assert.equal((await ask(server, '/api/daily/complete', {
+    method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ date, mode: 'daily', player: player(1) })
+  })).status, 415);
+  assert.equal((await ask(server, '/api/daily/complete', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ date, mode: 'free', player: player(1) })
+  })).status, 400);
+  assert.equal((await ask(server, '/api/daily/complete', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ date: '2020-01-01', mode: 'daily', player: player(1) })
+  })).status, 400);
+  assert.equal((await ask(server, '/api/daily/complete', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ date, mode: 'daily', player: 'bad' })
+  })).status, 400);
+  assert.equal((await ask(server, '/api/daily/stats?player=bad')).status, 400);
+  assert.equal((await ask(server, '/api/daily/stats?mode=free')).status, 400);
+
+  // Give p1 minVotes (3) votes so guesses on p1 are vote-scored
+  for (let i = 10; i < 13; i++) {
+    await guess(server, { person: p1.id, player: player(i), guess: p1.name });
+  }
+
+  // Player 1 guesses p1 (votes-scored 100%, right) and p2 (ai_estimate, right)
+  await guess(server, { person: p1.id, player: player(1), guess: p1.name });
+  await guess(server, { person: p2.id, player: player(1), guess: p2.name });
+  // Player 2 guesses p1 wrong (0% vote share)
+  await guess(server, { person: p1.id, player: player(2), guess: 'Osmira' });
+  // Player 3 only guesses p2 (avgVoteShare = null)
+  await guess(server, { person: p2.id, player: player(3), guess: p2.name });
+
+  const c1 = JSON.parse((await ask(server, '/api/daily/complete', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ date, mode: 'daily', player: player(1) })
+  })).text);
+  assert.equal(c1.metric, 'matches');
+  assert.equal(c1.totalPlayers, 1);
+  assert.equal(c1.run.guessedCount, 2);
+  assert.equal(c1.run.skippedCount, 6);
+  assert.equal(c1.run.rightCount, 2);
+  assert.equal(c1.run.voteScoredCount, 1);
+  assert.equal(c1.run.avgVoteShare, 100);
+
+  // Idempotent repeat does not duplicate
+  const c1Repeat = JSON.parse((await ask(server, '/api/daily/complete', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ date, mode: 'daily', player: player(1) })
+  })).text);
+  assert.equal(c1Repeat.totalPlayers, 1);
+
+  // Second scored player unlocks vote_share metric
+  const c2 = JSON.parse((await ask(server, '/api/daily/complete', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ date, mode: 'daily', player: player(2) })
+  })).text);
+  assert.equal(c2.metric, 'vote_share');
+  assert.equal(c2.totalPlayers, 2);
+  assert.equal(c2.metricPoolCount, 2);
+  assert.equal(c2.aheadPercent, 0);
+
+  // Third player has avgVoteShare === null, so gets matches while totalPlayers = 3
+  const c3 = JSON.parse((await ask(server, '/api/daily/complete', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ date, mode: 'daily', player: player(3) })
+  })).text);
+  assert.equal(c3.metric, 'matches');
+  assert.equal(c3.totalPlayers, 3);
+  assert.equal(c3.metricPoolCount, 3);
+  assert.equal(c3.playerValue, 1);
+
+  // Anonymous stats uses vote_share because >= 2 scored players exist
+  const anon = JSON.parse((await ask(server, `/api/daily/stats?date=${date}&mode=daily`)).text);
+  assert.equal(anon.metric, 'vote_share');
+  assert.equal(anon.totalPlayers, 3);
+  assert.equal(anon.metricPoolCount, 2);
+  assert.equal(anon.run, null);
+  assert.ok(anon.buckets.every(b => b.isPlayer === false));
+}, { env: { MIN_VOTES: '3' } });
+
+served('POST /api/daily/complete returns 400 when daily deck is empty (PEOPLE=none)', async server => {
+  const res = await ask(server, '/api/daily/complete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ date: utcToday(), mode: 'daily', player: player(1) })
+  });
+  assert.equal(res.status, 400);
+}, { env: { PEOPLE: 'none' } });
+
+served('page route /post-a-photo redirects 302 to /evaluate.html and worker rewrites /guess/:id and /results/:id', async server => {
+  const redir = await ask(server, '/post-a-photo');
+  assert.equal(redir.status, 302);
+  assert.equal(redir.headers.location, '/evaluate.html');
+  assert.ok(redir.headers['content-security-policy']);
+
+  const headRedir = await ask(server, '/post-a-photo', { method: 'HEAD' });
+  assert.equal(headRedir.status, 302);
+  assert.equal(headRedir.text, '');
+
+  assert.equal((await ask(server, '/post-a-photo', { method: 'POST' })).status, 405);
+
+  if (existsSync(new URL('../public/guess.html', import.meta.url))) {
+    const g = await ask(server, '/guess/c01');
+    assert.equal(g.status, 200);
+    assert.equal(g.headers['cache-control'], 'no-store');
+  }
+  if (existsSync(new URL('../public/results.html', import.meta.url))) {
+    const r = await ask(server, '/results/u_0123456789abcdef');
+    assert.equal(r.status, 200);
+    assert.equal(r.headers['cache-control'], 'no-store');
+  }
+
+  // Verify Worker page rewrites and security headers
+  const fetchedPaths = [];
+  const mockEnv = {
+    ASSETS: {
+      async fetch(req) {
+        fetchedPaths.push(new URL(req.url).pathname);
+        return new Response('<html>ok</html>', { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+      }
+    }
+  };
+  const wGuess = await worker.fetch(new Request('https://namemyface.com/guess/u_0123456789abcdef'), mockEnv);
+  assert.equal(wGuess.status, 200);
+  assert.equal(wGuess.headers.get('cache-control'), 'no-store');
+  assert.ok(wGuess.headers.get('content-security-policy'));
+
+  const wResults = await worker.fetch(new Request('https://namemyface.com/results/u_0123456789abcdef'), mockEnv);
+  assert.equal(wResults.status, 200);
+  assert.equal(wResults.headers.get('cache-control'), 'no-store');
+
+  const wPost = await worker.fetch(new Request('https://namemyface.com/post-a-photo'), mockEnv);
+  assert.equal(wPost.status, 302);
+  assert.equal(wPost.headers.get('location'), '/evaluate.html');
+
+  assert.deepEqual(fetchedPaths, ['/guess.html', '/results.html']);
+
+  // Verify Worker handles Cloudflare Static Assets 307 .html-stripping redirects internally without redirecting /guess/:id or /results/:id
+  const cfAssetsEnv = {
+    ASSETS: {
+      async fetch(req) {
+        const p = new URL(req.url).pathname;
+        if (p.endsWith('.html')) {
+          return new Response(null, { status: 307, headers: { Location: p.slice(0, -5) } });
+        }
+        return new Response(`<html>${p}</html>`, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+      }
+    }
+  };
+  const cfGuess = await worker.fetch(new Request('https://namemyface.com/guess/c01'), cfAssetsEnv);
+  assert.equal(cfGuess.status, 200);
+  assert.equal(await cfGuess.text(), '<html>/guess</html>');
+  assert.equal(cfGuess.headers.get('location'), null);
+
+  const cfResults = await worker.fetch(new Request('https://namemyface.com/results/u_0123456789abcdef'), cfAssetsEnv);
+  assert.equal(cfResults.status, 200);
+  assert.equal(await cfResults.text(), '<html>/results</html>');
+  assert.equal(cfResults.headers.get('location'), null);
+});
