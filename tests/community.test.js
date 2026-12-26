@@ -34,9 +34,9 @@ async function clickVisible(page, selector) {
   await page.click(selector);
 }
 
-async function fillAndSubmitFree(page, { name, alsoRight = '', mlConsent = false }) {
+async function fillAndSubmitFree(page, { name, alsoRight = '' }) {
   await attachSamplePhoto(page);
-  await page.run((n, a, ml) => {
+  await page.run((n, a) => {
     const nameEl = document.getElementById('real-name');
     nameEl.value = n;
     nameEl.dispatchEvent(new Event('input', { bubbles: true }));
@@ -45,9 +45,7 @@ async function fillAndSubmitFree(page, { name, alsoRight = '', mlConsent = false
     aliasEl.dispatchEvent(new Event('input', { bubbles: true }));
     const consent = document.getElementById('consent-box');
     if (!consent.checked) consent.click();
-    const mlBox = document.getElementById('ml-consent-box');
-    if (mlBox && mlBox.checked !== ml) mlBox.click();
-  }, name, alsoRight, mlConsent);
+  }, name, alsoRight);
   await clickVisible(page, '#submit-btn');
 }
 
@@ -130,28 +128,11 @@ test('/evaluate.html sample preview, guidelines, 3-tier selector, free cropper s
     await clickVisible(page, '#restore-key-toggle');
     assert.equal(await page.run(() => document.getElementById('restore-key-panel').hidden), true);
 
-    // 3-tier selector defaults to free; optional ML consent box defaults unchecked with visible fine print and zero em dashes
+    // 3-tier selector defaults to free, and there is one box to tick
     await page.until(() => document.getElementById('monthly-plan').checkVisibility());
     assert.equal(await page.run(() => document.querySelector('input[name="plan"]:checked')?.value), 'free');
     assert.equal(await page.run(() => document.getElementById('submit-label').textContent), 'Send free photo for approval →');
-    assert.equal(await page.run(() => document.getElementById('ai-consent-box')), null, '#ai-consent-box must be absent from /evaluate.html');
-    const mlUi = await page.run(() => {
-      const card = document.querySelector('.ml-consent-card');
-      const box = document.getElementById('ml-consent-box');
-      const fine = document.getElementById('ml-consent-fineprint');
-      return {
-        exists: Boolean(card && box && fine),
-        defaultChecked: box?.checked,
-        describedBy: box?.getAttribute('aria-describedby'),
-        cardText: card?.innerText ?? '',
-        fineText: fine?.textContent ?? ''
-      };
-    });
-    assert.equal(mlUi.exists, true);
-    assert.equal(mlUi.defaultChecked, false);
-    assert.equal(mlUi.describedBy, 'ml-consent-fineprint');
-    assert.equal(mlUi.cardText.includes('\u2014'), false, 'ML copy must contain zero em dashes');
-    assert.ok(mlUi.fineText.includes('first-exposure human guesses') && mlUi.fineText.includes('Withdraw ML consent'));
+    assert.equal(await page.run(() => document.querySelectorAll('#eval-form input[type="checkbox"]').length), 1);
 
     await clickVisible(page, 'label.plan-card[data-plan="single"]');
     assert.equal(await page.run(() => document.getElementById('submit-label').textContent), 'Continue to Stripe Checkout →');
@@ -169,22 +150,13 @@ test('/evaluate.html sample preview, guidelines, 3-tier selector, free cropper s
     await clickVisible(page, '#refresh-evals');
     await page.until(() => document.querySelector('#eval-list .eval-card').innerText.includes('Live in rotation'));
 
-    // Submit 2nd free cropped portrait WITH optional ML calibration consent checked
-    await fillAndSubmitFree(page, { name: 'Hannah', mlConsent: true });
+    // Submit 2nd free cropped portrait
+    await fillAndSubmitFree(page, { name: 'Hannah' });
     await page.until(() => document.querySelectorAll('#eval-list .eval-card').length === 2 && !document.getElementById('submit-btn').disabled);
     await page.until(() => window.scrollY <= 1);
-    assert.equal(await page.run(() => document.getElementById('ml-consent-box').checked), false, 'ML checkbox resets after submit');
-    assert.equal(server.votes.consentedCalibrationDataset({ minVotes: 0 }).totalConsentedPortraits, 0, 'waiting-for-review portrait is excluded until approved');
     await approveNewest(server, page);
     await clickVisible(page, '#refresh-evals');
     await page.until(() => document.querySelectorAll('#eval-list .status-chip.right').length === 2);
-    assert.equal(server.votes.consentedCalibrationDataset({ minVotes: 0 }).totalConsentedPortraits, 1);
-    assert.ok((await page.run(() => document.querySelector('#eval-list .eval-card').innerText)).includes('ML training: Opted in'));
-
-    // 1-click live ML consent withdrawal on dashboard switches card to Off without removing portrait
-    await clickVisible(page, '#eval-list .eval-card .ml-consent-btn');
-    await page.until(() => document.querySelector('#eval-list .eval-card').innerText.includes('ML training: Off'));
-    assert.equal(server.votes.consentedCalibrationDataset({ minVotes: 0 }).totalConsentedPortraits, 0);
     assert.equal(await page.run(() => document.querySelectorAll('#eval-list .eval-card').length), 2);
     assert.equal(await page.run(() => document.querySelectorAll('#eval-list .status-chip.right').length), 2);
 

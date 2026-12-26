@@ -564,34 +564,6 @@
   padding-top: 12px;
   border-top: 1px solid var(--border);
 }
-/* Unbundled optional ML calibration opt-in & fine print on /evaluate.html */
-.ml-consent-card {
-  display: grid;
-  gap: 8px;
-  padding: 12px 14px;
-  border: 1.5px solid var(--border-strong);
-  border-radius: 8px;
-  background-color: var(--surface);
-}
-.ml-consent-card .consent-row {
-  color: var(--text);
-}
-.ml-fineprint {
-  margin: 0;
-  padding-left: 32px;
-  color: var(--muted);
-  font-size: 13.5px;
-  line-height: 1.45;
-}
-.ml-consent-btn {
-  min-height: 44px;
-  min-width: 44px;
-}
-@media (max-width: 480px) {
-  .ml-fineprint {
-    padding-left: 0;
-  }
-}
 .withdraw-confirm-panel {
   padding: 14px 16px;
   border-radius: 8px;
