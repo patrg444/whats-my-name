@@ -81,6 +81,15 @@ async function auditPage(page, label) {
   }
 }
 
+async function assertPrivacyFooter(page, label) {
+  const link = await page.run(() => {
+    const el = document.querySelector('footer a.foot-link[href="/privacy.html"]');
+    return el ? { visible: el.checkVisibility(), text: el.textContent.trim() } : null;
+  });
+  assert.ok(link?.visible, `${label}: visible privacy footer link`);
+  assert.ok(link.text.includes('Privacy & photo removal'), `${label}: privacy footer link text`);
+}
+
 test('/evaluate.html sample preview, guidelines, 3-tier selector, free cropper submission, cap of 2, and 2-click removal', { timeout: 90_000 }, async () => {
   const server = await startServer({ env: { REVIEW_KEY, STRIPE_MONTHLY_LINK: 'https://buy.stripe.com/test_monthly', STRIPE_PORTAL_LINK: 'https://billing.stripe.com/p/login/test_portal' } });
   const page = await chrome.open(`${server.url}/evaluate.html`, { width: 1280, height: 800 });
@@ -240,9 +249,10 @@ test('/guess/:id friend guessing, owner self-view guard, /results/:id key lookup
     await friendPage.enter();
     await friendPage.until(() => document.getElementById('tag').dataset.mode === 'reveal');
 
-    // Player-paced reveal stays visible > 1.5s
-    await friendPage.wait(1600);
+    // Player-paced reveal stays visible > 2.0s without AI est. label
+    await friendPage.wait(2200);
     assert.equal(await friendPage.run(() => document.getElementById('tag').dataset.mode), 'reveal');
+    assert.equal(await friendPage.run(() => document.getElementById('tag').innerText).then(t => t.includes('AI est.')), false);
     assert.equal(await friendPage.run(() => document.getElementById('reveal-sub').textContent), 'Real name: Claire');
     assert.equal(await friendPage.run(() => document.getElementById('reveal-top-title').textContent), 'Top 5 community guesses (2 votes)');
     assert.equal(await friendPage.run(() => document.getElementById('reveal-top-list').textContent.replace(/\s+/g, ' ').trim()), '1. Clara (2)');
@@ -266,6 +276,7 @@ test('/guess/:id friend guessing, owner self-view guard, /results/:id key lookup
     const resultsText = await resultsPage.run(() => document.getElementById('results-panel').innerText);
     assert.ok(resultsText.includes('3 strangers guessed'), resultsText);
     assert.ok(resultsText.includes('Clara') && resultsText.includes('Maren'), resultsText);
+    assert.ok(await resultsPage.run(() => document.querySelectorAll('#results-panel .rank-row').length) >= 1);
 
     await clickVisible(resultsPage, '#results-panel .danger-btn');
     assert.equal(await resultsPage.run(() => document.querySelector('#results-panel .danger-btn').textContent), 'Click again to confirm removal');
@@ -307,6 +318,7 @@ test('/evaluate.html, /guess/:id, /results/:id, /privacy.html, and /attribution.
     await ownerPage.until(() => document.querySelector('#eval-list .eval-card')?.innerText.includes('Live in rotation'));
 
     await clickVisible(ownerPage, '#restore-key-toggle');
+    await assertPrivacyFooter(ownerPage, '/evaluate.html');
     for (const vp of VIEWPORTS) {
       for (const dark of [false, true]) {
         await ownerPage.look({ width: vp.width, height: vp.height, touch: vp.touch, dark });
@@ -317,6 +329,7 @@ test('/evaluate.html, /guess/:id, /results/:id, /privacy.html, and /attribution.
 
     await friendPage.go(`${server.url}${guessPath}`);
     await friendPage.until(() => !document.getElementById('guess-stage').hidden && document.getElementById('guess-img').complete);
+    await assertPrivacyFooter(friendPage, '/guess/:id');
     for (const vp of VIEWPORTS) {
       for (const dark of [false, true]) {
         await friendPage.look({ width: vp.width, height: vp.height, touch: vp.touch, dark });
@@ -339,6 +352,7 @@ test('/evaluate.html, /guess/:id, /results/:id, /privacy.html, and /attribution.
 
     await resultsPage.go(resultsUrl);
     await resultsPage.until(() => !document.getElementById('results-panel').hidden);
+    await assertPrivacyFooter(resultsPage, '/results/:id');
     for (const vp of VIEWPORTS) {
       for (const dark of [false, true]) {
         await resultsPage.look({ width: vp.width, height: vp.height, touch: vp.touch, dark });
@@ -349,6 +363,11 @@ test('/evaluate.html, /guess/:id, /results/:id, /privacy.html, and /attribution.
 
     await ownerPage.go(`${server.url}/privacy.html`);
     await ownerPage.until(() => Boolean(document.querySelector('.removal-callout')));
+    assert.equal(await ownerPage.run(() => document.querySelectorAll('.removal-path h3').length), 2);
+    assert.deepEqual(
+      await ownerPage.run(() => [...document.querySelectorAll('.data-col h3')].map(el => el.textContent.trim())),
+      ['What is stored', 'What is never collected']
+    );
     for (const vp of VIEWPORTS) {
       for (const dark of [false, true]) {
         await ownerPage.look({ width: vp.width, height: vp.height, touch: vp.touch, dark });
@@ -359,6 +378,7 @@ test('/evaluate.html, /guess/:id, /results/:id, /privacy.html, and /attribution.
 
     await ownerPage.go(`${server.url}/attribution.html`);
     await ownerPage.until(() => document.querySelectorAll('.attr-item').length >= 29);
+    await assertPrivacyFooter(ownerPage, '/attribution.html');
     for (const vp of VIEWPORTS) {
       for (const dark of [false, true]) {
         await ownerPage.look({ width: vp.width, height: vp.height, touch: vp.touch, dark });
@@ -378,9 +398,10 @@ test('/evaluate.html, /guess/:id, /results/:id, /privacy.html, and /attribution.
   }
 });
 
-test('/evaluate.html mobile dashboard buttons do not shrink/clip text and restore-key validates invalid keys safely', { timeout: 60_000 }, async () => {
+test('/evaluate.html mobile dashboard buttons do not shrink/clip text and restore-key validates invalid keys safely and restores valid dashboard URLs', { timeout: 60_000 }, async () => {
   const server = await startServer({ env: { REVIEW_KEY } });
   const page = await chrome.open(`${server.url}/evaluate.html`, { width: 1280, height: 800 });
+  const freshPage = await chrome.open(`${server.url}/evaluate.html`, { width: 1280, height: 800 });
   try {
     await page.until(() => document.querySelector('#sample-preview img')?.complete);
     await fillAndSubmitFree(page, { name: 'Claire' });
@@ -395,6 +416,25 @@ test('/evaluate.html mobile dashboard buttons do not shrink/clip text and restor
     await page.until(() => !document.getElementById('restore-key-error').hidden);
     assert.equal(await page.run(() => localStorage.getItem('profile_owner')), savedKey);
     assert.equal(await page.run(() => document.querySelectorAll('#eval-list .eval-card').length), 1);
+
+    // Fresh browser context pastes valid #key=<32-hex> dashboard URL and restores owner key & portrait card
+    await freshPage.until(() => document.querySelector('#sample-preview img')?.complete);
+    assert.notEqual(await freshPage.run(() => localStorage.getItem('profile_owner')), savedKey);
+    assert.equal(await freshPage.run(() => document.querySelectorAll('#eval-list .eval-card').length), 0);
+    await clickVisible(freshPage, '#restore-key-toggle');
+    await freshPage.until(() => !document.getElementById('restore-key-panel').hidden);
+    await freshPage.run(url => { document.getElementById('restore-key-input').value = url; }, `${server.url}/evaluate.html#key=${savedKey}`);
+    await clickVisible(freshPage, '#restore-key-submit');
+    await freshPage.until(() => {
+      const card = document.querySelector('#eval-list .eval-card');
+      const img = card?.querySelector('img.eval-thumb');
+      return Boolean(card && img?.complete && img.naturalWidth > 0 && !document.getElementById('payment-banner').hidden);
+    });
+    assert.equal(await freshPage.run(() => localStorage.getItem('profile_owner')), savedKey);
+    assert.equal(await freshPage.run(() => document.querySelector('#eval-list .eval-card img.eval-thumb').getAttribute('alt')), 'Submitted portrait for Claire');
+    assert.ok((await freshPage.run(() => document.querySelector('#eval-list .eval-card').innerText)).includes('Waiting for approval'));
+    assert.ok((await freshPage.run(() => document.getElementById('payment-banner').textContent)).includes('Uploader key restored'));
+    assert.deepEqual(freshPage.errors, []);
 
     // Mobile viewports: verify no button text clips or encroaches its horizontal padding (catches squished #refresh-evals in .section-head)
     for (const width of [390, 320]) {
@@ -425,6 +465,7 @@ test('/evaluate.html mobile dashboard buttons do not shrink/clip text and restor
 
     assert.deepEqual(page.errors, []);
   } finally {
+    await freshPage.close();
     await page.close();
     await server.close();
   }
