@@ -1,0 +1,38 @@
+/* The private page where submitted photos are approved (/review.html). */
+.review-queue { display: grid; gap: 32px; }
+.review-head { display: grid; gap: 6px; margin-bottom: 14px; }
+.review-head h1, .review-head h2 { font-size: 24px; font-weight: 800; line-height: 1.2; }
+.review-head h1:focus { outline: none; }
+
+.review-card {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.review-photo {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-muted);
+}
+.review-facts { display: grid; gap: 10px; }
+.review-facts h3 { font-size: 22px; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
+
+.review-reasons {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--bg);
+}
+.review-reasons label { font-size: 15px; font-weight: 700; }
+
+@media (max-width: 600px) {
+  .review-card { grid-template-columns: minmax(0, 1fr); }
+  .review-photo { max-width: 320px; }
+}

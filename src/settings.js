@@ -16,6 +16,8 @@ export function readSettings(env = {}) {
     stripeMonthlyUrl: env.STRIPE_MONTHLY_LINK || 'https://buy.stripe.com/6oU6oGfrs6N62HBdKV2881Y',
     // Stripe's customer portal, where a monthly pass is cancelled. The pass is not sold without it.
     stripePortalUrl: /^https:\/\//.test(env.STRIPE_PORTAL_LINK ?? '') ? env.STRIPE_PORTAL_LINK : '',
-    stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET || ''
+    stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET || '',
+    // Opens /review.html, where submitted photos are approved. Without one that is hard to guess, no photos are taken at all.
+    reviewKey: (env.REVIEW_KEY ?? '').length >= 20 ? env.REVIEW_KEY : ''
   };
 }

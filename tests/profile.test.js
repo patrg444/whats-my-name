@@ -1,4 +1,4 @@
-// End-to-end tests for Stripe-paid photo profile drafts, HMAC webhook activation, live rotation, photo swaps, and self-serve removal.
+// End-to-end tests for Stripe-paid photo profile drafts, HMAC webhook payment, approval, live rotation, photo swaps, and self-serve removal.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { request } from 'node:http';
@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { startServer } from '../src/server.js';
 import { computeStripeHmacHex } from '../src/stripe.js';
 import { openChrome } from './chrome.js';
+import { AGREED, REVIEW_KEY, bearer } from './sites.js';
 
 const SAMPLE_JPEG = readFileSync(new URL('../public/faces/c01.jpg', import.meta.url));
 const SAMPLE_BASE64 = `data:image/jpeg;base64,${SAMPLE_JPEG.toString('base64')}`;
@@ -26,13 +27,19 @@ const ask = ({ url }, path, { method = 'GET', headers = {}, body } = {}) => new 
   }).on('error', no).end(body);
 });
 
-test('draft -> signed Stripe webhook activation -> priority live rotation -> evaluation report -> monthly swap -> removal', async () => {
+const approve = async (server, id) => {
+  const { status } = await ask(server, '/api/review', { method: 'POST', headers: { 'Content-Type': 'application/json', ...bearer(REVIEW_KEY) }, body: JSON.stringify({ id, decision: 'approve' }) });
+  assert.equal(status, 200);
+};
+
+test('draft -> signed Stripe webhook payment -> approval -> priority live rotation -> evaluation report -> monthly swap -> removal', async () => {
   const server = await startServer({
     env: {
       STRIPE_SINGLE_LINK: 'https://buy.stripe.com/test_single',
       STRIPE_MONTHLY_LINK: 'https://buy.stripe.com/test_monthly',
       STRIPE_PORTAL_LINK: 'https://billing.stripe.com/p/login/test_portal',
-      STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET
+      STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
+      REVIEW_KEY
     }
   });
 
@@ -46,7 +53,8 @@ test('draft -> signed Stripe webhook activation -> priority live rotation -> eva
         name: 'patrick',
         alsoRight: 'Pat, Paddy',
         plan: 'monthly',
-        imageBase64: SAMPLE_BASE64
+        imageBase64: SAMPLE_BASE64,
+        ...AGREED
       })
     });
     assert.equal(draftRes.status, 201);
@@ -102,7 +110,7 @@ test('draft -> signed Stripe webhook activation -> priority live rotation -> eva
     });
     assert.equal(forged.status, 400);
 
-    // 3. Authentic HMAC-SHA256 Stripe webhook activates the profile
+    // 3. Authentic HMAC-SHA256 Stripe webhook puts the profile up for approval
     const nowSec = Math.floor(Date.now() / 1000);
     const hmac = await computeStripeHmacHex(WEBHOOK_SECRET, nowSec, eventPayload);
     const validHook = await ask(server, '/api/stripe/webhook', {
@@ -111,6 +119,8 @@ test('draft -> signed Stripe webhook activation -> priority live rotation -> eva
       body: eventPayload
     });
     assert.equal(validHook.status, 200);
+    assert.equal(JSON.parse((await ask(server, '/api/people')).text).people.some(p => p.id === draft.id), false);
+    await approve(server, draft.id);
 
     // 4. Portrait is now FIRST in priority live rotation without leaking the owner's name
     const afterPay = JSON.parse((await ask(server, '/api/people')).text);
@@ -151,7 +161,7 @@ test('draft -> signed Stripe webhook activation -> priority live rotation -> eva
     assert.ok(report.headline.includes('a Daniel (67%)'));
     assert.deepEqual(report.breakdown.map(b => [b.name, b.count, b.isRight]), [['Daniel', 2, false], ['Pat', 1, true]]);
 
-    // 7. Active monthly subscriber can swap to a new photo immediately without paying again
+    // 7. Active monthly subscriber can swap to a new photo without paying again, and it goes live once approved
     const swapRes = await ask(server, '/api/profile/swap', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -159,13 +169,17 @@ test('draft -> signed Stripe webhook activation -> priority live rotation -> eva
         ownerToken: OWNER,
         name: 'Patrick',
         alsoRight: 'Pat',
-        imageBase64: SAMPLE_BASE64
+        imageBase64: SAMPLE_BASE64,
+        ...AGREED
       })
     });
     assert.equal(swapRes.status, 200);
     const swapped = JSON.parse(swapRes.text);
-    assert.equal(swapped.status, 'active');
+    assert.equal(swapped.status, 'review');
     assert.notEqual(swapped.id, draft.id);
+    await approve(server, swapped.id);
+    const afterSwap = JSON.parse((await ask(server, '/api/people')).text).people.map(p => p.id);
+    assert.deepEqual([afterSwap[0], afterSwap.includes(draft.id)], [swapped.id, false]);
 
     // 8. Owner can remove their portrait at any time
     const remRes = await ask(server, '/api/profile/remove', {
@@ -182,17 +196,18 @@ test('draft -> signed Stripe webhook activation -> priority live rotation -> eva
   }
 });
 
-test('free tier activates immediately with consent, enforces max-2 cap, ranks after paid priority, and returns 410 after removal', async () => {
+test('free tier goes live once approved, needs consent, enforces max-2 cap, ranks after paid priority, and returns 410 after removal', async () => {
   const server = await startServer({
     env: {
       STRIPE_SINGLE_LINK: 'https://buy.stripe.com/test_single',
       STRIPE_MONTHLY_LINK: 'https://buy.stripe.com/test_monthly',
-      STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET
+      STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
+      REVIEW_KEY
     }
   });
 
   try {
-    // 1. Free plan requires consent: true
+    // 1. Free plan requires consent
     const noConsent = await ask(server, '/api/profile/draft', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -205,7 +220,7 @@ test('free tier activates immediately with consent, enforces max-2 cap, ranks af
     });
     assert.equal(noConsent.status, 400);
 
-    // 2. First free portrait activates immediately
+    // 2. First free portrait waits for approval
     const f1Res = await ask(server, '/api/profile/draft', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -214,17 +229,20 @@ test('free tier activates immediately with consent, enforces max-2 cap, ranks af
         name: 'Alice',
         alsoRight: 'Ali',
         plan: 'free',
-        consent: true,
+        ...AGREED,
         imageBase64: SAMPLE_BASE64
       })
     });
     assert.equal(f1Res.status, 201);
     const f1 = JSON.parse(f1Res.text);
-    assert.equal(f1.status, 'active');
+    assert.equal(f1.status, 'review');
     assert.equal(f1.plan, 'free');
     assert.equal(f1.checkoutUrl, null);
     assert.equal(f1.guessUrl, `/guess/${f1.id}`);
     assert.equal(f1.resultsUrl, `/results/${f1.id}`);
+
+    assert.equal((await ask(server, `/api/person/${f1.id}`)).status, 404);
+    await approve(server, f1.id);
 
     // Visible via /api/person/:id and /api/people?mode=community
     const p1 = JSON.parse((await ask(server, `/api/person/${f1.id}`)).text);
@@ -240,14 +258,14 @@ test('free tier activates immediately with consent, enforces max-2 cap, ranks af
         ownerToken: OWNER,
         name: 'Claire',
         plan: 'free',
-        consent: true,
+        ...AGREED,
         imageBase64: SAMPLE_BASE64
       })
     });
     assert.equal(f2Res.status, 201);
     const f2 = JSON.parse(f2Res.text);
 
-    // 4. Third active free portrait hits max-2 cap (429)
+    // 4. Third free portrait hits max-2 cap (429), because one that is waiting counts too
     const f3Res = await ask(server, '/api/profile/draft', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -255,11 +273,12 @@ test('free tier activates immediately with consent, enforces max-2 cap, ranks af
         ownerToken: OWNER,
         name: 'Sophie',
         plan: 'free',
-        consent: true,
+        ...AGREED,
         imageBase64: SAMPLE_BASE64
       })
     });
     assert.equal(f3Res.status, 429);
+    await approve(server, f2.id);
 
     // 5. Paid single profile ranks ahead of free profiles even when free profiles have 0 votes and paid has votes
     await ask(server, '/api/guess', {
@@ -274,7 +293,8 @@ test('free tier activates immediately with consent, enforces max-2 cap, ranks af
         ownerToken: STRANGER_2,
         name: 'Lucas',
         plan: 'single',
-        imageBase64: SAMPLE_BASE64
+        imageBase64: SAMPLE_BASE64,
+        ...AGREED
       })
     })).text);
     // Pending paid draft is 404 on /api/person/:id before activation
@@ -292,6 +312,7 @@ test('free tier activates immediately with consent, enforces max-2 cap, ranks af
       headers: { 'Content-Type': 'application/json', 'Stripe-Signature': `t=${nowSec},v1=${hmac}` },
       body: payload
     });
+    await approve(server, paidDraft.id);
     // Give paid profile 2 votes (more than f2's 0 votes)
     await ask(server, '/api/guess', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -327,7 +348,7 @@ test('free tier activates immediately with consent, enforces max-2 cap, ranks af
         ownerToken: OWNER,
         name: 'Sophie',
         plan: 'free',
-        consent: true,
+        ...AGREED,
         imageBase64: SAMPLE_BASE64
       })
     });

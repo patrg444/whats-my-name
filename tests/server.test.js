@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
-import { basename, join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { predictAiAgreement, topAiGuesses } from '../src/ai.js';
 import { selectDailyDeck, utcPrevDay, utcToday } from '../src/daily.js';
 import { madeUp } from '../src/people.js';
@@ -192,8 +192,7 @@ served('an oversized body gets 413 with security headers and a JSON error', asyn
 });
 
 test('static raster portraits are served with matching MIME types regardless of extension case', async () => {
-  const folder = mkdtempSync(join(fileURLToPath(new URL('../public/', import.meta.url)), 'mime-test-'));
-  const dir = basename(folder);
+  const folder = mkdtempSync(join(tmpdir(), 'mime-test-'));
   try {
     const fixtures = [
       ['a.jpg', 'image/jpeg'],
@@ -204,10 +203,10 @@ test('static raster portraits are served with matching MIME types regardless of 
       ['F.JPG', 'image/jpeg']
     ];
     for (const [file] of fixtures) writeFileSync(join(folder, file), 'img');
-    const server = await startServer();
+    const server = await startServer({ folder });
     try {
       for (const [file, type] of fixtures) {
-        const res = await ask(server, `/${dir}/${file}`);
+        const res = await ask(server, `/${file}`);
         assert.equal(res.status, 200, file);
         assert.equal(res.headers['content-type'], type, file);
         assert.equal(res.text, 'img', file);

@@ -1001,6 +1001,7 @@ button:focus-visible, a:focus-visible {
   margin-bottom: 12px;
 }
 .section-head h2 { font-size: 24px; font-weight: 800; }
+.section-head > button { flex: none; }
 
 .eval-list { display: grid; gap: 16px; }
 .eval-card { display: grid; gap: 16px; }

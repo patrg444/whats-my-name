@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Photo Review · What's My Name?</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/community.css">
+<link rel="stylesheet" href="/review.css">
+<script type="module" src="/review.js"></script>
+</head>
+<body>
+<main class="eval-page">
+  <nav class="page-nav eval-nav" aria-label="Site">
+    <a class="nav-pill" href="/">← Play game</a>
+    <div class="eval-nav-links">
+      <button id="refresh" class="secondary small-btn" type="button" hidden>Refresh</button>
+      <button id="lock" class="secondary small-btn" type="button" hidden>Lock</button>
+    </div>
+  </nav>
+
+  <section id="key-section" class="prose-card state-card" hidden>
+    <h1>Photo review</h1>
+    <p class="muted-copy">This page is for whoever approves submitted photos.</p>
+    <form id="key-form" class="token-form" novalidate>
+      <label for="review-key">Review key</label>
+      <div class="token-input-row">
+        <input id="review-key" class="text-input" type="password" autocomplete="current-password" spellcheck="false" required>
+        <button class="primary small-btn" type="submit">Open</button>
+      </div>
+      <p id="key-error" class="form-error" role="alert" hidden></p>
+    </form>
+  </section>
+
+  <div id="queue" class="review-queue" hidden>
+    <p id="news" class="banner" role="status" hidden></p>
+
+    <section aria-labelledby="waiting-title">
+      <header class="review-head">
+        <h1 id="waiting-title" tabindex="-1">Waiting for approval</h1>
+        <p class="muted-copy">Approve a photo only if it shows one adult's face clearly, looks like the sender's own photo (no watermark, screenshot or famous person), and the photo and name suit the game.</p>
+      </header>
+      <div id="waiting-list" class="eval-list"></div>
+    </section>
+
+    <section aria-labelledby="live-title">
+      <header class="review-head">
+        <h2 id="live-title">Live now</h2>
+        <p class="muted-copy">Take a photo down if it shouldn't have been approved, or if the person in it asks.</p>
+      </header>
+      <div id="live-list" class="eval-list"></div>
+    </section>
+  </div>
+</main>
+</body>
+</html>

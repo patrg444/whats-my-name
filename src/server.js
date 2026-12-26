@@ -1,4 +1,5 @@
 // Runs the site on this computer, for this computer only.
+import { randomBytes } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, relative, sep } from 'node:path';
@@ -26,13 +27,13 @@ const HEADERS = {
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Robots-Tag': 'noindex', 'Cache-Control': 'no-store'
 };
 
-/** Reads everything in public/ once. A request is only ever answered from this list, so no path can lead anywhere else. */
-function readSite() {
+/** Reads everything in the folder once. A request is only ever answered from this list, so no path can lead anywhere else. */
+function readSite(folder) {
   const site = new Map();
-  for (const entry of readdirSync(PUBLIC, { recursive: true, withFileTypes: true })) {
+  for (const entry of readdirSync(folder, { recursive: true, withFileTypes: true })) {
     const type = entry.isFile() ? TYPES[extname(entry.name).toLowerCase()] : undefined;
     if (!type) continue;
-    const file = join(entry.parentPath, entry.name), path = `/${relative(PUBLIC, file).split(sep).join('/')}`;
+    const file = join(entry.parentPath, entry.name), path = `/${relative(folder, file).split(sep).join('/')}`;
     site.set(path.replace(/\/index\.html$/, '/'), { type, body: readFileSync(file) });
   }
   return site;
@@ -85,9 +86,9 @@ function readBody(req, limit = 10_000) {
 }
 
 /** Port 0 is any free port. Guesses are kept in memory unless GUESSES_FILE names a file. */
-export async function startServer({ port = 0, host, env = {}, deck = madeUp, ai = null } = {}) {
+export async function startServer({ port = 0, host, env = {}, deck = madeUp, ai = null, folder = PUBLIC } = {}) {
   const listenHost = host ?? env.HOST ?? '127.0.0.1';
-  const settings = readSettings(env), votes = openVotes(env.GUESSES_FILE), site = readSite();
+  const settings = readSettings(env), votes = openVotes(env.GUESSES_FILE), site = readSite(folder);
   const app = createApp({ ...deck, people: settings.people === 'none' ? [] : deck.people, votes, settings, ai });
 
   async function answer(req, res) {
@@ -146,7 +147,9 @@ export async function startServer({ port = 0, host, env = {}, deck = madeUp, ai 
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Local npm start defaults to 'owner' so test guesses don't count as votes; production sets GUESSES_BY=player.
-  const env = { GUESSES_BY: 'owner', GUESSES_FILE: join(HERE, 'data/guesses.db'), ...process.env };
+  // Photos sent in on this computer are approved with a throwaway key. A server that others can reach takes none until it is given a REVIEW_KEY.
+  const reviewKey = process.env.HOST ? '' : randomBytes(12).toString('hex');
+  const env = { GUESSES_BY: 'owner', GUESSES_FILE: join(HERE, 'data/guesses.db'), REVIEW_KEY: reviewKey, ...process.env };
   const { url, close } = await startServer({ port: Number(process.env.PORT ?? 4200), env });
   let closing;
   const stop = () => {
@@ -156,4 +159,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
   console.log(madeUp.sample ? `What's My Name? ${url}\nThe people in it are made up, and their faces are drawings.` : `What's My Name? ${url}`);
+  if (reviewKey && env.REVIEW_KEY === reviewKey) console.log(`Approve photos at ${url}/review.html with the key ${reviewKey} (new at every start).`);
 }

@@ -6,25 +6,29 @@ import { madeUp } from '../src/people.js';
 import { startServer } from '../src/server.js';
 import { openChrome } from './chrome.js';
 import { colours } from './measure.js';
-import { PORTAL, backends, openSite } from './sites.js';
+import { AGREED, PORTAL, REVIEW_KEY, backends, openSite, photo as pictureOf } from './sites.js';
 
 const OWNER = 'a'.repeat(32), SOMEBODY_ELSE = 'e'.repeat(32), CURATED = madeUp.people[0].id;
 const player = number => number.toString(16).padStart(32, '0');
 const MARK = 'only-this-photo-says-this';
 
-/** Not a picture anybody could look at, only something the server takes for a JPEG and that can be recognised again. */
-const photo = (mark = MARK) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from(mark.repeat(400))]).toString('base64');
+const photo = (mark = MARK) => pictureOf(mark);
 
 const both = (name, run) => {
   for (const backend of backends) test(`${name} (${backend})`, () => run(backend));
 };
 
-async function submit(site, { plan = 'single', name = 'Zebulon', ownerToken = OWNER, mark } = {}) {
-  const { status, body } = await site.call('/api/profile/draft', { ownerToken, name, alsoRight: 'Zeb', plan, imageBase64: photo(mark) });
+async function submit(site, { plan = 'single', name = 'Zebulon', ownerToken = OWNER, mark, aiConsent } = {}) {
+  const { status, body } = await site.call('/api/profile/draft', { ownerToken, name, alsoRight: 'Zeb', plan, imageBase64: photo(mark), ...AGREED, aiConsent });
   assert.equal(status, 201, JSON.stringify(body));
   return body.id;
 }
-const swap = (site, more) => site.call('/api/profile/swap', { ownerToken: OWNER, name: 'Zebulon', alsoRight: '', imageBase64: photo(), ...more });
+/** Paid for and approved, so players see it. */
+async function goLive(site, id, subscription) {
+  await site.pay(id, subscription);
+  assert.equal((await site.approve(id)).status, 200);
+}
+const swap = (site, more) => site.call('/api/profile/swap', { ownerToken: OWNER, name: 'Zebulon', alsoRight: '', imageBase64: photo(), ...AGREED, ...more });
 const remove = (site, id, ownerToken = OWNER) => site.call('/api/profile/remove', { id, ownerToken });
 const guess = (site, person, number, typed = 'Osmira') => site.call('/api/guess', { person, player: player(number), guess: typed });
 const dashboard = async site => (await site.call(`/api/profile?owner=${OWNER}`)).body;
@@ -34,8 +38,8 @@ both('removing a photo deletes the photo, the name and every guess about it, and
   const site = openSite(backend);
   try {
     const id = await submit(site), kept = await submit(site, { name: 'Quillon', ownerToken: SOMEBODY_ELSE });
-    await site.pay(id);
-    await site.pay(kept);
+    await goLive(site, id);
+    await goLive(site, kept);
     for (const [person, number] of [[id, 1], [id, 2], [kept, 1], [CURATED, 1]]) assert.equal((await guess(site, person, number)).status, 200);
     const shown = await site.call(`/api/photo/${id}.jpg`);
     assert.equal(shown.status, 200);
@@ -47,7 +51,11 @@ both('removing a photo deletes the photo, the name and every guess about it, and
     assert.deepEqual((await remove(site, id)).body, { removed: true, id });
     assert.deepEqual(site.rows('SELECT id FROM profiles').map(row => row.id), [kept]);
     assert.deepEqual(site.rows('SELECT person FROM guesses ORDER BY number').map(row => row.person), [kept, CURATED]);
+    const [record] = site.rows('SELECT * FROM photo_records WHERE id = ?', id);
+    assert.deepEqual([record.ended_as, record.reason, record.owner_token, record.replacement_due], ['removed', null, null, 0], 'the record that stays does not say whose it was');
+    assert.equal(JSON.stringify(record).includes('Zeb'), false);
     assert.equal((await site.call(`/api/photo/${id}.jpg`)).status, 404);
+    assert.equal((await site.call(`/api/person/${id}`)).status, 410, 'a shared link says that it was removed');
     assert.equal(await inPlay(site, id), false);
     assert.equal((await guess(site, id, 3)).status, 404);
     assert.deepEqual((await dashboard(site)).profiles, []);
@@ -65,7 +73,7 @@ test('nothing of a removed photo stays readable in the local database files', as
   const onDisk = text => [site.file, `${site.file}-wal`].some(file => existsSync(file) && readFileSync(file).includes(text));
   try {
     const id = await submit(site, { name: 'Zebulon' });
-    await site.pay(id);
+    await goLive(site, id);
     await guess(site, id, 1, 'Wrenlock');
     for (const text of [MARK, 'Zebulon', 'Wrenlock']) assert.equal(onDisk(text), true, `${text} is there before`);
     await remove(site, id);
@@ -88,12 +96,16 @@ both('a monthly pass outlives its photo, takes a new one, and ends when Stripe s
 
     await remove(site, first);
     assert.deepEqual(site.rows('SELECT id FROM profiles'), []);
-    assert.deepEqual(await dashboard(site), { plans: { singleConfigured: true, monthlyConfigured: true }, pass: { active: true, manageUrl: PORTAL }, profiles: [] });
+    assert.deepEqual(await dashboard(site), {
+      open: true, plans: { singleConfigured: true, monthlyConfigured: true }, pass: { active: true, manageUrl: PORTAL }, replacementDue: false, notices: [], profiles: []
+    });
 
     const { status, body: { id: second } } = await swap(site);
     assert.equal(status, 200);
+    await site.approve(second);
     assert.equal(await inPlay(site, second), true);
     const { body: { id: third } } = await swap(site);
+    await site.approve(third);
     assert.deepEqual([await inPlay(site, second), await inPlay(site, third)], [false, true], 'one photo is live at a time');
     assert.equal((await swap(site, { ownerToken: SOMEBODY_ELSE })).status, 403, 'a pass is only good for its owner');
 
@@ -114,8 +126,9 @@ both('a payment notice that Stripe repeats brings back neither a swapped-out pho
   const site = openSite(backend);
   try {
     const first = await submit(site, { plan: 'monthly' });
-    await site.pay(first, 'sub_1');
+    await goLive(site, first, 'sub_1');
     const { body: { id: second } } = await swap(site);
+    await site.approve(second);
     await site.pay(first, 'sub_1');
     assert.deepEqual([await inPlay(site, first), await inPlay(site, second)], [false, true]);
 
@@ -166,6 +179,10 @@ both('opening an older database deletes what was only marked as removed, and kee
       assert.deepEqual(site.rows('SELECT id FROM profiles ORDER BY id').map(row => row.id), left);
       assert.deepEqual(site.rows('SELECT person FROM guesses ORDER BY number').map(row => row.person), [...left, CURATED]);
       assert.deepEqual([await has(1), await has(2), await has(3), await has(4), await has(5)], [true, true, false, false, false]);
+      const waiting = opened === 1 ? ['u_0000000000000003', 'u_0000000000000004', 'u_0000000000000006'] : ['u_0000000000000003', 'u_0000000000000004'];
+      assert.deepEqual((await site.toCheck()).waiting.map(one => one.id), waiting, 'what was live without anybody checking it waits for approval');
+      assert.equal(await inPlay(site, 'u_0000000000000006'), opened === 2);
+      if (opened === 1) await site.approve('u_0000000000000006');
       site.restart();
     }
     assert.equal((await swap(site, { ownerToken: player(1) })).status, 200, 'somebody who pays but had removed their photo can add one again');
@@ -180,7 +197,7 @@ both('the monthly pass is not offered or sold while there is nowhere to cancel i
     try {
       const { plans, pass } = await dashboard(site);
       assert.deepEqual([plans, pass], [{ singleConfigured: true, monthlyConfigured: false }, { active: false, manageUrl: null }]);
-      const refused = await site.call('/api/profile/draft', { ownerToken: OWNER, name: 'Zebulon', plan: 'monthly', imageBase64: photo() });
+      const refused = await site.call('/api/profile/draft', { ownerToken: OWNER, name: 'Zebulon', plan: 'monthly', imageBase64: photo(), ...AGREED });
       assert.equal(refused.status, 400);
       assert.match(refused.body.error, /monthly pass isn't available/);
       assert.deepEqual(site.rows('SELECT id FROM profiles'), []);
@@ -197,8 +214,8 @@ both('a guess that was still waiting for the AI when the photo was removed leave
   const ai = { run: async () => { throw new Error('Not available.'); } };
   const site = openSite(backend, { ai });
   try {
-    const id = await submit(site);
-    await site.pay(id);
+    const id = await submit(site, { aiConsent: true });
+    await goLive(site, id);
     ai.run = () => { asked(); return new Promise(yes => { answer = yes; }); };
     const late = guess(site, id, 1);
     await wasAsked;
@@ -215,7 +232,7 @@ test('the evaluation page offers, cancels and removes only what it really can', 
   const chrome = await openChrome();
   /** `use` gets a way to open the page afresh. `ready` has to be something that only shows once the dashboard has loaded. */
   const visit = async (env, use) => {
-    const server = await startServer({ env: { STRIPE_MONTHLY_LINK: 'https://buy.stripe.com/test_monthly', ...env } });
+    const server = await startServer({ env: { STRIPE_MONTHLY_LINK: 'https://buy.stripe.com/test_monthly', REVIEW_KEY, ...env } });
     const open = async (ready, look) => {
       const page = await chrome.open(`${server.url}/evaluate.html#key=${OWNER}`);
       try {
@@ -231,7 +248,8 @@ test('the evaluation page offers, cancels and removes only what it really can', 
   const addPhoto = (votes, plan, subscriptionId) => {
     const id = 'u_00000000000000aa';
     votes.createProfileDraft({ id, ownerToken: OWNER, name: 'Zebulon', alsoRight: [], plan, imageBytes: Buffer.from(photo(), 'base64') });
-    votes.activateProfile({ id, sessionId: 'cs_test', subscriptionId });
+    votes.markPaid({ id, sessionId: 'cs_test', subscriptionId });
+    votes.approvePhoto(id);
   };
   const hasCard = () => document.querySelector('#eval-list .eval-card') !== null, sellsMonthly = () => document.getElementById('monthly-plan').checkVisibility();
   const shown = page => page.run(() => {
@@ -259,11 +277,11 @@ test('the evaluation page offers, cancels and removes only what it really can', 
     await page.until(() => innerWidth === 1280);
   };
   const press = async page => {
-    await page.run(() => document.querySelector('.eval-actions button').scrollIntoView({ block: 'center' }));
-    await page.click('.eval-actions button');
+    await page.run(() => document.querySelector('.eval-actions .danger-btn').scrollIntoView({ block: 'center' }));
+    await page.click('.eval-actions .danger-btn');
   };
-  const buttonSays = page => page.run(() => document.querySelector('.eval-actions button').textContent);
-  const NEW = { title: 'What do strangers think your name is?', button: 'Continue to Stripe Checkout →' };
+  const buttonSays = page => page.run(() => document.querySelector('.eval-actions .danger-btn').textContent);
+  const NEW = { title: 'What do strangers think your name is?', button: 'Send free photo for approval →' };
 
   try {
     await visit({}, async (open, votes) => {
@@ -279,7 +297,7 @@ test('the evaluation page offers, cancels and removes only what it really can', 
 
       addPhoto(votes, 'monthly', 'sub_1');
       await open(hasCard, async page => {
-        const live = { monthly: false, panel: true, links: [PORTAL, PORTAL], cards: 1, title: 'Swap your active Unlimited Pass photo', button: 'Swap active photo now (Included) →', banner: null, copy: true };
+        const live = { monthly: false, panel: true, links: [PORTAL, PORTAL], cards: 1, title: 'Swap your active Unlimited Pass photo', button: 'Send a swap for approval (Included) →', banner: null, copy: true };
         assert.deepEqual(await shown(page), live);
 
         await page.cut('*/api/profile/remove');
@@ -298,7 +316,7 @@ test('the evaluation page offers, cancels and removes only what it really can', 
         await press(page);
         await page.until(() => document.getElementById('payment-banner').checkVisibility());
         assert.deepEqual(await shown(page), {
-          monthly: false, panel: true, links: [PORTAL, PORTAL], cards: 0, title: 'Add a photo to your Unlimited Pass', button: 'Put this photo live (Included) →',
+          monthly: false, panel: true, links: [PORTAL, PORTAL], cards: 0, title: 'Add a photo to your Unlimited Pass', button: 'Send photo for approval (Included) →',
           banner: 'Photo and report deleted. Your Unlimited Pass is still active, and you can cancel it below.', copy: true
         });
         assert.deepEqual(votes.ownerEvaluations(OWNER), []);

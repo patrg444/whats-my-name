@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { CONSENT } from '../public/consent.js';
 import { createApp } from '../src/app.js';
 import { madeUp } from '../src/people.js';
 import { readSettings } from '../src/settings.js';
@@ -11,14 +12,22 @@ import { openVotes } from '../src/votes.js';
 import worker, { Game } from '../src/worker.js';
 
 const WEBHOOK_SECRET = 'made-up-for-these-tests';
+export const REVIEW_KEY = 'also-made-up-for-these-tests';
 export const PORTAL = 'https://billing.stripe.com/p/login/test_portal';
 const ENV = {
   GUESSES_BY: 'player',
   STRIPE_SINGLE_LINK: 'https://buy.stripe.com/test_single',
   STRIPE_MONTHLY_LINK: 'https://buy.stripe.com/test_monthly',
   STRIPE_PORTAL_LINK: PORTAL,
-  STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET
+  STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
+  REVIEW_KEY
 };
+
+/** What the page sends once the box is ticked. */
+export const AGREED = { consent: true, consentVersion: CONSENT.version };
+/** Not a picture anybody could look at, only something the server takes for a JPEG and that can be recognised again. */
+export const photo = mark => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from(mark.repeat(400))]).toString('base64');
+export const bearer = key => ({ Authorization: `Bearer ${key}` });
 
 /** The parts of a Durable Object's storage that src/worker.js uses. Like the real one it hands out ArrayBuffers, and it turns down transaction statements and other kinds of values. */
 function durableStorage(db) {
@@ -87,8 +96,12 @@ export function openSite(backend, { env = {}, ai = null, prepare } = {}) {
     return call('/api/stripe/webhook', body, { 'Stripe-Signature': `t=${time},v1=${await computeStripeHmacHex(WEBHOOK_SECRET, time, body)}` });
   }
 
+  const decide = decision => call('/api/review', decision, bearer(REVIEW_KEY));
   return {
     file, call,
+    approve: id => decide({ id, decision: 'approve' }),
+    reject: (id, reason = 'not-you') => decide({ id, decision: 'reject', reason }),
+    toCheck: async () => (await decide()).body,
     pay: (id, subscription = null) => stripe('checkout.session.completed', { id: 'cs_test', client_reference_id: id, payment_status: 'paid', customer: 'cus_test', subscription }),
     endSubscription: id => stripe('customer.subscription.deleted', { id }),
     /** Looks straight into the database, past everything the site itself would leave out. */
