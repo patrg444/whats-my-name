@@ -1,4 +1,4 @@
-// Server-only calibrated AI agreement engine for Trial 1 (before minVotes human votes exist).
+// Server-only uncalibrated AI heuristic estimate engine for Trial 1 (before minVotes human votes exist).
 // Uses static ESM JSON import with zero node:fs calls so it runs identically in Node 22+ and Cloudflare Workers.
 import { exactKey, isName, looseKey, written } from '../public/names.js';
 import priors from './ai-priors.json' with { type: 'json' };
@@ -336,87 +336,87 @@ function jaroWinkler(a, b) {
   return jaro + prefix * 0.1 * (1 - jaro);
 }
 
-function deterministicCohortForId(personId) {
-  const id = typeof personId === 'string' ? personId : '';
-  if (!id) return 'neutral';
-  let hash = 2166136261;
-  for (let i = 0; i < id.length; i++) {
-    hash ^= id.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return COHORT_KEYS[(hash >>> 0) % COHORT_KEYS.length];
-}
-
 function lookupBankScore(scores, exact, loose, groupAccents) {
   if (groupAccents) {
     const idxs = looseIndex.get(loose);
     if (!idxs) return null;
-    let best = 0;
+    let best = null;
     for (const idx of idxs) {
-      if (scores[idx] > best) best = scores[idx];
+      const val = Number(scores[idx]);
+      if (Number.isFinite(val) && (best === null || val > best)) best = val;
     }
     return best;
   }
   const idx = exactIndex.get(exact);
-  return idx === undefined ? null : scores[idx];
+  if (idx === undefined) return null;
+  const val = Number(scores[idx]);
+  return Number.isFinite(val) ? val : null;
 }
 
-function lookupTopList(top, exact, loose, groupAccents) {
-  if (!Array.isArray(top) || !top.length) return null;
-  let best = null;
-  for (const item of top) {
+function normalizeTopList(rawTop) {
+  if (!Array.isArray(rawTop) || !rawTop.length) return [];
+  const entries = [];
+  for (const item of rawTop) {
     if (!item || typeof item.name !== 'string') continue;
-    const matched = groupAccents
-      ? looseKey(item.name) === loose
-      : exactKey(item.name) === exact;
-    if (matched) {
-      const val = clampScore(item.score);
-      if (best === null || val > best) best = val;
-    }
+    const trimmed = item.name.trim();
+    if (!trimmed || !isName(trimmed)) continue;
+    const exact = exactKey(trimmed);
+    const loose = looseKey(trimmed);
+    if (!exact || !loose) continue;
+    const hasNumericScore =
+      typeof item.score === 'number' ||
+      (typeof item.score === 'string' && item.score.trim() !== '');
+    if (!hasNumericScore) continue;
+    const numeric = Number(item.score);
+    if (!Number.isFinite(numeric)) continue;
+    entries.push({ exact, loose, score: clampScore(numeric) });
+  }
+  return entries;
+}
+
+function lookupTopList(topList, exact, loose, groupAccents) {
+  if (!Array.isArray(topList) || !topList.length) return null;
+  let best = null;
+  for (const item of topList) {
+    const matched = groupAccents ? item.loose === loose : item.exact === exact;
+    if (matched && (best === null || item.score > best)) best = item.score;
   }
   return best;
 }
 
-function resolveForKeys(baseScores, topList, exact, loose, groupAccents) {
-  const topHit = lookupTopList(topList, exact, loose, groupAccents);
-  const bankHit = lookupBankScore(baseScores, exact, loose, groupAccents);
-  if (topHit !== null && bankHit !== null) {
-    return Math.round(Math.max(topHit, 0.7 * topHit + 0.3 * bankHit));
-  }
-  if (topHit !== null) return topHit;
-  if (bankHit !== null) return bankHit;
-  return null;
-}
-
 /**
- * Pure, synchronous, deterministic Trial-1 AI agreement prediction in [0, 99].
- * Uses SigLIP-2 precomputed priors (or community person.aiPriors / cohort fallback),
- * curated nickname inheritance (60%), and strict Jaro-Winkler >= 0.90 ONLY for keys >= 5 chars.
+ * Pure, synchronous, deterministic Trial-1 uncalibrated AI heuristic assessment.
+ * Distinguishes offline portrait priors, Workers AI community priors, and unavailable inference
+ * (returning score: null without falling back to static cohort tables or deterministic ID hashes).
  */
-export function predictAiAgreement({ person, guess, groupAccents = true }) {
-  if (typeof guess !== 'string' || !guess.trim()) return 0;
+export function assessAiAgreement({ person, guess, groupAccents = true }) {
+  const portraitScores = person?.id ? priors.portraits?.[person.id]?.scores : null;
+  const hasOfflinePortrait = Array.isArray(portraitScores) && portraitScores.length > 0;
+  const topList = hasOfflinePortrait ? [] : normalizeTopList(person?.aiPriors?.top);
+  const hasWorkersAi = !hasOfflinePortrait && topList.length > 0;
+
+  if (!hasOfflinePortrait && !hasWorkersAi) {
+    return { score: null, source: 'unavailable', calibrated: false, origin: null };
+  }
+
+  const origin = hasOfflinePortrait ? 'offline_portrait' : 'workers_ai';
+
+  if (typeof guess !== 'string' || !guess.trim()) {
+    return { score: 0, source: 'ai_estimate', calibrated: false, origin };
+  }
   const exact = exactKey(guess);
   const loose = looseKey(guess);
-  if (!exact && !loose) return 0;
-
-  let baseScores = priors.cohorts.neutral;
-  let topList = null;
-
-  const portraitEntry = person?.id ? priors.portraits?.[person.id] : null;
-  if (portraitEntry?.scores) {
-    baseScores = portraitEntry.scores;
-  } else if (person?.aiPriors) {
-    const cohort = COHORT_SET.has(person.aiPriors.cohort) ? person.aiPriors.cohort : deterministicCohortForId(person.id);
-    baseScores = priors.cohorts[cohort] ?? priors.cohorts.neutral;
-    topList = person.aiPriors.top ?? null;
-  } else {
-    const cohort = deterministicCohortForId(person?.id);
-    baseScores = priors.cohorts[cohort] ?? priors.cohorts.neutral;
+  if (!exact && !loose) {
+    return { score: 0, source: 'ai_estimate', calibrated: false, origin };
   }
 
-  // 1. Direct match against bank / Workers AI top predictions
-  const direct = resolveForKeys(baseScores, topList, exact, loose, groupAccents);
-  if (direct !== null) return clampScore(direct);
+  // 1. Direct match against offline portrait scores or Workers AI top predictions
+  const direct = hasOfflinePortrait
+    ? lookupBankScore(portraitScores, exact, loose, groupAccents)
+    : lookupTopList(topList, exact, loose, groupAccents);
+  if (direct !== null) {
+    return { score: clampScore(direct), source: 'ai_estimate', calibrated: false, origin };
+  }
 
   // 2. Curated nickname / diminutive inheritance (60% of canonical score)
   const nickCandidates = NICKNAMES[loose] ?? NICKNAMES[exact];
@@ -425,10 +425,14 @@ export function predictAiAgreement({ person, guess, groupAccents = true }) {
     for (const canon of nickCandidates) {
       const ce = exactKey(canon);
       const cl = looseKey(canon);
-      const val = resolveForKeys(baseScores, topList, ce, cl, groupAccents);
+      const val = hasOfflinePortrait
+        ? lookupBankScore(portraitScores, ce, cl, groupAccents)
+        : lookupTopList(topList, ce, cl, groupAccents);
       if (val !== null && (bestCanon === null || val > bestCanon)) bestCanon = val;
     }
-    if (bestCanon !== null) return clampScore(bestCanon * 0.6);
+    if (bestCanon !== null) {
+      return { score: clampScore(bestCanon * 0.6), source: 'ai_estimate', calibrated: false, origin };
+    }
   }
 
   // 3. Strict Jaro-Winkler >= 0.90 ONLY for normalized keys of length >= 5 (blocks short 2-4 letter collisions)
@@ -437,27 +441,26 @@ export function predictAiAgreement({ person, guess, groupAccents = true }) {
     let bestSim = 0;
     let bestScore = 0;
 
-    for (const entry of bankEntries) {
-      const targetKey = groupAccents ? entry.loose : entry.exact;
-      if (targetKey.length < 5) continue;
-      const sim = jaroWinkler(searchKey, targetKey);
-      if (sim >= 0.90) {
-        const s = baseScores[entry.idx];
-        if (sim > bestSim || (sim === bestSim && s > bestScore)) {
-          bestSim = sim;
-          bestScore = s;
-        }
-      }
-    }
-
-    if (Array.isArray(topList)) {
-      for (const item of topList) {
-        if (!item || typeof item.name !== 'string') continue;
-        const targetKey = groupAccents ? looseKey(item.name) : exactKey(item.name);
+    if (hasOfflinePortrait) {
+      for (const entry of bankEntries) {
+        const targetKey = groupAccents ? entry.loose : entry.exact;
         if (targetKey.length < 5) continue;
         const sim = jaroWinkler(searchKey, targetKey);
         if (sim >= 0.90) {
-          const s = clampScore(item.score);
+          const s = Number(portraitScores[entry.idx]);
+          if (Number.isFinite(s) && (sim > bestSim || (sim === bestSim && s > bestScore))) {
+            bestSim = sim;
+            bestScore = s;
+          }
+        }
+      }
+    } else {
+      for (const item of topList) {
+        const targetKey = groupAccents ? item.loose : item.exact;
+        if (targetKey.length < 5) continue;
+        const sim = jaroWinkler(searchKey, targetKey);
+        if (sim >= 0.90) {
+          const s = item.score;
           if (sim > bestSim || (sim === bestSim && s > bestScore)) {
             bestSim = sim;
             bestScore = s;
@@ -466,11 +469,21 @@ export function predictAiAgreement({ person, guess, groupAccents = true }) {
       }
     }
 
-    if (bestSim >= 0.90) return clampScore(bestScore * 0.5);
+    if (bestSim >= 0.90) {
+      return { score: clampScore(bestScore * 0.5), source: 'ai_estimate', calibrated: false, origin };
+    }
   }
 
   // 4. Unmatched novel / rare / ultra-short non-bank names land at 0%
-  return 0;
+  return { score: 0, source: 'ai_estimate', calibrated: false, origin };
+}
+
+/**
+ * Pure, synchronous, deterministic Trial-1 uncalibrated AI heuristic score in [0, 99],
+ * or null when portrait-specific AI priors are unavailable.
+ */
+export function predictAiAgreement({ person, guess, groupAccents = true }) {
+  return assessAiAgreement({ person, guess, groupAccents }).score;
 }
 
 function bytesToBase64(bytes) {
@@ -519,9 +532,13 @@ function validateAiPriors(obj) {
     if (!trimmed || trimmed.length > 40 || !isName(trimmed)) continue;
     const key = exactKey(trimmed);
     if (!key || seen.has(key)) continue;
-    seen.add(key);
+    const hasNumericScore =
+      typeof entry.score === 'number' ||
+      (typeof entry.score === 'string' && entry.score.trim() !== '');
+    if (!hasNumericScore) continue;
     const num = Number(entry.score);
     if (!Number.isFinite(num)) continue;
+    seen.add(key);
     const clamped = Math.min(35, Math.max(1, Math.round(num)));
     top.push({ name: written(trimmed), score: clamped });
     if (top.length >= 15) break;

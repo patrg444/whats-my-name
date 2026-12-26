@@ -105,8 +105,19 @@ export function createApp({
         }
       }
     }
-    const { right, score } = votes.take({ person, player, by: guessesBy, typed, groupAccents, minVotes });
-    return json({ guess: written(typed), name: person.name, right, score: whole(score), ...(person.credit && { credit: person.credit }) });
+    const result = votes.take({ person, player, by: guessesBy, typed, groupAccents, minVotes });
+    return json({
+      guess: written(typed),
+      name: person.name,
+      right: result.right,
+      score: whole(result.score),
+      source: result.source,
+      voters: result.voters,
+      minVotes: result.minVotes,
+      same: result.source === 'votes' ? result.same : null,
+      ...(result.source === 'ai_estimate' && { calibrated: false }),
+      ...(person.credit && { credit: person.credit })
+    });
   }
 
   function getProfile(request) {

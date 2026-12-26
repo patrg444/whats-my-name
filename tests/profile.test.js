@@ -123,8 +123,8 @@ test('draft -> signed Stripe webhook activation -> priority live rotation -> eva
     assert.equal(photoRes.headers['content-type'], 'image/jpeg');
     assert.deepEqual(photoRes.buffer, SAMPLE_JPEG);
 
-    // 5. Strangers guess on the portrait in Trial 1 (each gets calibrated AI score: non-null, < 100)
-    for (const [player, typed, expectRight] of [[STRANGER_1, 'Daniel', false], [STRANGER_2, 'Daniel', false], [STRANGER_3, 'Pat', true]]) {
+    // 5. Without Workers AI bound locally (ai = null), guesses honestly report source: 'unavailable' (never hash/cohort faked) while preserving votes
+    for (const [idx, [player, typed, expectRight]] of [[STRANGER_1, 'Daniel', false], [STRANGER_2, 'Daniel', false], [STRANGER_3, 'Pat', true]].entries()) {
       const g = await ask(server, '/api/guess', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -133,8 +133,10 @@ test('draft -> signed Stripe webhook activation -> priority live rotation -> eva
       assert.equal(g.status, 200);
       const body = JSON.parse(g.text);
       assert.equal(body.right, expectRight, typed);
-      assert.equal(typeof body.score, 'number', typed);
-      assert.ok(Number.isInteger(body.score) && body.score >= 0 && body.score < 100, `Trial 1 score for ${typed} must be 0..99, got ${body.score}`);
+      assert.equal(body.source, 'unavailable', typed);
+      assert.equal(body.score, null, typed);
+      assert.equal(body.voters, idx, typed);
+      assert.equal(body.same, null, typed);
     }
 
     // 6. Owner fetches their live Name-Evaluation Dashboard

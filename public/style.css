@@ -20,6 +20,12 @@
   --agree-bg: #e8ecf4;
   --agree-fg: #1e293b;
   --agree-border: #cbd5e1;
+  --estimate-bg: #fef3c7;
+  --estimate-fg: #78350f;
+  --estimate-border: #fcd34d;
+  --unavail-bg: #f1f5f9;
+  --unavail-fg: #334155;
+  --unavail-border: #cbd5e1;
   --right-bg: #dcfce7;
   --right-fg: #14532d;
   --right-border: #86efac;
@@ -55,6 +61,12 @@
     --agree-bg: #283040;
     --agree-fg: #e2e8f0;
     --agree-border: #3b475e;
+    --estimate-bg: #3b2a12;
+    --estimate-fg: #fde68a;
+    --estimate-border: #92400e;
+    --unavail-bg: #252932;
+    --unavail-fg: #cbd5e1;
+    --unavail-border: #3b4252;
     --right-bg: #143824;
     --right-fg: #86efac;
     --right-border: #166534;
@@ -254,6 +266,7 @@ button:focus-visible, a:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   width: 100%;
   gap: 8px;
   padding: 0 4px;
@@ -261,6 +274,9 @@ button:focus-visible, a:focus-visible {
   font-weight: 700;
   line-height: 1.2;
 }
+#verdict-pill, #verdict-extra { min-width: 0; overflow-wrap: anywhere; }
+#verdict-band[data-source="ai_estimate"] #verdict-pill { color: #fde68a; }
+#verdict-band[data-source="unavailable"] #verdict-pill { color: #cbd5e1; }
 #verdict-extra { font-weight: 600; opacity: 0.94; text-align: right; }
 
 .tag-body {
@@ -386,8 +402,18 @@ button:focus-visible, a:focus-visible {
   white-space: nowrap;
 }
 .status-chip.agree { background: var(--agree-bg); color: var(--agree-fg); }
+.status-chip.estimate { background: var(--estimate-bg); color: var(--estimate-fg); border: 1px solid var(--estimate-border); }
+.status-chip.unavail { background: var(--unavail-bg); color: var(--unavail-fg); border: 1px solid var(--unavail-border); }
 .status-chip.right { background: var(--right-bg); color: var(--right-fg); }
 .status-chip.skip { background: var(--skip-bg); color: var(--skip-fg); }
+
+.play-blurb {
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.25;
+  text-align: center;
+}
+#last:not([hidden]) ~ .play-blurb { display: none; }
 
 .foot-links {
   display: flex;
@@ -428,7 +454,7 @@ button:focus-visible, a:focus-visible {
   #guess::placeholder { font-size: 17px; }
   .reveal-body { padding: 4px 10px; }
   #reveal-name { font-size: 21px; }
-  #bottom .foot-link, #bottom .foot-links { display: none; }
+  #bottom .foot-link, #bottom .foot-links, #bottom .play-blurb { display: none; }
   .recap { padding: 4px 10px 4px 4px; }
   .recap img { height: 30px; }
 }
@@ -537,6 +563,7 @@ button:focus-visible, a:focus-visible {
 .card img { flex: none; width: auto; height: 84px; border-radius: 11px; }
 .card-body { flex: 1; min-width: 0; display: grid; gap: 3px; }
 .card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.card-top .status-chip { max-width: 100%; white-space: normal; text-align: center; }
 .card-name { font-size: 21px; font-weight: 800; line-height: 1.2; }
 .card-detail { color: var(--muted); font-size: 16px; }
 .card-credit { color: var(--muted); font-size: 13px; line-height: 1.35; margin-top: 2px; }
@@ -600,6 +627,7 @@ button:focus-visible, a:focus-visible {
 .prose-card h1 { font-size: 28px; font-weight: 800; line-height: 1.2; }
 .prose-card h2 { margin: 22px 0 6px; font-size: 19px; font-weight: 700; }
 .prose-card p { color: var(--muted); font-size: 17px; line-height: 1.55; }
+.prose-card p.privacy-lede { margin-top: 8px; }
 .pending-contact {
   display: inline-block;
   padding: 1px 8px;
@@ -633,6 +661,7 @@ button:focus-visible, a:focus-visible {
 }
 .full-btn { width: 100%; }
 .muted-copy { color: var(--muted); font-size: 15px; line-height: 1.45; }
+.eval-note { margin-top: 2px; }
 .optional { color: var(--muted); font-weight: 400; }
 
 .banner {

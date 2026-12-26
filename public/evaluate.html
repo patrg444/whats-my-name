@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Evaluate Your Photo · What's My Name?</title>
+<title>Photo Name Evaluation — What Name Do People Guess? · What's My Name?</title>
+<meta name="description" content="Adults 18+ can frame a 4:5 portrait, enter their first name and optional nicknames, and see a breakdown of first names strangers guess. Remove your photo anytime.">
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/style.css">
 <script type="module" src="/evaluate.js"></script>
@@ -11,7 +12,7 @@
 <body>
 <main class="eval-page">
   <nav class="page-nav eval-nav" aria-label="Site">
-    <a class="back-link" href="/">← Play the game</a>
+    <a class="back-link" href="/">← Play the portrait guessing game</a>
     <button id="copy-key" class="secondary small-btn" type="button" hidden>Copy private dashboard link</button>
   </nav>
 
@@ -33,6 +34,7 @@
       <p class="end-brand">Photo Name Evaluation</p>
       <h1 id="builder-title">What do strangers think your name is?</h1>
       <p class="muted-copy" id="builder-lede">Frame your portrait, enter your real first name, and put your face into priority live rotation to discover which names people associate with you.</p>
+      <p class="muted-copy eval-note">Adults 18+ using their own photo can add optional nicknames or alternate spellings, view a breakdown of guessed names, and remove their photo anytime from the evaluation dashboard.</p>
     </header>
 
     <form id="eval-form" novalidate>
@@ -113,7 +115,11 @@
   </section>
 
   <footer class="end-foot">
-    <a class="foot-link" href="/privacy.html">Privacy &amp; photo removal</a>
+    <div class="foot-links">
+      <a class="foot-link" href="/">Play What's My Name?</a>
+      <span class="foot-sep" aria-hidden="true">·</span>
+      <a class="foot-link" href="/privacy.html">Privacy &amp; photo removal</a>
+    </div>
   </footer>
 </main>
 </body>

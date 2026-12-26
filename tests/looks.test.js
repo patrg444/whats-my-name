@@ -176,7 +176,7 @@ for (const dark of [false, true]) for (const touch of [false, true]) {
       await page.wait(150);
       await checkContrast('on next turn with recap pill');
       const recapText = await page.run(() => document.getElementById('last').textContent);
-      assert.ok(recapText.includes('% agreed'));
+      assert.ok(recapText.includes('AI est.'));
 
       await page.click('#skip');
       await page.until(() => document.getElementById('end').checkVisibility());

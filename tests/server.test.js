@@ -46,27 +46,61 @@ served('before a guess, nothing the server gives out holds a name, AI priors, or
   for (const person of people) assert.deepEqual(Object.keys(person), ['id', 'face', 'alt', 'width', 'height']);
 });
 
-served('a guess gets the name, calibrated Trial 1 score or community share, and photo credit', async server => {
+served('a guess gets the name, explicit score provenance and denominator, and photo credit', async server => {
   const lower = first.name.toLowerCase();
   const extra = first.credit ? { credit: first.credit } : {};
+  const { minVotes } = server.settings;
 
   const realTrial = JSON.parse((await guess(server, { person: first.id, player: player(1), guess: ` ${lower}` })).text);
   const expectedRealAi = whole(predictAiAgreement({ person: first, guess: first.name }));
-  assert.deepEqual(realTrial, { guess: first.name, name: first.name, right: true, score: expectedRealAi, ...extra });
+  assert.deepEqual(realTrial, {
+    guess: first.name,
+    name: first.name,
+    right: true,
+    score: expectedRealAi,
+    source: 'ai_estimate',
+    voters: 0,
+    minVotes,
+    same: null,
+    calibrated: false,
+    ...extra
+  });
   assert.ok(Number.isInteger(realTrial.score) && realTrial.score >= 0 && realTrial.score < 100, `Trial 1 real name must not be fake 100 or null: ${realTrial.score}`);
 
   const novelTrial = JSON.parse((await guess(server, { person: first.id, player: player(2), guess: 'osmira' })).text);
   const expectedNovelAi = whole(predictAiAgreement({ person: first, guess: 'Osmira' }));
-  assert.deepEqual(novelTrial, { guess: 'Osmira', name: first.name, right: false, score: expectedNovelAi, ...extra });
+  assert.deepEqual(novelTrial, {
+    guess: 'Osmira',
+    name: first.name,
+    right: false,
+    score: expectedNovelAi,
+    source: 'ai_estimate',
+    voters: 1,
+    minVotes,
+    same: null,
+    calibrated: false,
+    ...extra
+  });
   assert.ok(Number.isInteger(novelTrial.score) && novelTrial.score >= 0 && novelTrial.score <= 1);
 
-  for (let i = 3; i < server.settings.minVotes + 1; i++) await guess(server, { person: first.id, player: player(i), guess: 'Osmira' });
-  const { minVotes } = server.settings;
-  assert.equal(JSON.parse((await guess(server, { person: first.id, player: player(999), guess: `${first.name}x` })).text).score, 0);
-  assert.equal(JSON.parse((await guess(server, { person: first.id, player: player(998), guess: 'Osmira' })).text).score, Math.round(100 * (minVotes - 1) / (minVotes + 1)));
+  for (let i = 3; i < minVotes + 1; i++) await guess(server, { person: first.id, player: player(i), guess: 'Osmira' });
+  const zeroShare = JSON.parse((await guess(server, { person: first.id, player: player(999), guess: `${first.name}x` })).text);
+  assert.equal(zeroShare.score, 0);
+  assert.equal(zeroShare.source, 'votes');
+  assert.equal(zeroShare.same, 0);
+  assert.equal(zeroShare.voters, minVotes);
+
+  const osmiraShare = JSON.parse((await guess(server, { person: first.id, player: player(998), guess: 'Osmira' })).text);
+  assert.equal(osmiraShare.score, Math.round(100 * (minVotes - 1) / (minVotes + 1)));
+  assert.equal(osmiraShare.source, 'votes');
+  assert.equal(osmiraShare.same, minVotes - 1);
+  assert.equal(osmiraShare.voters, minVotes + 1);
 
   const communityReal = JSON.parse((await guess(server, { person: first.id, player: player(997), guess: first.name })).text);
   assert.equal(communityReal.right, true);
+  assert.equal(communityReal.source, 'votes');
+  assert.equal(communityReal.same, 1);
+  assert.equal(communityReal.voters, minVotes + 2);
   assert.equal(communityReal.score, whole(100 / (minVotes + 2)));
 });
 

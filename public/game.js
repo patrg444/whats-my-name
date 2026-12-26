@@ -62,12 +62,33 @@ function syncControls() {
   }
 }
 
+function resolveResultSource(result) {
+  if (
+    result?.source === 'votes' &&
+    typeof result.score === 'number' &&
+    Number.isFinite(result.score) &&
+    Number.isFinite(result.voters) &&
+    result.voters > 0 &&
+    Number.isFinite(result.same)
+  ) return 'votes';
+  if (
+    result?.source === 'ai_estimate' &&
+    typeof result.score === 'number' &&
+    Number.isFinite(result.score)
+  ) return 'ai_estimate';
+  return 'unavailable';
+}
+
+const hasVoteProgress = result =>
+  Number.isFinite(result?.voters) && result.voters >= 0 &&
+  Number.isFinite(result?.minVotes) && result.minVotes > 0;
+
 function syncProgress() {
-  const scored = history.filter(item => !item.skipped && item.result?.score !== null && item.result?.score !== undefined);
+  const voteScored = history.filter(item => !item.skipped && resolveResultSource(item.result) === 'votes');
   const shownTurn = Math.min(turn + 1, Math.max(1, round.length));
   stepEl.textContent = `${shownTurn} / ${round.length}`;
-  if (scored.length) {
-    const avg = Math.round(scored.reduce((sum, item) => sum + item.result.score, 0) / scored.length);
+  if (voteScored.length) {
+    const avg = Math.round(voteScored.reduce((sum, item) => sum + item.result.score, 0) / voteScored.length);
     tallyEl.textContent = `${avg}% avg`;
     tallyEl.hidden = false;
     tallyDotEl.hidden = false;
@@ -101,8 +122,18 @@ function syncRecap() {
     );
     return;
   }
-  const { guess, name, score } = prev.result;
-  const chip = make('span', 'status-chip agree', score != null ? `${score}% agreed` : 'Guessed');
+  const { score, voters, same } = prev.result;
+  const guess = prev.result?.guess ?? '';
+  const name = prev.result?.name ?? '';
+  const source = resolveResultSource(prev.result);
+  let chip;
+  if (source === 'votes') {
+    chip = make('span', 'status-chip agree', `${score}% (${same}/${voters})`);
+  } else if (source === 'ai_estimate') {
+    chip = make('span', 'status-chip estimate', `AI est. ${score}`);
+  } else {
+    chip = make('span', 'status-chip unavail', 'No AI est.');
+  }
   const detail = make('span', 'recap-text', make('b', '', guess), ` · Real name: ${name}`);
   last.replaceChildren(face(prev.person).cloneNode(false), chip, detail);
 }
@@ -164,8 +195,31 @@ function showReveal(_person, result) {
   note.hidden = true;
   verdictBand.hidden = false;
 
-  verdictPill.textContent = result.score != null ? `${result.score}% guessed ${result.guess}` : `You guessed ${result.guess}`;
-  verdictExtra.textContent = '';
+  const source = resolveResultSource(result);
+  verdictBand.dataset.source = source;
+  const guess = result?.guess ?? '';
+  const name = result?.name ?? '';
+  const showProgress = hasVoteProgress(result);
+
+  let newsText;
+  if (source === 'votes') {
+    verdictPill.textContent = `${result.score}% guessed ${guess}`;
+    verdictExtra.textContent = `${result.same}/${result.voters} votes`;
+    newsText = `Your guess: ${guess}. ${result.score}% of ${result.voters} human votes (${result.same} of ${result.voters}). Real name: ${name}`;
+  } else if (source === 'ai_estimate') {
+    verdictPill.textContent = `AI est. ${result.score} (uncalibrated)`;
+    verdictExtra.textContent = showProgress ? `${result.voters}/${result.minVotes} votes` : '';
+    newsText = showProgress
+      ? `Your guess: ${guess}. Uncalibrated AI estimate: ${result.score}. ${result.voters} of ${result.minVotes} human votes collected. Real name: ${name}`
+      : `Your guess: ${guess}. Uncalibrated AI estimate: ${result.score}. Real name: ${name}`;
+  } else {
+    verdictPill.textContent = 'AI estimate unavailable';
+    verdictExtra.textContent = showProgress ? `${result.voters}/${result.minVotes} votes` : '';
+    newsText = showProgress
+      ? `Your guess: ${guess}. AI estimate unavailable. ${result.voters} of ${result.minVotes} human votes collected. Real name: ${name}`
+      : `Your guess: ${guess}. AI estimate unavailable. Real name: ${name}`;
+  }
+
   revealName.textContent = result.guess;
   revealSub.textContent = `Real name: ${result.name}`;
 
@@ -179,8 +233,7 @@ function showReveal(_person, result) {
   syncProgress();
   syncControls();
 
-  const shareText = result.score != null ? `${result.score}% guessed ${result.guess}` : '';
-  news.textContent = [`Your guess: ${result.guess}`, shareText, `Real name: ${result.name}`].filter(Boolean).join('. ');
+  news.textContent = newsText;
 
   revealTimer = setTimeout(advanceFromReveal, REVEAL_MS);
 }
@@ -280,6 +333,7 @@ function deal() {
   tag.dataset.mode = 'guess';
   tag.classList.remove('nudge');
   verdictBand.hidden = true;
+  delete verdictBand.dataset.source;
   helloBand.hidden = false;
   setNote('');
   reveal.hidden = true;
@@ -361,16 +415,33 @@ function summaryCard(entry) {
       )
     );
   }
-  const { guess, name, score, credit } = result;
-  const badge = score != null
-    ? make('span', 'status-chip agree', `${score}% agreed`)
-    : '';
+  const { score, voters, minVotes, same, credit } = result;
+  const guess = result?.guess ?? '';
+  const name = result?.name ?? '';
+  const source = resolveResultSource(result);
+  const showProgress = hasVoteProgress(result);
+  let badge;
+  let detail;
+  if (source === 'votes') {
+    badge = make('span', 'status-chip agree', `${score}% (${same}/${voters} votes)`);
+    detail = `Observed human votes · Real name: ${name}`;
+  } else if (source === 'ai_estimate') {
+    badge = make('span', 'status-chip estimate', `AI est. ${score} (uncalibrated)`);
+    detail = showProgress
+      ? `Real name: ${name} · ${voters}/${minVotes} human votes`
+      : `Real name: ${name}`;
+  } else {
+    badge = make('span', 'status-chip unavail', 'AI est. unavailable');
+    detail = showProgress
+      ? `Real name: ${name} · ${voters}/${minVotes} human votes`
+      : `Real name: ${name}`;
+  }
 
   return make('li', 'card',
     thumb,
     make('div', 'card-body',
       make('div', 'card-top', make('p', 'card-name', guess), badge),
-      make('p', 'card-detail', `Real name: ${name}`),
+      make('p', 'card-detail', detail),
       creditNode(credit)
     )
   );
@@ -383,22 +454,30 @@ function finish() {
 
   const total = history.length;
   const guessed = history.filter(item => !item.skipped);
-  const scored = guessed.filter(item => item.result.score !== null && item.result.score !== undefined);
+  const voteScored = guessed.filter(item => resolveResultSource(item.result) === 'votes');
+  const aiEstimated = guessed.filter(item => resolveResultSource(item.result) === 'ai_estimate');
+  const unavailable = guessed.filter(item => resolveResultSource(item.result) === 'unavailable');
   const skippedCount = total - guessed.length;
 
   if (!guessed.length) {
     $('count').textContent = `You skipped all ${total} portraits.`;
     $('subcount').textContent = 'Press Play again whenever you are ready to take a guess.';
-  } else if (scored.length) {
-    const avg = Math.round(scored.reduce((sum, item) => sum + item.result.score, 0) / scored.length);
-    const best = scored.reduce((a, b) => (b.result.score > a.result.score ? b : a));
-    $('count').textContent = `${avg}% average agreement`;
-    const parts = [`Top agreement: ${best.result.guess} (${best.result.score}%)`];
-    if (skippedCount > 0) parts.push(`${guessed.length} guessed · ${skippedCount} skipped`);
+  } else if (voteScored.length) {
+    const avg = Math.round(voteScored.reduce((sum, item) => sum + item.result.score, 0) / voteScored.length);
+    const best = voteScored.reduce((a, b) => (b.result.score > a.result.score ? b : a));
+    $('count').textContent = `${avg}% avg human vote share`;
+    const parts = [`Top human vote share: ${best.result.guess} (${best.result.score}%, ${best.result.same}/${best.result.voters} votes)`];
+    if (aiEstimated.length > 0) parts.push(`${aiEstimated.length} uncalibrated AI est. excluded`);
+    if (unavailable.length > 0) parts.push(`${unavailable.length} no AI est.`);
+    if (skippedCount > 0) parts.push(`${skippedCount} skipped`);
     $('subcount').textContent = parts.join(' · ');
   } else {
     $('count').textContent = `You guessed ${guessed.length} of ${total} portraits.`;
-    $('subcount').textContent = skippedCount > 0 ? `${guessed.length} guessed · ${skippedCount} skipped` : 'Press Play again for another round.';
+    const parts = [];
+    if (aiEstimated.length > 0) parts.push(`${aiEstimated.length} uncalibrated AI ${aiEstimated.length === 1 ? 'estimate' : 'estimates'} (not human votes)`);
+    if (unavailable.length > 0) parts.push(`${unavailable.length} without AI estimate`);
+    if (skippedCount > 0) parts.push(`${skippedCount} skipped`);
+    $('subcount').textContent = parts.length ? parts.join(' · ') : 'Press Play again for another round.';
   }
 
   $('list').replaceChildren(...history.map(summaryCard));

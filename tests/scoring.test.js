@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { Worker } from 'node:worker_threads';
 import { exactKey, isName, looseKey, written } from '../public/names.js';
-import { predictAiAgreement } from '../src/ai.js';
+import { assessAiAgreement, predictAiAgreement } from '../src/ai.js';
 import { madeUp } from '../src/people.js';
 import { score, whole } from '../src/score.js';
 import { readSettings } from '../src/settings.js';
@@ -26,18 +26,22 @@ function after(earlier, { person = brelka, settings = usual, file } = {}) {
   return { votes, guess };
 }
 
-test('Trial 1 returns calibrated AI scores (< 100, non-null) for real names and non-real names on curated and synthetic portraits', () => {
+test('Trial 1 surfaces honest unavailability when no photo-specific AI priors exist, and uncalibrated AI estimates when portrait priors exist', () => {
   for (const typed of ['Brelka', 'brelka', ' BRELKA. ', 'Brel']) {
     const res = after([]).guess(typed);
     assert.equal(res.right, true, typed);
-    assert.equal(typeof res.score, 'number', typed);
-    assert.ok(res.score >= 0 && res.score < 100, `${typed}: expected < 100, got ${res.score}`);
+    assert.equal(res.score, null, typed);
+    assert.equal(res.source, 'unavailable', typed);
+    assert.equal(res.voters, 0, typed);
+    assert.equal(res.same, null, typed);
   }
 
   for (const person of madeUp.people) {
     for (const typed of [person.name, ...(person.alsoRight ?? [])]) {
       const res = after([], { person }).guess(typed);
       assert.equal(res.right, true, `${person.id} ${typed}`);
+      assert.equal(res.source, 'ai_estimate', `${person.id} ${typed}`);
+      assert.equal(res.calibrated, false, `${person.id} ${typed}`);
       assert.equal(typeof res.score, 'number', `${person.id} ${typed}`);
       assert.ok(res.score >= 0 && res.score < 100, `${person.id} ${typed}: got ${res.score}`);
       assert.equal(res.score, predictAiAgreement({ person, guess: typed }));
@@ -45,6 +49,8 @@ test('Trial 1 returns calibrated AI scores (< 100, non-null) for real names and 
     for (const novel of ['Osmira', 'Dunvel', 'Nemfa']) {
       const res = after([], { person }).guess(novel);
       assert.equal(res.right, false, `${person.id} ${novel}`);
+      assert.equal(res.source, 'ai_estimate', `${person.id} ${novel}`);
+      assert.equal(res.calibrated, false, `${person.id} ${novel}`);
       assert.ok(res.score >= 0 && res.score <= 1, `${person.id} ${novel}: expected 0..1, got ${res.score}`);
     }
   }
@@ -76,25 +82,25 @@ test('AI open-vocabulary fallback handles accent grouping, nickname inheritance,
   assert.equal(jonathn, Math.round(jonathan * 0.5));
 
   const ianBoosted = { id: 'synth-short', aiPriors: { cohort: 'neutral', top: [{ name: 'Ian', score: 30 }] } };
-  assert.equal(predictAiAgreement({ person: ianBoosted, guess: 'Ian' }), 30);
-  assert.notEqual(predictAiAgreement({ person: ianBoosted, guess: 'Dan' }), 15);
-  assert.ok(predictAiAgreement({ person: ianBoosted, guess: 'Dan' }) <= 5);
+  assert.deepEqual(assessAiAgreement({ person: ianBoosted, guess: 'Ian' }), { score: 30, source: 'ai_estimate', calibrated: false, origin: 'workers_ai' });
+  assert.equal(predictAiAgreement({ person: ianBoosted, guess: 'Dan' }), 0, 'no static cohort blending or short-name JW collision');
   assert.equal(predictAiAgreement({ person: ianBoosted, guess: 'Zan' }), 0);
+
+  const noPriors = { id: 'u_0123456789abcdef', name: 'Alex' };
+  assert.deepEqual(assessAiAgreement({ person: noPriors, guess: 'Alex' }), { score: null, source: 'unavailable', calibrated: false, origin: null });
 });
 
-test('Trial 1 uses AI scores before minVotes, and community phase uses 100 * same / voters for both right and wrong names', () => {
+test('before minVotes it surfaces AI estimate or unavailability while preserving votes, and at minVotes switches to observed human vote share', () => {
   const firstNovel = after([]).guess('Osmira');
-  assert.equal(firstNovel.right, false);
-  assert.ok(firstNovel.score >= 0 && firstNovel.score <= 1);
+  assert.deepEqual(firstNovel, { right: false, score: null, source: 'unavailable', voters: 0, same: null, minVotes: enough });
 
   const justBefore = after(times(enough - 1, 'Osmira')).guess('Osmira');
-  assert.equal(justBefore.right, false);
-  assert.ok(justBefore.score >= 0 && justBefore.score <= 1, 'still in Trial 1 before minVotes');
+  assert.deepEqual(justBefore, { right: false, score: null, source: 'unavailable', voters: enough - 1, same: null, minVotes: enough });
 
-  assert.deepEqual(after(times(enough, 'Osmira')).guess('Osmira'), { right: false, score: 100 }, 'everybody said it, and it is still wrong');
-  assert.deepEqual(after(times(enough, 'Dunvel')).guess('Osmira'), { right: false, score: 0 }, 'nobody said it');
-  assert.deepEqual(after(times(enough, 'Brelka')).guess('Brelka'), { right: true, score: 100 }, 'everybody said the real name');
-  assert.deepEqual(after([...times(3, 'Brelka'), ...times(enough - 3, 'Osmira')]).guess('Brelka'), { right: true, score: 100 * 3 / enough }, 'real name uses actual community share once minVotes exist');
+  assert.deepEqual(after(times(enough, 'Osmira')).guess('Osmira'), { right: false, score: 100, source: 'votes', voters: enough, same: enough, minVotes: enough }, 'everybody said it');
+  assert.deepEqual(after(times(enough, 'Dunvel')).guess('Osmira'), { right: false, score: 0, source: 'votes', voters: enough, same: 0, minVotes: enough }, 'nobody said it');
+  assert.deepEqual(after(times(enough, 'Brelka')).guess('Brelka'), { right: true, score: 100, source: 'votes', voters: enough, same: enough, minVotes: enough }, 'everybody said the real name');
+  assert.deepEqual(after([...times(3, 'Brelka'), ...times(enough - 3, 'Osmira')]).guess('Brelka'), { right: true, score: 100 * 3 / enough, source: 'votes', voters: enough, same: 3, minVotes: enough });
 });
 
 test('the number is the share of all earlier voters, right and wrong, who said the same', () => {
@@ -106,8 +112,9 @@ test('the number is the share of all earlier voters, right and wrong, who said t
 test('what somebody else guesses about another person does not count here', () => {
   const { votes, guess } = after(times(enough, 'Osmira'));
   const res = guess('Osmira', { person: kovrik });
-  assert.equal(res.score, predictAiAgreement({ person: kovrik, guess: 'Osmira' }));
-  assert.ok(res.score >= 0 && res.score <= 1);
+  assert.equal(res.score, null);
+  assert.equal(res.source, 'unavailable');
+  assert.equal(res.voters, 0);
   assert.equal(votes.all().length, enough + 1);
 });
 
@@ -129,8 +136,9 @@ test('guesses by the owner, an AI or a test are kept, but they are not votes', (
   const { votes, guess } = after(times(enough - 1, 'Osmira'));
   ['owner', 'ai', 'test'].forEach((by, i) => guess('Osmira', { by, player: player(50 + i) }));
   const res = guess('Osmira');
-  assert.equal(res.score, predictAiAgreement({ person: brelka, guess: 'Osmira' }));
-  assert.ok(res.score < 100, 'non-player guesses do not push voters to minVotes');
+  assert.equal(res.score, null);
+  assert.equal(res.source, 'unavailable');
+  assert.equal(res.voters, enough - 1, 'non-player guesses do not push voters to minVotes');
   assert.deepEqual(votes.all().slice(-4).map(row => [row.guessed_by, row.vote]), [['owner', 0], ['ai', 0], ['test', 0], ['player', 1]]);
 });
 
@@ -151,10 +159,15 @@ test('a name is only right in a listed spelling, so without its accent it is not
 
 test('changing the number of voters it takes changes the results', () => {
   const few = { settings: { ...usual, minVotes: 4 } };
-  const trialScore = after(['Osmira', 'Dunvel', 'Dunvel'], few).guess('Osmira').score;
-  assert.equal(trialScore, predictAiAgreement({ person: brelka, guess: 'Osmira' }));
-  assert.ok(trialScore < 25);
-  assert.equal(after(['Osmira', 'Dunvel', 'Dunvel', 'Brelka'], few).guess('Osmira').score, 25);
+  const trialRes = after(['Osmira', 'Dunvel', 'Dunvel'], few).guess('Osmira');
+  assert.equal(trialRes.score, null);
+  assert.equal(trialRes.source, 'unavailable');
+  assert.equal(trialRes.voters, 3);
+  const voteRes = after(['Osmira', 'Dunvel', 'Dunvel', 'Brelka'], few).guess('Osmira');
+  assert.equal(voteRes.score, 25);
+  assert.equal(voteRes.source, 'votes');
+  assert.equal(voteRes.same, 1);
+  assert.equal(voteRes.voters, 4);
 });
 
 test('guesses are kept as typed, in order, with the time, and a score never changes afterwards', () => {
@@ -201,11 +214,20 @@ test('score works when person.alsoRight is omitted', () => {
   const withoutAliases = { id: 'person-z', name: 'Tovrin' };
   const s0 = score({ person: withoutAliases, guess: 'tovrin', voters: 0, same: 0, minVotes: enough });
   assert.equal(s0.right, true);
-  assert.ok(s0.score >= 0 && s0.score < 100);
-  assert.deepEqual(score({ person: withoutAliases, guess: 'Osmira', voters: 10, same: 4, minVotes: 5 }), { right: false, score: 40 });
+  assert.equal(s0.score, null);
+  assert.equal(s0.source, 'unavailable');
+  assert.deepEqual(score({ person: withoutAliases, guess: 'Osmira', voters: 10, same: 4, minVotes: 5 }), {
+    right: false,
+    score: 40,
+    source: 'votes',
+    voters: 10,
+    same: 4,
+    minVotes: 5
+  });
   const g0 = after([], { person: withoutAliases }).guess('Tovrin');
   assert.equal(g0.right, true);
-  assert.ok(g0.score >= 0 && g0.score < 100);
+  assert.equal(g0.score, null);
+  assert.equal(g0.source, 'unavailable');
 });
 
 test('file-backed openVotes sets WAL journal mode and 5000ms busy timeout', async () => {
@@ -236,7 +258,8 @@ test('file-backed openVotes sets WAL journal mode and 5000ms busy timeout', asyn
       });
       const result = votes.take({ ...usual, person: brelka, player: player(1), by: 'player', typed: 'Brelka' });
       assert.equal(result.right, true);
-      assert.ok(result.score >= 0 && result.score < 100);
+      assert.equal(result.score, null);
+      assert.equal(result.source, 'unavailable');
       assert.equal(votes.all().length, 1);
     } finally {
       await worker.terminate();
