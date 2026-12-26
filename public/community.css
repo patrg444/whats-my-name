@@ -8,6 +8,7 @@
   .stacks > .side { display: contents; }
   .stacks > .stage, .stacks > .tag-panel, .stacks .dock { flex: none; }
   .stacks > .stage { height: min(58vh, 125vw); }
+  #results-panel > .stage { height: min(38vh, 125vw); }
   .stacks > .tag-panel { overflow: visible; }
   .stacks .side-scroll { flex: 1 0 auto; overflow: visible; background: var(--board); }
   .stacks .dock { position: sticky; bottom: 0; z-index: 2; }
@@ -66,6 +67,8 @@
 .bar-btn:hover { background: #26262c; }
 
 .res { display: grid; align-content: start; gap: 16px; padding: min(5cqw, 40px); }
+/* A name too long for the tag, even at its smallest size, ends in dots. */
+#results-panel .sticker-name { text-overflow: ellipsis; }
 .res-state { display: flex; flex-wrap: wrap; gap: 2px 16px; }
 .res-state .status-chip { font-size: 15px; }
 .res-state .skip { color: var(--soft); }
@@ -73,8 +76,7 @@
 .res-numbers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .res-stat { padding: 16px 0 18px; font-size: 16px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
 .res-stat + .res-stat { padding-left: 18px; border-left: 1px solid var(--line); }
-.res-stat b { font-size: min(15cqw, 76px); font-weight: 900; letter-spacing: -0.055em; line-height: 0.95; font-variant-numeric: tabular-nums; }
-.res-stat b::after { content: "\A"; white-space: pre; }
+.res-stat b { display: inline-block; width: 100%; font-size: min(15cqw, 76px); font-weight: 900; letter-spacing: -0.055em; line-height: 0.95; font-variant-numeric: tabular-nums; }
 .res-stat + .res-stat b { color: var(--them); }
 .res-note { color: var(--soft); }
 .res-list-title { font-size: 18px; font-weight: 800; line-height: 1.3; }

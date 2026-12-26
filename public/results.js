@@ -1,6 +1,7 @@
 // A photo's private results (/results/:id): the photo with its owner's name on it, what players guessed, and the buttons to pass the link on or remove the photo.
-import { STAGES, showPhoto, whyGone } from '/photo.js';
-import { fitText, make } from '/board.js';
+import { PLANS, STAGES, showPhoto, whyGone } from '/photo.js';
+import { fitText, guessRow, make } from '/board.js';
+import { copyText, followScreen } from '/screen.js';
 
 const $ = id => document.getElementById(id);
 const banner = $('results-banner');
@@ -59,28 +60,6 @@ function resolveInitialKey() {
   }
 }
 
-async function copyText(text) {
-  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch { /* fallback below */ }
-  }
-  try {
-    const helper = document.createElement('textarea');
-    helper.value = text;
-    helper.className = 'unseen';
-    helper.setAttribute('readonly', '');
-    document.body.append(helper);
-    helper.select();
-    const ok = document.execCommand('copy');
-    helper.remove();
-    return ok;
-  } catch {
-    return false;
-  }
-}
-
 /** A button along the bottom that copies a link, and says so for a moment. If copying isn't possible, the link is shown to copy by hand. */
 function copyButton(className, words, done, link) {
   const button = make('button', className, words);
@@ -94,27 +73,8 @@ function copyButton(className, words, done, link) {
   return button;
 }
 
-/** One guessed name with its share, drawn like the rows a player sees after a guess. */
-function row(entry, place) {
-  const percent = Math.max(0, Math.min(100, Number(entry.percent) || 0));
-  const bar = make('span', 'top-bar');
-  bar.style.setProperty('--bar-w', `${percent}%`);
-  const line = make('li', `top-item${entry.isRight ? ' is-them' : ''}`,
-    bar,
-    make('span', 'top-rank', `${place}.`), ' ',
-    make('span', 'top-name', entry.name), ' ',
-    entry.isRight ? make('span', 'top-who', 'Your name') : '', ' ',
-    make('span', 'top-percent', `${percent}%`), ' ',
-    make('span', 'top-meta', `(${entry.count})`));
-  line.setAttribute('aria-label', `${place}. ${entry.name}, ${entry.count} ${entry.count === 1 ? 'guess' : 'guesses'}, ${percent}%${entry.isRight ? ', your name' : ''}`);
-  return line;
-}
-
 function renderResults(item) {
   const stage = STAGES[item.status] ?? STAGES.paused;
-  const planText = item.plan === 'monthly'
-    ? 'Unlimited Pass'
-    : (item.plan === 'single' ? 'Single Priority' : 'Free Community');
   const live = item.status === 'active';
 
   const photo = make('img');
@@ -164,7 +124,7 @@ function renderResults(item) {
     }
   });
 
-  const list = make('ol', 'reveal-top-list', ...item.breakdown.map((entry, index) => row(entry, index + 1)));
+  const list = make('ol', 'reveal-top-list', ...item.breakdown.map((entry, index) => guessRow(entry, index + 1, { theirs: entry.isRight })));
   list.setAttribute('aria-label', `What players guessed for ${item.name}`);
   const friendsPage = make('a', '', 'Open the page your friends see');
   friendsPage.href = guessPath;
@@ -174,7 +134,7 @@ function renderResults(item) {
     make('div', 'side',
       make('div', 'side-scroll',
         make('div', 'res',
-          make('p', 'res-state', make('span', `status-chip ${stage.tone}`, stage.label), ' ', make('span', 'status-chip skip', planText)),
+          make('p', 'res-state', make('span', `status-chip ${stage.tone}`, stage.label), ' ', make('span', 'status-chip skip', PLANS[item.plan] ?? PLANS.free)),
           make('h1', 'res-headline', item.headline),
           item.voters ? make('div', 'res-numbers',
             make('p', 'res-stat', make('b', '', String(item.voters)), ` ${item.voters === 1 ? 'stranger guessed' : 'strangers guessed'}`),
@@ -192,7 +152,7 @@ function renderResults(item) {
           : [copyButton('go', 'Copy private link', '✓ Private link copied', `${location.origin}${resultsPath}`)])))
   );
   showPanel('results');
-  fitText(nameOnTag, 18);
+  fitText(nameOnTag, 15);
 }
 
 async function loadResults(key) {
@@ -245,8 +205,9 @@ refreshBtn.addEventListener('click', () => {
   if (activeKey) loadResults(activeKey);
 });
 
-addEventListener('resize', () => {
-  if (nameOnTag?.isConnected) fitText(nameOnTag, 18);
+// The page stays inside the visible part of the window, and the name stays on one line.
+followScreen(() => {
+  if (nameOnTag?.isConnected) fitText(nameOnTag, 15);
 });
 
 function init() {
