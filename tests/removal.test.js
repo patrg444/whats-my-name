@@ -216,20 +216,25 @@ both('the monthly pass is not offered or sold while there is nowhere to cancel i
   }
 });
 
-both('a guess that was still waiting for the AI when the photo was removed leaves nothing behind', async backend => {
-  let answer, asked;
-  const wasAsked = new Promise(yes => { asked = yes; });
-  const ai = { run: async () => { throw new Error('Not available.'); } };
+both('Workers AI is never invoked on draft, approval, or guess, and removing a photo leaves nothing behind', async backend => {
+  let aiCalls = 0;
+  const ai = { run: async () => { aiCalls += 1; return { response: JSON.stringify({ cohort: 'any', top: [{ name: 'Osmira', score: 20 }] }) }; } };
   const site = openSite(backend, { ai });
   try {
     const id = await submit(site, { aiConsent: true });
+    assert.equal(site.rows('SELECT ai_ok FROM photo_records WHERE id = ?', id)[0].ai_ok, 0);
     await goLive(site, id);
-    ai.run = () => { asked(); return new Promise(yes => { answer = yes; }); };
-    const late = guess(site, id, 1);
-    await wasAsked;
+    const g = await guess(site, id, 1);
+    assert.equal(g.status, 200);
+    assert.equal(g.body.source, 'unavailable');
+    assert.equal(g.body.score, null);
+    assert.equal(g.body.same, null);
+    assert.deepEqual(g.body.topGuesses, []);
+    assert.equal(g.body.topGuessesSource, 'unavailable');
+    assert.equal('calibrated' in g.body, false);
+    assert.equal(aiCalls, 0);
+
     await remove(site, id);
-    answer({ response: JSON.stringify({ cohort: 'any', top: [{ name: 'Osmira', score: 20 }] }) });
-    assert.equal((await late).status, 404);
     assert.deepEqual([site.rows('SELECT * FROM guesses'), site.rows('SELECT id FROM profiles')], [[], []]);
   } finally {
     site.close();

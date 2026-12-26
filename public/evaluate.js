@@ -6,7 +6,7 @@ import { STAGES, showPhoto, whyGone } from './photo.js';
 const $ = id => document.getElementById(id);
 const canvas = $('crop-canvas'), ctx = canvas.getContext('2d');
 const frame = $('crop-frame'), photoInput = $('photo-input'), zoomWrap = $('zoom-wrap'), zoomSlider = $('zoom-slider');
-const realNameInput = $('real-name'), aliasesInput = $('also-right'), consentBox = $('consent-box'), aiConsentBox = $('ai-consent-box'), mlConsentBox = $('ml-consent-box');
+const realNameInput = $('real-name'), aliasesInput = $('also-right'), consentBox = $('consent-box'), mlConsentBox = $('ml-consent-box');
 const formError = $('form-error'), submitBtn = $('submit-btn'), submitLabel = $('submit-label');
 const evalSection = $('my-evaluations'), evalList = $('eval-list'), banner = $('payment-banner'), copyKeyBtn = $('copy-key');
 const planFieldset = $('plan-fieldset'), monthlyPlan = $('monthly-plan'), passPanel = $('pass-panel');
@@ -26,7 +26,6 @@ let busy = false;
 let lastResultsUrl = '';
 
 $('consent-text').textContent = CONSENT.photo;
-$('ai-consent-text').textContent = CONSENT.ai;
 
 function ownerToken() {
   const hashMatch = location.hash.match(/key=([0-9a-f]{32})/i);
@@ -471,7 +470,6 @@ evalForm.addEventListener('submit', async event => {
         plan,
         consent: consentBox.checked,
         consentVersion: CONSENT.version,
-        aiConsent: aiConsentBox.checked,
         mlConsent: Boolean(mlConsentBox?.checked),
         imageBase64
       })
@@ -488,7 +486,7 @@ evalForm.addEventListener('submit', async event => {
       resetCropper();
       realNameInput.value = '';
       aliasesInput.value = '';
-      consentBox.checked = aiConsentBox.checked = false;
+      consentBox.checked = false;
       if (mlConsentBox) mlConsentBox.checked = false;
       await refreshDashboard();
       scrollTo({ top: 0, behavior: 'smooth' });

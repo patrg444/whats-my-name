@@ -29,34 +29,56 @@ function after(earlier, { person = brelka, settings = usual, file } = {}) {
   return { votes, guess };
 }
 
-test('Trial 1 surfaces honest unavailability when no photo-specific AI priors exist, and uncalibrated AI estimates when portrait priors exist', () => {
+test('below minVotes, score and votes.take return source: unavailable and score: null even when portrait AI priors or aiScore exist', () => {
   for (const typed of ['Brelka', 'brelka', ' BRELKA. ', 'Brel']) {
     const res = after([]).guess(typed);
-    assert.equal(res.right, true, typed);
-    assert.equal(res.score, null, typed);
-    assert.equal(res.source, 'unavailable', typed);
-    assert.equal(res.voters, 0, typed);
-    assert.equal(res.same, null, typed);
+    assert.deepEqual(res, {
+      right: true,
+      score: null,
+      source: 'unavailable',
+      voters: 0,
+      same: null,
+      minVotes: enough
+    }, typed);
   }
 
+  // Even when a portrait carries stored aiPriors (e.g. madeUp.people) or aiScore is passed, score() never invents an AI estimate
   for (const person of madeUp.people) {
     for (const typed of [person.name, ...(person.alsoRight ?? [])]) {
       const res = after([], { person }).guess(typed);
-      assert.equal(res.right, true, `${person.id} ${typed}`);
-      assert.equal(res.source, 'ai_estimate', `${person.id} ${typed}`);
-      assert.equal(res.calibrated, false, `${person.id} ${typed}`);
-      assert.equal(typeof res.score, 'number', `${person.id} ${typed}`);
-      assert.ok(res.score >= 0 && res.score < 100, `${person.id} ${typed}: got ${res.score}`);
-      assert.equal(res.score, predictAiAgreement({ person, guess: typed }));
+      assert.deepEqual(res, {
+        right: true,
+        score: null,
+        source: 'unavailable',
+        voters: 0,
+        same: null,
+        minVotes: enough
+      }, `${person.id} ${typed}`);
+      assert.equal('calibrated' in res, false);
     }
     for (const novel of ['Osmira', 'Dunvel', 'Nemfa']) {
       const res = after([], { person }).guess(novel);
-      assert.equal(res.right, false, `${person.id} ${novel}`);
-      assert.equal(res.source, 'ai_estimate', `${person.id} ${novel}`);
-      assert.equal(res.calibrated, false, `${person.id} ${novel}`);
-      assert.ok(res.score >= 0 && res.score <= 1, `${person.id} ${novel}: expected 0..1, got ${res.score}`);
+      assert.deepEqual(res, {
+        right: false,
+        score: null,
+        source: 'unavailable',
+        voters: 0,
+        same: null,
+        minVotes: enough
+      }, `${person.id} ${novel}`);
+      assert.equal('calibrated' in res, false);
     }
   }
+
+  const withAiScoreArg = score({ person: madeUp.people[0], guess: madeUp.people[0].name, voters: 0, same: 0, minVotes: enough, aiScore: 72 });
+  assert.deepEqual(withAiScoreArg, {
+    right: true,
+    score: null,
+    source: 'unavailable',
+    voters: 0,
+    same: null,
+    minVotes: enough
+  });
 });
 
 test('AI open-vocabulary fallback handles accent grouping, nickname inheritance, and short-name Jaro-Winkler guardrails', () => {
@@ -93,7 +115,7 @@ test('AI open-vocabulary fallback handles accent grouping, nickname inheritance,
   assert.deepEqual(assessAiAgreement({ person: noPriors, guess: 'Alex' }), { score: null, source: 'unavailable', calibrated: false, origin: null });
 });
 
-test('before minVotes it surfaces AI estimate or unavailability while preserving votes, and at minVotes switches to observed human vote share', () => {
+test('before minVotes it surfaces unavailable while preserving votes, and at minVotes switches to observed human vote share', () => {
   const firstNovel = after([]).guess('Osmira');
   assert.deepEqual(firstNovel, { right: false, score: null, source: 'unavailable', voters: 0, same: null, minVotes: enough });
 

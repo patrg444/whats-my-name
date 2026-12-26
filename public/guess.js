@@ -59,11 +59,6 @@ function resolveResultSource(result) {
     result.voters > 0 &&
     Number.isFinite(result.same)
   ) return 'votes';
-  if (
-    result?.source === 'ai_estimate' &&
-    typeof result.score === 'number' &&
-    Number.isFinite(result.score)
-  ) return 'ai_estimate';
   return 'unavailable';
 }
 
@@ -77,44 +72,37 @@ function make(tagName, className = '', ...content) {
 function renderTopGuesses(result, hasProgress) {
   const topList = Array.isArray(result?.topGuesses) ? result.topGuesses.slice(0, 5) : [];
   const topSource = result?.topGuessesSource;
-  if (topList.length > 0 && (topSource === 'ai_estimate' || topSource === 'votes')) {
-    const titleText = topSource === 'votes'
-      ? `Top 5 community guesses (${result.voters} votes)`
-      : 'AI model top 5 probabilities';
+  if (topList.length > 0 && topSource === 'votes') {
+    const titleText = `Top 5 community guesses (${result.voters} votes)`;
     revealTopTitle.textContent = titleText;
     const items = topList.map((item, idx) => {
       const rank = make('span', 'top-rank', `${idx + 1}.`);
       const topName = make('span', 'top-name', item.name);
-      if (topSource === 'votes') {
-        const countVal = Number.isFinite(item.count) ? item.count : 0;
-        const meta = make('span', 'top-meta', `(${countVal})`);
-        const li = make('li', 'top-item', rank, ' ', topName, ' ', meta);
-        const guessWord = countVal === 1 ? 'guess' : 'guesses';
-        li.setAttribute('aria-label', `${idx + 1}. ${item.name}, ${countVal} ${guessWord}, ${item.percent}%`);
-        return li;
-      }
-      const meta = make('span', 'top-meta', `${item.percent}%`);
+      const countVal = Number.isFinite(item.count) ? item.count : 0;
+      const meta = make('span', 'top-meta', `(${countVal})`);
       const li = make('li', 'top-item', rank, ' ', topName, ' ', meta);
-      li.setAttribute('aria-label', `${idx + 1}. ${item.name}, ${item.percent}%`);
+      const guessWord = countVal === 1 ? 'guess' : 'guesses';
+      li.setAttribute('aria-label', `${idx + 1}. ${item.name}, ${countVal} ${guessWord}, ${item.percent}%`);
       return li;
     });
     revealTopList.replaceChildren(...items);
     revealTopList.hidden = false;
     revealTop.hidden = false;
 
-    const spokenTop = topList.map((item, idx) => (
-      topSource === 'votes' ? `${idx + 1}. ${item.name} (${item.count ?? 0})` : `${idx + 1}. ${item.name} ${item.percent}%`
-    )).join(', ');
+    const spokenTop = topList.map((item, idx) => `${idx + 1}. ${item.name} (${item.count ?? 0})`).join(', ');
     return `${titleText}: ${spokenTop}.`;
   }
 
-  revealTopTitle.textContent = hasProgress
-    ? `Community guesses are still being collected (${result.voters}/${result.minVotes} community votes).`
-    : 'Community guesses are still being collected.';
+  const statusText = hasProgress && result.voters === 0
+    ? `No community votes yet. Scores appear once ${result.minVotes} votes are collected.`
+    : (hasProgress
+      ? `Community guesses are still being collected (${result.voters}/${result.minVotes} community votes).`
+      : 'Community guesses are still being collected.');
+  revealTopTitle.textContent = statusText;
   revealTopList.replaceChildren();
   revealTopList.hidden = true;
   revealTop.hidden = false;
-  return revealTopTitle.textContent;
+  return statusText;
 }
 
 async function checkOwnership(id) {

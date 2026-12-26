@@ -1,7 +1,6 @@
 // Core HTTP application shared by local Node server and Cloudflare Worker + Durable Object.
 import { CONSENT } from '../public/consent.js';
 import { exactKey, isName, written } from '../public/names.js';
-import { ensureProfileAiPriors, topAiGuesses } from './ai.js';
 import {
   DAILY_MODES,
   VALID_MODES,
@@ -101,14 +100,6 @@ export function createApp({
   const keyOf = request => (request.headers.get('Authorization') ?? '').replace(/^Bearer /, '');
   const isReviewer = request => Boolean(reviewKey) && sameSecret(keyOf(request), reviewKey);
 
-  /** A submitted photo only goes to the AI service once it is approved, and only if its owner asked for an estimate. */
-  async function estimate(id) {
-    const imageBytes = ai && votes.aiAllowed(id) ? votes.photoBytes(id) : null;
-    const priors = imageBytes && await ensureProfileAiPriors({ ai, imageBytes, personId: id });
-    if (priors) votes.setProfileAiPriors(id, priors);        // changes nothing if the photo was deleted meanwhile
-    return priors;
-  }
-
   function listPeople(request) {
     const url = new URL(request.url);
     const mode = url.searchParams.get('mode');
@@ -200,20 +191,12 @@ export function createApp({
     if (typeof player !== 'string' || !HEX_32.test(player)) return json({ error: 'No player.' }, 400);
     const person = fullPool().find(one => one.id === id);
     if (!person) return json({ error: 'Nobody by that id.' }, 404);
-    if (person.community && !person.aiPriors) {
-      person.aiPriors = await estimate(id);
-      // The photo may have been removed meanwhile, and nothing about it may be saved after that.
-      if (!fullPool().some(one => one.id === id)) return json({ error: 'Nobody by that id.' }, 404);
-    }
     const result = votes.take({ person, player, by: guessesBy, typed, groupAccents, minVotes });
     let topGuesses = [];
     let topGuessesSource = 'unavailable';
     if (result.source === 'votes') {
       topGuesses = votes.topGuesses?.({ personId: person.id, player, groupAccents, limit: 5 }) ?? [];
       topGuessesSource = 'votes';
-    } else if (result.source === 'ai_estimate') {
-      topGuesses = topAiGuesses({ person, groupAccents, limit: 5 });
-      topGuessesSource = 'ai_estimate';
     }
 
     return json({
@@ -227,7 +210,6 @@ export function createApp({
       same: result.source === 'votes' ? result.same : null,
       topGuesses,
       topGuessesSource,
-      ...(result.source === 'ai_estimate' && { calibrated: false }),
       ...(person.credit && { credit: person.credit })
     });
   }
@@ -288,7 +270,7 @@ export function createApp({
     if (text.length > LONGEST_PROFILE_REQ) return json({ error: 'Too long.' }, 413);
     let body = null;
     try { body = JSON.parse(text); } catch { /* handled below */ }
-    const { ownerToken, name: rawName, alsoRight: rawAliases, plan, imageBase64, aiConsent, mlConsent } = body ?? {};
+    const { ownerToken, name: rawName, alsoRight: rawAliases, plan, imageBase64, mlConsent } = body ?? {};
     if (typeof ownerToken !== 'string' || !HEX_32.test(ownerToken)) return json({ error: 'Invalid owner token.' }, 400);
     if (typeof rawName !== 'string' || rawName.length > LONGEST_GUESS || !isName(rawName)) return json({ error: 'Enter a valid first name.' }, 400);
     if (!['free', 'single', 'monthly'].includes(plan)) return json({ error: 'Choose free, single, or monthly plan.' }, 400);
@@ -309,7 +291,7 @@ export function createApp({
     const alsoRight = parseAliases(rawAliases, name);
     const id = randomProfileId();
     const needsPayment = plan !== 'free' && !(plan === 'single' && votes.useReplacement(ownerToken));
-    votes.saveConsent({ id, version: CONSENT.version, ai: aiConsent === true });
+    votes.saveConsent({ id, version: CONSENT.version, ai: false });
     votes.createProfileDraft({
       id,
       ownerToken,
@@ -356,7 +338,7 @@ export function createApp({
     if (text.length > LONGEST_PROFILE_REQ) return json({ error: 'Too long.' }, 413);
     let body = null;
     try { body = JSON.parse(text); } catch { /* handled below */ }
-    const { ownerToken, name: rawName, alsoRight: rawAliases, imageBase64, aiConsent, mlConsent } = body ?? {};
+    const { ownerToken, name: rawName, alsoRight: rawAliases, imageBase64, mlConsent } = body ?? {};
     if (typeof ownerToken !== 'string' || !HEX_32.test(ownerToken)) return json({ error: 'Invalid owner token.' }, 400);
     if (typeof rawName !== 'string' || rawName.length > LONGEST_GUESS || !isName(rawName)) return json({ error: 'Enter a valid first name.' }, 400);
     if (!agreed(body)) return json({ error: NOT_AGREED }, 400);
@@ -373,7 +355,7 @@ export function createApp({
     const name = written(rawName);
     const alsoRight = parseAliases(rawAliases, name);
     const newId = randomProfileId();
-    votes.saveConsent({ id: newId, version: CONSENT.version, ai: aiConsent === true });
+    votes.saveConsent({ id: newId, version: CONSENT.version, ai: false });
     return json(votes.swapSubscriberPhoto({
       ownerToken,
       newId,
@@ -435,7 +417,6 @@ export function createApp({
     if (typeof id !== 'string' || !/^u_[0-9a-f]{16}$/.test(id)) return json({ error: 'Invalid profile id.' }, 400);
     if (decision === 'approve') {
       if (!votes.approvePhoto(id)) return json({ error: 'This photo is no longer waiting.' }, 404);
-      await estimate(id);
       return json({ id, status: 'active' });
     }
     if (decision !== 'reject' || typeof reason !== 'string' || !Object.hasOwn(REASONS, reason)) return json({ error: 'Approve it, or give one of the reasons.' }, 400);

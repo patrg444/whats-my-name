@@ -95,7 +95,7 @@ function card(photo, live) {
   }
 
   const el = make('article', 'prose-card review-card', image, make('div', 'review-facts',
-    make('div', 'eval-chips', make('span', 'status-chip skip', PLANS[photo.plan] ?? photo.plan), make('span', 'status-chip skip', photo.ai ? 'Wants an AI estimate' : 'No AI estimate')),
+    make('div', 'eval-chips', make('span', 'status-chip skip', PLANS[photo.plan] ?? photo.plan)),
     make('h3', '', photo.name),
     ...(photo.alsoRight.length ? [make('p', 'muted-copy', `Also accepted: ${photo.alsoRight.join(', ')}`)] : []),
     make('p', 'muted-copy', photo.agreedAt ? `Sent ${dayOf(photo.sentAt)}. They confirmed it's their own photo and that they're 18 or older.` : `Sent ${dayOf(photo.sentAt)}, before confirmations were saved.`),

@@ -333,7 +333,6 @@ button:focus-visible, a:focus-visible {
   line-height: 1.2;
 }
 #verdict-pill, #verdict-extra { min-width: 0; overflow-wrap: anywhere; }
-#verdict-band[data-source="ai_estimate"] #verdict-pill { color: #fde68a; }
 #verdict-band[data-source="unavailable"] #verdict-pill { color: #e2dad0; }
 #verdict-extra { font-weight: 600; opacity: 0.94; text-align: right; }
 
