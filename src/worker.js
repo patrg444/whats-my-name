@@ -333,34 +333,43 @@ export class Game {
 
 export default {
   async fetch(request, env) {
+    const isNoindexPath = pathname =>
+      pathname.startsWith('/api/') || /^\/(?:review|results|guess)(?:\.html|\/|$)/.test(pathname);
     const url = new URL(request.url);
-    if (url.hostname === 'www.namemyface.com' && !url.pathname.startsWith('/api/')) {
+    const { pathname } = url;
+    const noindex = isNoindexPath(pathname);
+    const noindexHeaders = noindex ? { ...SECURITY_HEADERS, 'X-Robots-Tag': 'noindex' } : SECURITY_HEADERS;
+
+    if (url.hostname === 'www.namemyface.com' && !pathname.startsWith('/api/')) {
       url.hostname = 'namemyface.com';
       url.protocol = 'https:';
       url.port = '';
-      return Response.redirect(url.toString(), 301);
+      return new Response(null, {
+        status: 301,
+        headers: noindex ? { Location: url.toString(), 'X-Robots-Tag': 'noindex' } : { Location: url.toString() }
+      });
     }
     if (!['GET', 'HEAD', 'POST'].includes(request.method)) {
-      return new Response(null, { status: 405, headers: { ...SECURITY_HEADERS, Allow: 'GET, HEAD, POST' } });
+      return new Response(null, { status: 405, headers: { ...noindexHeaders, Allow: 'GET, HEAD, POST' } });
     }
-    const { pathname } = url;
     if (pathname.startsWith('/api/')) {
       const maxLen = pathname.startsWith('/api/profile/') ? 600_000 : (pathname === '/api/stripe/webhook' ? 65_536 : 10_000);
       const length = Number(request.headers.get('content-length') ?? 0);
       if (length > maxLen) {
         return new Response(JSON.stringify({ error: 'Too long.' }), {
           status: 413,
-          headers: { ...SECURITY_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }
+          headers: { ...noindexHeaders, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }
         });
       }
       const stub = env.GAME.get(env.GAME.idFromName('game'));
       const res = await stub.fetch(request);
       const headers = new Headers(res.headers);
       for (const [k, v] of Object.entries(SECURITY_HEADERS)) if (!headers.has(k)) headers.set(k, v);
+      headers.set('X-Robots-Tag', 'noindex');
       return new Response(res.body, { status: res.status, headers });
     }
     if (request.method === 'POST') {
-      return new Response(null, { status: 405, headers: { ...SECURITY_HEADERS, Allow: 'GET, HEAD' } });
+      return new Response(null, { status: 405, headers: { ...noindexHeaders, Allow: 'GET, HEAD' } });
     }
     if (pathname === '/post-a-photo') {
       return new Response(null, {
@@ -387,6 +396,7 @@ export default {
     const headers = new Headers(assetRes.headers);
     if (isDynamicPage) headers.set('Cache-Control', 'no-store');
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) if (!headers.has(k)) headers.set(k, v);
+    if (noindex) headers.set('X-Robots-Tag', 'noindex');
     return new Response(assetRes.body, { status: assetRes.status, headers });
   }
 };
