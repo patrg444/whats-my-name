@@ -558,6 +558,9 @@ function creditNode(credit) {
     target: '_blank',
     rel: 'noopener noreferrer'
   });
+  // The full credit stays one hover away, so the card itself carries a single link.
+  const full = [credit.by && `Photo: ${credit.by}`, credit.license, credit.edits === 'cropped' && 'Cropped'].filter(Boolean);
+  if (full.length) sourceLink.title = full.join(' · ');
   return make('p', 'card-credit', sourceLink);
 }
 

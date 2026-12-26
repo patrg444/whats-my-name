@@ -768,64 +768,137 @@
   color: var(--btn-fg);
 }
 
-/* Attribution & Licenses fine-print page (/attribution.html) */
+/* Photo attribution page (/attribution.html): who took the portraits, as ruled tables. It names nobody and links to no photo. */
 .attr-header {
   display: grid;
   gap: 8px;
   padding-bottom: 18px;
-  border-bottom: 2px solid var(--border-strong);
+  border-bottom: 2px solid var(--text);
   background-color: var(--bg);
 }
 .attr-header h1 {
   font-family: var(--serif);
-  font-size: 32px;
+  font-size: 34px;
   font-weight: 700;
   line-height: 1.15;
   color: var(--text);
 }
+.attr-lede {
+  color: var(--text);
+  font-family: var(--serif);
+  font-size: 19px;
+  line-height: 1.5;
+}
+.attr-why {
+  display: grid;
+  gap: 8px;
+  padding: 2px 0 2px 16px;
+  border-left: 4px solid var(--red);
+}
+.attr-why h2 {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--text);
+}
+.attr-why p,
+.attr-about {
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1.55;
+}
 .attr-section {
   display: grid;
-  gap: 12px;
+  gap: 10px;
   margin-top: 8px;
+}
+.attr-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  flex-wrap: wrap;
 }
 .attr-section h2 {
   font-family: var(--serif);
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 700;
   color: var(--text);
 }
-.attr-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: grid;
-  gap: 10px;
-}
-.attr-item {
-  display: grid;
-  gap: 6px;
-  padding: 14px 16px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background-color: var(--surface);
-}
-.attr-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
+.attr-count {
   color: var(--muted);
   font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.attr-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 16px;
   line-height: 1.4;
 }
-.attr-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
+.attr-table th {
+  padding: 8px 12px 8px 0;
+  border-bottom: 1.5px solid var(--text);
+  color: var(--muted);
   font-size: 15px;
+  font-weight: 700;
+  text-align: left;
+  vertical-align: bottom;
 }
-.attr-links a {
+.attr-table td {
+  padding: 10px 12px 10px 0;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.attr-table td:first-child {
+  font-weight: 600;
+}
+.attr-table a {
   color: var(--accent);
   font-weight: 600;
+  white-space: nowrap;
+}
+.attr-table .attr-num {
+  padding-right: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.attr-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 24px;
+  margin-top: 8px;
+  padding: 20px 22px;
+  background-color: var(--surface-ink);
+  color: var(--ink-on-dark);
+}
+.attr-ask-copy {
+  flex: 1 1 260px;
+  display: grid;
+  gap: 4px;
+}
+.attr-ask h2 {
+  font-family: var(--serif);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--ink-on-dark);
+}
+.attr-ask p {
+  color: #e2dad0;
+  font-size: 16px;
+  line-height: 1.5;
+}
+.attr-ask .action-link-btn.is-primary,
+.attr-ask .action-link-btn.is-primary:hover {
+  border-color: transparent;
+  background-color: var(--ink-on-dark);
+  color: #1c1917;
 }
 
 @media (max-width: 660px) {
