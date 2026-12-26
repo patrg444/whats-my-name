@@ -8,15 +8,12 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { CONSENT } from '../public/consent.js';
 import { ML_CONSENT_VERSION, sha256Hex } from '../src/evaluation.js';
-import { startServer } from '../src/server.js';
 import { openVotes } from '../src/votes.js';
 import { openDurableVotes } from '../src/worker.js';
 import { exportConsentedSnapshot } from '../tools/export-consented-calibration.js';
-import { openChrome } from './chrome.js';
-import { AGREED, REVIEW_KEY, backends, openSite, photo } from './sites.js';
+import { AGREED, backends, openSite, photo } from './sites.js';
 
 const ROOT = new URL('..', import.meta.url);
-const SAMPLE_FACE_PATH = new URL('../public/faces/c01.jpg', import.meta.url).pathname;
 
 const hexToken = fill => fill.repeat(32);
 const OWNER_A = hexToken('a');
@@ -572,77 +569,5 @@ both('community-votes-only scoring below and at minVotes with zero Workers AI in
     assert.equal(aiCalls, 0);
   } finally {
     site.close();
-  }
-});
-
-test('browser E2E: /evaluate.html unbundled opt-in -> review gate -> /results/:id 1-click consent withdrawal & re-opt-in without deleting portrait', { timeout: 60_000 }, async t => {
-  if (!process.env.CHROME) {
-    t.skip('CHROME not set; run via npm test / tools/run.sh for headless Chrome checks');
-    return;
-  }
-  const server = await startServer({ env: { REVIEW_KEY } });
-  const chrome = await openChrome();
-  const page = await chrome.open(`${server.url}/evaluate.html`, { width: 1280, height: 800 });
-  try {
-    await page.until(() => document.querySelector('#sample-preview img')?.complete);
-
-    // Unchecked by default + aria-describedby points to fine print
-    const initial = await page.run(() => ({
-      checked: document.getElementById('ml-consent-box').checked,
-      describedBy: document.getElementById('ml-consent-box').getAttribute('aria-describedby'),
-      fineprintExists: Boolean(document.getElementById('ml-consent-fineprint'))
-    }));
-    assert.equal(initial.checked, false);
-    assert.equal(initial.describedBy, 'ml-consent-fineprint');
-    assert.equal(initial.fineprintExists, true);
-
-    // Submit with ML opt-in checked
-    await page.ask('DOM.enable');
-    const { root } = await page.ask('DOM.getDocument');
-    const { nodeId } = await page.ask('DOM.querySelector', { nodeId: root.nodeId, selector: '#photo-input' });
-    await page.ask('DOM.setFileInputFiles', { nodeId, files: [SAMPLE_FACE_PATH] });
-    await page.until(() => !document.getElementById('zoom-wrap').hidden);
-    await page.run(() => {
-      const nameEl = document.getElementById('real-name');
-      nameEl.value = 'Sylvan';
-      nameEl.dispatchEvent(new Event('input', { bubbles: true }));
-      document.getElementById('consent-box').click();
-      document.getElementById('ml-consent-box').click();
-    });
-    await page.run(() => document.getElementById('submit-btn').scrollIntoView({ block: 'center', behavior: 'instant' }));
-    await page.click('#submit-btn');
-
-    await page.until(() => !document.getElementById('free-success').hidden);
-    const resultsUrl = await page.run(() => document.getElementById('free-results-url').textContent);
-    const id = resultsUrl.match(/\/results\/(u_[0-9a-f]{16})#key=[0-9a-f]{32}$/)[1];
-
-    // Checkbox resets after submission; review gate keeps export empty until approved
-    assert.equal(await page.run(() => document.getElementById('ml-consent-box').checked), false);
-    assert.equal(server.votes.consentedCalibrationDataset({ minVotes: 0 }).totalConsentedPortraits, 0);
-
-    assert.equal(server.votes.approvePhoto(id), true);
-    assert.equal(server.votes.consentedCalibrationDataset({ minVotes: 0 }).totalConsentedPortraits, 1);
-
-    // Navigate to /results/:id and withdraw ML consent in 1 click without deleting portrait
-    await page.go(resultsUrl);
-    await page.until(() => Boolean(document.querySelector('#results-panel .ml-consent-btn')));
-    assert.equal(await page.run(() => document.querySelector('.ml-status-chip').textContent.trim()), 'ML training: Opted in');
-
-    await page.run(() => document.querySelector('.ml-consent-btn').scrollIntoView({ block: 'center', behavior: 'instant' }));
-    await page.click('.ml-consent-btn');
-    await page.until(() => document.querySelector('.ml-status-chip')?.textContent.trim() === 'ML training: Off');
-    assert.equal(server.votes.consentedCalibrationDataset({ minVotes: 0 }).totalConsentedPortraits, 0);
-    assert.equal(server.votes.profileStatus(id), 'active');
-
-    // Re-opt-in in 1 click on /results/:id
-    await page.run(() => document.querySelector('.ml-consent-btn').scrollIntoView({ block: 'center', behavior: 'instant' }));
-    await page.click('.ml-consent-btn');
-    await page.until(() => document.querySelector('.ml-status-chip')?.textContent.trim() === 'ML training: Opted in');
-    assert.equal(server.votes.consentedCalibrationDataset({ minVotes: 0 }).totalConsentedPortraits, 1);
-    assert.deepEqual(page.errors, []);
-  } finally {
-    await page.close();
-    await chrome.close();
-    await server.close();
   }
 });

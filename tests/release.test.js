@@ -54,6 +54,15 @@ test('each thing that is made up, missing or gives a name away is enough to stop
   ]) assert.equal(check({ ...fine, ...change }).wrong.length, 1, JSON.stringify(change));
 });
 
+test('the site says AI in one place only: one line of small print on the privacy page', () => {
+  const site = new URL('../public/', import.meta.url), said = {};
+  for (const file of readdirSync(site).filter(one => /\.(html|js|css|txt|xml|svg)$/.test(one))) {
+    const found = readFileSync(new URL(file, site), 'utf8').match(/\bAI\b|\bML\b|artificial intelligence|machine.learning|calibrat|(?:ai|ml)-consent/gi);
+    if (found) said[file] = found;
+  }
+  assert.deepEqual(said, { 'privacy.html': ['AI'] });
+});
+
 test('no public/*.html, public/*.js, or src/*.js file contains an em dash (\\u2014)', () => {
   const rootDir = new URL('../', import.meta.url);
   const targets = [

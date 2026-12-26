@@ -375,11 +375,10 @@ test('the review page says so when there is no key on the server yet', inBrowser
 
 test("the owner's pages follow a photo from sending it to approval, or say why it is gone", inBrowser, () => onPages({}, async ({ server, open, waiting, shape }) => {
   const page = await open(`/evaluate.html#key=${OWNER}`);
-  const labels = () => page.run(() => [...document.querySelectorAll('#eval-list .eval-card')].map(card => [card.querySelector('.status-chip:not(.ml-status-chip)').textContent, card.querySelectorAll('button:not(.ml-consent-btn)').length]));
+  const labels = () => page.run(() => [...document.querySelectorAll('#eval-list .eval-card')].map(card => [card.querySelector('.status-chip').textContent, card.querySelectorAll('button').length]));
   const again = async ready => { await press(page, '#refresh-evals'); await page.until(ready); };
   await page.until(() => document.getElementById('monthly-plan').checkVisibility());
-  assert.equal(await page.run(() => document.getElementById('ai-consent-box')), null);
-  assert.equal(await page.run(() => document.getElementById('consent-box').checked || document.getElementById('ml-consent-box').checked), false, 'nothing is ticked for them');
+  assert.equal(await page.run(() => document.getElementById('consent-box').checked), false, 'nothing is ticked for them');
   assert.equal(await page.run(() => document.getElementById('consent-text').textContent.length > 40), true);
 
   await page.run(async picture => {
@@ -398,18 +397,17 @@ test("the owner's pages follow a photo from sending it to approval, or say why i
   await page.until(() => document.getElementById('free-success').checkVisibility() && document.querySelector('#eval-list img')?.naturalWidth === 800);
   assert.match(await says(page, '#free-success h2'), /waiting for approval/);
   assert.deepEqual(await labels(), [['Waiting for approval', 1]], 'there is no link to share yet');
-  assert.equal(await page.run(() => document.getElementById('ml-consent-box').checked), false);
   const { waiting: [mine] } = { waiting: server.votes.photosToCheck('review') };
   assert.deepEqual([mine.name, mine.ai], ['Zebulon', false]);
   await legible(page, 'one waiting');
 
   const results = await open(`/results/${mine.id}#key=${OWNER}`);
   await results.until(() => document.querySelector('#results-panel img')?.naturalWidth === 800);
-  assert.deepEqual(await results.run(() => [...document.querySelectorAll('#results-panel .status-chip:not(.ml-status-chip)')].map(chip => chip.textContent)), ['Waiting for approval', 'Free Community']);
+  assert.deepEqual(await results.run(() => [...document.querySelectorAll('#results-panel .status-chip')].map(chip => chip.textContent)), ['Waiting for approval', 'Free Community']);
   await legible(results, 'results of one waiting');
 
   server.votes.approvePhoto(mine.id);
-  await again(() => document.querySelector('#eval-list .status-chip:not(.ml-status-chip)').textContent.includes('Live'));
+  await again(() => document.querySelector('#eval-list .status-chip').textContent.includes('Live'));
   assert.deepEqual(await labels(), [['● Live in rotation', 2]]);
 
   server.votes.rejectPhoto(mine.id, 'not-you');

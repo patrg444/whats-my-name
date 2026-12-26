@@ -6,7 +6,7 @@ import { STAGES, showPhoto, whyGone } from './photo.js';
 const $ = id => document.getElementById(id);
 const canvas = $('crop-canvas'), ctx = canvas.getContext('2d');
 const frame = $('crop-frame'), photoInput = $('photo-input'), zoomWrap = $('zoom-wrap'), zoomSlider = $('zoom-slider');
-const realNameInput = $('real-name'), aliasesInput = $('also-right'), consentBox = $('consent-box'), mlConsentBox = $('ml-consent-box');
+const realNameInput = $('real-name'), aliasesInput = $('also-right'), consentBox = $('consent-box');
 const formError = $('form-error'), submitBtn = $('submit-btn'), submitLabel = $('submit-label');
 const evalSection = $('my-evaluations'), evalList = $('eval-list'), banner = $('payment-banner'), copyKeyBtn = $('copy-key');
 const planFieldset = $('plan-fieldset'), monthlyPlan = $('monthly-plan'), passPanel = $('pass-panel');
@@ -199,11 +199,6 @@ function renderProfileCard(item) {
     ? 'Unlimited Pass'
     : (item.plan === 'single' ? 'Single Priority' : 'Free Community');
   const planBadge = make('span', 'status-chip skip', planText);
-  const mlBadge = make(
-    'span',
-    `status-chip ${item.mlConsent ? 'estimate' : 'skip'} ml-status-chip`,
-    item.mlConsent ? 'ML training: Opted in' : 'ML training: Off'
-  );
 
   const statsLine = make('p', 'eval-stats',
     `${item.voters} ${item.voters === 1 ? 'stranger guessed' : 'strangers guessed'} · `,
@@ -247,35 +242,6 @@ function renderProfileCard(item) {
   const openResultsLink = make('a', 'action-link-btn', 'Open results page');
   openResultsLink.href = resultsPath;
   actions.push(openResultsLink);
-
-  const mlToggleBtn = make(
-    'button',
-    'secondary small-btn ml-consent-btn',
-    item.mlConsent ? 'Withdraw ML consent' : 'Allow ML training'
-  );
-  mlToggleBtn.type = 'button';
-  mlToggleBtn.addEventListener('click', async () => {
-    mlToggleBtn.disabled = true;
-    try {
-      const res = await fetch('/api/profile/consent', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: item.id, ownerToken: token, mlConsent: !item.mlConsent })
-      });
-      if (!res.ok) throw new Error('Failed');
-      setBanner(
-        !item.mlConsent
-          ? 'Opted in to offline ML score calibration for this portrait.'
-          : 'ML score-calibration consent withdrawn for this portrait.',
-        'info'
-      );
-      if (!await refreshDashboard()) mlToggleBtn.disabled = false;
-    } catch {
-      mlToggleBtn.disabled = false;
-      setBanner('Could not update ML consent right now. Please try again.', 'info');
-    }
-  });
-  actions.push(mlToggleBtn);
 
   const removeBtn = make('button', 'secondary small-btn danger-btn', 'Remove photo');
   removeBtn.type = 'button';
@@ -330,7 +296,7 @@ function renderProfileCard(item) {
     make('div', 'eval-card-head',
       thumb,
       make('div', 'eval-card-meta',
-        make('div', 'eval-chips', make('span', `status-chip ${stage.tone}`, stage.label), planBadge, mlBadge),
+        make('div', 'eval-chips', make('span', `status-chip ${stage.tone}`, stage.label), planBadge),
         make('h3', 'eval-headline', item.headline),
         item.status === 'active' || item.voters ? statsLine : '',
         item.alsoRight.length ? make('p', 'muted-copy', `Also accepted: ${item.alsoRight.join(', ')}`) : ''
@@ -470,7 +436,6 @@ evalForm.addEventListener('submit', async event => {
         plan,
         consent: consentBox.checked,
         consentVersion: CONSENT.version,
-        mlConsent: Boolean(mlConsentBox?.checked),
         imageBase64
       })
     });
@@ -487,7 +452,6 @@ evalForm.addEventListener('submit', async event => {
       realNameInput.value = '';
       aliasesInput.value = '';
       consentBox.checked = false;
-      if (mlConsentBox) mlConsentBox.checked = false;
       await refreshDashboard();
       scrollTo({ top: 0, behavior: 'smooth' });
       return;
