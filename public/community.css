@@ -147,13 +147,13 @@ button.danger-btn:hover {
 .studio-pill {
   display: inline-flex;
   align-items: center;
-  padding: 5px 11px;
-  border-radius: 999px;
+  padding: 4px 9px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border);
-  background-color: var(--surface-muted);
+  background-color: var(--surface-sunken);
   color: var(--text);
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -192,8 +192,8 @@ button.danger-btn:hover {
   content: "";
   position: absolute;
   inset: 14px;
-  border: 1px dashed rgba(226, 232, 240, 0.24);
-  border-radius: var(--radius-sm);
+  border: 1px dashed var(--border-strong);
+  border-radius: 2px;
   pointer-events: none;
 }
 #crop-canvas {
@@ -210,8 +210,8 @@ button.danger-btn:hover {
   justify-content: center;
   gap: 6px;
   padding: 20px;
-  background-color: var(--stage-bg);
-  color: #f8fafc;
+  background-color: var(--surface-sunken);
+  color: var(--text);
   text-align: center;
   pointer-events: none;
 }
@@ -219,13 +219,13 @@ button.danger-btn:hover {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 52px;
-  height: 52px;
+  width: 48px;
+  height: 48px;
   margin-bottom: 4px;
-  border-radius: 14px;
-  background-color: #1e293b;
-  border: 1px solid #334155;
-  color: #f8fafc;
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
 }
 .crop-icon svg {
   fill: none;
@@ -235,11 +235,11 @@ button.danger-btn:hover {
   stroke-linejoin: round;
 }
 .crop-prompt-title {
-  color: #f8fafc;
+  color: var(--text);
   font: 700 17px/1.25 var(--display);
 }
 .crop-prompt-sub {
-  color: #cbd5e1;
+  color: var(--muted);
   font-size: 15px;
   line-height: 1.35;
 }
@@ -322,7 +322,7 @@ button.danger-btn:hover {
   justify-content: center;
   width: 18px;
   height: 18px;
-  border-radius: 999px;
+  border-radius: 2px;
   background-color: var(--surface);
   border: 1px solid var(--border-strong);
   color: var(--text);
@@ -337,58 +337,45 @@ button.danger-btn:hover {
   gap: 16px;
 }
 .mini-tag {
-  padding: 0 10px 10px;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--border-strong);
-  background-color: var(--console-head);
-  box-shadow: var(--shadow-sm);
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 .mini-tag .mini-hello {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 9px 8px 7px;
-  color: #e2e8f0;
+  display: block;
+  padding: 0;
+  color: var(--text);
   font-size: 15px;
-  font-weight: 600;
-}
-.mini-hello b {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: 6px;
-  background-color: #2563eb;
-  color: #ffffff;
-  font-size: 15px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
+  font-weight: 700;
 }
 .mini-body {
-  border-radius: 10px;
-  background-color: #ffffff;
+  border-radius: var(--radius-md);
+  background-color: transparent;
 }
 #real-name {
   display: block;
   width: 100%;
-  height: 54px;
+  height: 48px;
   padding: 0 12px;
-  border: 2px solid transparent;
-  border-radius: 10px;
-  background-color: #ffffff;
-  color: #0f172a;
-  font: 700 25px/1.2 var(--write);
-  text-align: center;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-sunken);
+  color: var(--text);
+  font: 600 18px/1.2 var(--font);
+  text-align: left;
 }
 #real-name::placeholder {
-  color: #526075;
+  color: var(--muted);
   font-family: var(--font);
-  font-size: 17px;
-  font-weight: 500;
+  font-size: 16px;
+  font-weight: 400;
 }
 #real-name:focus {
   outline: none;
-  border-color: #2563eb;
+  border-color: var(--text);
+  background-color: var(--surface);
 }
 
 .field-group {
@@ -516,10 +503,10 @@ button.danger-btn:hover {
 .sample-eyebrow {
   display: inline-flex;
   align-items: center;
-  padding: 4px 10px;
+  padding: 3px 8px;
   border: 1px solid var(--border-strong);
-  border-radius: 999px;
-  background-color: var(--surface-muted);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-sunken);
   color: var(--text);
   font-size: 12.5px;
   font-weight: 700;
@@ -608,8 +595,8 @@ button.danger-btn:hover {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 1px 7px;
-  border-radius: 999px;
+  padding: 1px 6px;
+  border-radius: 2px;
   background-color: var(--right-bg);
   color: var(--right-fg);
   font-size: 12.5px;
@@ -629,17 +616,17 @@ button.danger-btn:hover {
 .rank-meter {
   display: block;
   width: 100%;
-  height: 6px;
-  border-radius: 999px;
+  height: 5px;
+  border-radius: 1px;
   background-color: var(--surface-muted);
   overflow: hidden;
 }
-.rank-row.is-top .rank-meter { height: 8px; }
+.rank-row.is-top .rank-meter { height: 6px; }
 .rank-fill {
   display: block;
   width: var(--bar-w, 0%);
   height: 100%;
-  border-radius: 999px;
+  border-radius: 1px;
   background-color: var(--muted);
 }
 .rank-row.is-top .rank-fill { background-color: var(--red); }
@@ -1047,18 +1034,18 @@ button.danger-btn:hover {
   align-content: start;
   padding: 16px 18px;
   border-radius: var(--radius-md);
-  border: 1px solid #2d3a52;
-  background-color: #162033;
+  border: 1px solid #2e2e2c;
+  background-color: #20201f;
   color: var(--ink-on-dark);
 }
 .removal-path-num {
   display: inline-flex;
   align-self: start;
   width: fit-content;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background-color: #25334d;
-  color: #f8fafc;
+  padding: 2px 7px;
+  border-radius: 2px;
+  background-color: #2e2e2c;
+  color: #f2f2ef;
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.03em;
@@ -1228,9 +1215,10 @@ button.danger-btn:hover {
 .attr-count {
   display: inline-flex;
   align-items: center;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background-color: var(--surface-muted);
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background-color: var(--surface-sunken);
   color: var(--text);
   font-size: 13px;
   font-weight: 700;
@@ -1301,8 +1289,8 @@ button.danger-btn:hover {
 .attr-ask .action-link-btn.is-primary,
 .attr-ask .action-link-btn.is-primary:hover {
   border-color: transparent;
-  background-color: #ffffff;
-  color: #0f172a;
+  background-color: #f2f2ef;
+  color: #141413;
 }
 
 @media (max-width: 720px) {
