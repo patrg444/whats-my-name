@@ -22,7 +22,7 @@ const TYPES = {
   '.woff2': 'font/woff2'
 };
 const HEADERS = {
-  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Robots-Tag': 'noindex', 'Cache-Control': 'no-store'
 };
 
@@ -92,18 +92,19 @@ export async function startServer({ port = 0, host, env = {}, deck = madeUp } = 
 
   async function answer(req, res) {
     if (!['GET', 'HEAD', 'POST'].includes(req.method)) { res.writeHead(405, { ...HEADERS, Allow: 'GET, HEAD, POST' }).end(); return; }
-    const { pathname } = new URL(req.url, 'http://localhost');
+    const { pathname, search } = new URL(req.url, 'http://localhost');
     if (pathname.startsWith('/api/')) {
-      const body = req.method === 'POST' ? await readBody(req) : undefined;
+      const limit = pathname.startsWith('/api/profile/') ? 600_000 : (pathname === '/api/stripe/webhook' ? 65_536 : 10_000);
+      const body = req.method === 'POST' ? await readBody(req, limit) : undefined;
       if (body === null) {
         res.writeHead(413, { ...HEADERS, 'Content-Type': 'application/json; charset=utf-8', Connection: 'close' }).end(JSON.stringify({ error: 'Too long.' }));
         return;
       }
-      const response = await app(new Request(`http://localhost${pathname}`, { method: req.method, headers: req.headers, body }));
-      const headers = Object.fromEntries(response.headers);
-      const text = req.method === 'HEAD' ? undefined : await response.text();
+      const response = await app(new Request(`http://localhost${pathname}${search}`, { method: req.method, headers: req.headers, body }));
+      const headers = { ...HEADERS, ...Object.fromEntries(response.headers) };
+      const payload = req.method === 'HEAD' ? undefined : Buffer.from(await response.arrayBuffer());
       if (req.method === 'HEAD') await response.body?.cancel();
-      res.writeHead(response.status, headers).end(text);
+      res.writeHead(response.status, headers).end(payload);
       return;
     }
     const page = site.get(pathname);

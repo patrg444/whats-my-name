@@ -1,33 +1,52 @@
-// Every guess, kept in a small database. Rows are added and never changed.
+// Local Node SQLite storage for guesses and paid community photo-evaluation profiles.
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { exactKey, looseKey } from '../public/names.js';
+import { summarizeProfileEvaluation } from './evaluation.js';
 import { score } from './score.js';
 
-const TABLE = `
+const SCHEMA = `
   CREATE TABLE IF NOT EXISTS guesses (
-    number INTEGER PRIMARY KEY AUTOINCREMENT,              -- the order they came in
-    time TEXT NOT NULL,                                    -- in UTC
+    number INTEGER PRIMARY KEY AUTOINCREMENT,
+    time TEXT NOT NULL,
     person TEXT NOT NULL,
     player TEXT NOT NULL,
-    guessed_by TEXT NOT NULL,                              -- player, owner, ai or test
-    typed TEXT NOT NULL,                                   -- exactly as typed, so that votes can be grouped another way later
+    guessed_by TEXT NOT NULL,
+    typed TEXT NOT NULL,
     exact TEXT NOT NULL,
     loose TEXT NOT NULL,
-    vote INTEGER NOT NULL,                                 -- 1 for a player's first guess at this person
+    vote INTEGER NOT NULL,
     is_right INTEGER NOT NULL,
     score REAL
   );
-  CREATE UNIQUE INDEX IF NOT EXISTS one_vote_each ON guesses (person, player) WHERE vote = 1;`;
+  CREATE UNIQUE INDEX IF NOT EXISTS one_vote_each ON guesses (person, player) WHERE vote = 1;
+
+  CREATE TABLE IF NOT EXISTS profiles (
+    id TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    owner_token TEXT NOT NULL,
+    name TEXT NOT NULL,
+    also_right TEXT NOT NULL DEFAULT '[]',
+    plan TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    image_jpeg BLOB NOT NULL,
+    stripe_session_id TEXT,
+    stripe_customer_id TEXT,
+    stripe_subscription_id TEXT
+  );
+  CREATE INDEX IF NOT EXISTS profiles_owner_idx ON profiles (owner_token);
+  CREATE INDEX IF NOT EXISTS profiles_status_idx ON profiles (status);
+`;
 
 export function openVotes(file = ':memory:') {
   if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec('PRAGMA busy_timeout = 5000;');
   if (file !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
-  db.exec(TABLE);
-  // Everybody else's votes on this person, right and wrong. The player's own is left out.
+  db.exec(SCHEMA);
+
   const others = column => db.prepare(`SELECT COUNT(*) AS voters, COALESCE(SUM(${column} = ?), 0) AS same
     FROM guesses WHERE vote = 1 AND person = ? AND player <> ?`);
   const tally = { exact: others('exact'), loose: others('loose') };
@@ -35,8 +54,27 @@ export function openVotes(file = ':memory:') {
   const add = db.prepare(`INSERT INTO guesses (time, person, player, guessed_by, typed, exact, loose, vote, is_right, score)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
 
+  const insertProfile = db.prepare(`INSERT INTO profiles
+    (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const findActiveProfiles = db.prepare(`
+    SELECT p.id, p.name, p.also_right, p.plan, p.status, p.created_at,
+           (SELECT COUNT(*) FROM guesses g WHERE g.person = p.id AND g.vote = 1) AS vote_count
+    FROM profiles p
+    WHERE p.status = 'active'
+    ORDER BY vote_count ASC, p.created_at DESC
+  `);
+  const findPhoto = db.prepare(`SELECT image_jpeg FROM profiles WHERE id = ? AND status IN ('active', 'pending', 'paused')`);
+  const findByOwner = db.prepare(`SELECT id, created_at, updated_at, name, also_right, plan, status, stripe_subscription_id
+    FROM profiles WHERE owner_token = ? AND status <> 'removed' ORDER BY created_at DESC`);
+  const votesForPerson = db.prepare(`SELECT typed, exact, loose FROM guesses WHERE person = ? AND vote = 1 ORDER BY number ASC`);
+  const activateStmt = db.prepare(`UPDATE profiles
+    SET status = 'active', updated_at = ?, stripe_session_id = ?, stripe_customer_id = COALESCE(?, stripe_customer_id), stripe_subscription_id = COALESCE(?, stripe_subscription_id)
+    WHERE id = ? AND status <> 'removed'`);
+  const pauseBySubStmt = db.prepare(`UPDATE profiles SET status = 'paused', updated_at = ? WHERE stripe_subscription_id = ? AND status = 'active'`);
+  const removeOwnerStmt = db.prepare(`UPDATE profiles SET status = 'removed', updated_at = ? WHERE id = ? AND owner_token = ?`);
+
   return {
-    /** Counts the earlier votes, scores the guess and saves it, as one step. So however many arrive together, each is scored on its own. */
     take({ person, player, by, typed, groupAccents, minVotes }) {
       const exact = exactKey(typed), loose = looseKey(typed);
       db.exec('BEGIN IMMEDIATE');
@@ -52,6 +90,83 @@ export function openVotes(file = ':memory:') {
         throw error;
       }
     },
+
+    createProfileDraft({ id, ownerToken, name, alsoRight, plan, imageBytes, status = 'pending' }) {
+      const now = new Date().toISOString();
+      insertProfile.run(id, now, now, ownerToken, name, JSON.stringify(alsoRight), plan, status, imageBytes);
+      return { id, status, createdAt: now };
+    },
+
+    swapSubscriberPhoto({ ownerToken, newId, name, alsoRight, imageBytes }) {
+      const existing = findByOwner.all(ownerToken).find(row => row.plan === 'monthly' && row.status === 'active');
+      if (!existing) return null;
+      const now = new Date().toISOString();
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.prepare(`UPDATE profiles SET status = 'paused', updated_at = ? WHERE id = ?`).run(now, existing.id);
+        db.prepare(`INSERT INTO profiles
+          (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg, stripe_subscription_id)
+          VALUES (?, ?, ?, ?, ?, ?, 'monthly', 'active', ?, ?)`)
+          .run(newId, now, now, ownerToken, name, JSON.stringify(alsoRight), imageBytes, existing.stripe_subscription_id);
+        db.exec('COMMIT');
+        return { id: newId, status: 'active' };
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+    },
+
+    activateProfile({ id, sessionId, customerId = null, subscriptionId = null }) {
+      const info = activateStmt.run(new Date().toISOString(), sessionId, customerId, subscriptionId, id);
+      return info.changes > 0;
+    },
+
+    pauseSubscription(subscriptionId) {
+      if (!subscriptionId) return false;
+      return pauseBySubStmt.run(new Date().toISOString(), subscriptionId).changes > 0;
+    },
+
+    removeProfile({ id, ownerToken }) {
+      return removeOwnerStmt.run(new Date().toISOString(), id, ownerToken).changes > 0;
+    },
+
+    photoBytes(id) {
+      const row = findPhoto.get(id);
+      return row ? new Uint8Array(row.image_jpeg) : null;
+    },
+
+    activeProfiles() {
+      return findActiveProfiles.all().map(row => ({
+        id: row.id,
+        cleared: true,
+        name: row.name,
+        alsoRight: JSON.parse(row.also_right || '[]'),
+        face: `/api/photo/${row.id}.jpg`,
+        alt: 'Community portrait submitted for first-name evaluation',
+        width: 800,
+        height: 1000,
+        community: true
+      }));
+    },
+
+    ownerEvaluations(ownerToken, groupAccents = true) {
+      return findByOwner.all(ownerToken).map(row => {
+        const voteRows = votesForPerson.all(row.id);
+        return summarizeProfileEvaluation({
+          profile: {
+            id: row.id,
+            name: row.name,
+            alsoRight: JSON.parse(row.also_right || '[]'),
+            plan: row.plan,
+            status: row.status,
+            createdAt: row.created_at
+          },
+          voteRows,
+          groupAccents
+        });
+      });
+    },
+
     all: () => db.prepare('SELECT * FROM guesses ORDER BY number').all().map(row => ({ ...row })),
     close: () => db.close()
   };

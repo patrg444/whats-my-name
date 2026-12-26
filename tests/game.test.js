@@ -32,7 +32,7 @@ function game(title, look, play, options) {
   });
 }
 
-const started = page => page.until(() => document.querySelector('#photo img')?.complete || document.getElementById('trouble').checkVisibility());
+const started = page => page.until(() => document.querySelector('#photo img')?.complete || document.getElementById('trouble')?.checkVisibility());
 const upNow = (page, person) => page.until(face => document.querySelector('#photo img')?.getAttribute('src') === face && document.getElementById('tag').dataset.mode === 'guess', person.face);
 const revealed = (page, mode) => page.until(expected => document.getElementById('tag').dataset.mode === expected, mode);
 const sent = page => page.sent.filter(({ path }) => path === '/api/guess').map(({ body }) => JSON.parse(body).guess);

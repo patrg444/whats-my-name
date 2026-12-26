@@ -61,7 +61,7 @@ export function faults() {
     if (!text.textContent.trim() || !visible(element)) continue;
     const range = document.createRange();
     range.selectNodeContents(text);
-    const minPx = element.closest('.keycap, .status-chip, .foot-link, .end-brand, .card-credit') ? 12.5 : 15;
+    const minPx = element.closest('.keycap, .status-chip, .foot-link, .foot-sep, .end-brand, .card-credit') ? 12.5 : 15;
     say(parseFloat(getComputedStyle(element).fontSize) < minPx, `"${text.textContent}" is smaller than ${minPx} px`);
     const box = element.closest('button, #tag, .card, .recap, #end, #trouble');
     say(box && !inside(place(range), place(box), 1.5), `"${text.textContent}" (${round(place(range))}) sticks out of ${box?.id || box?.className} (${box && round(place(box))})`);

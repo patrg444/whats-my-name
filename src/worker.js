@@ -1,13 +1,14 @@
 // Cloudflare Worker + SQLite-backed Durable Object entrypoint.
-// Serves static assets from public/ via env.ASSETS and scores/persists guesses in one strongly-consistent SQLite Durable Object.
+// Serves static assets from public/ via env.ASSETS and scores/persists guesses & paid photo evaluations in one SQLite Durable Object.
 import { exactKey, looseKey } from '../public/names.js';
 import { createApp } from './app.js';
+import { summarizeProfileEvaluation } from './evaluation.js';
 import { madeUp } from './people.js';
 import { score } from './score.js';
 import { readSettings } from './settings.js';
 
 const SECURITY_HEADERS = {
-  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'same-origin'
 };
@@ -27,6 +28,23 @@ function openDurableVotes(storage) {
     score REAL
   )`);
   storage.sql.exec('CREATE UNIQUE INDEX IF NOT EXISTS one_vote_each ON guesses (person, player) WHERE vote = 1');
+
+  storage.sql.exec(`CREATE TABLE IF NOT EXISTS profiles (
+    id TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    owner_token TEXT NOT NULL,
+    name TEXT NOT NULL,
+    also_right TEXT NOT NULL DEFAULT '[]',
+    plan TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    image_jpeg BLOB NOT NULL,
+    stripe_session_id TEXT,
+    stripe_customer_id TEXT,
+    stripe_subscription_id TEXT
+  )`);
+  storage.sql.exec('CREATE INDEX IF NOT EXISTS profiles_owner_idx ON profiles (owner_token)');
+  storage.sql.exec('CREATE INDEX IF NOT EXISTS profiles_status_idx ON profiles (status)');
 
   return {
     take({ person, player, by, typed, groupAccents, minVotes }) {
@@ -54,6 +72,111 @@ function openDurableVotes(storage) {
         return result;
       });
     },
+
+    createProfileDraft({ id, ownerToken, name, alsoRight, plan, imageBytes, status = 'pending' }) {
+      const now = new Date().toISOString();
+      storage.sql.exec(
+        `INSERT INTO profiles (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        id, now, now, ownerToken, name, JSON.stringify(alsoRight), plan, status, imageBytes.buffer.slice(imageBytes.byteOffset, imageBytes.byteOffset + imageBytes.byteLength)
+      );
+      return { id, status, createdAt: now };
+    },
+
+    swapSubscriberPhoto({ ownerToken, newId, name, alsoRight, imageBytes }) {
+      const rows = storage.sql.exec(
+        `SELECT id, stripe_subscription_id FROM profiles WHERE owner_token = ? AND plan = 'monthly' AND status = 'active' ORDER BY created_at DESC LIMIT 1`,
+        ownerToken
+      ).toArray();
+      if (!rows.length) return null;
+      const existing = rows[0];
+      const now = new Date().toISOString();
+      return storage.transactionSync(() => {
+        storage.sql.exec(`UPDATE profiles SET status = 'paused', updated_at = ? WHERE id = ?`, now, existing.id);
+        storage.sql.exec(
+          `INSERT INTO profiles (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg, stripe_subscription_id)
+           VALUES (?, ?, ?, ?, ?, ?, 'monthly', 'active', ?, ?)`,
+          newId, now, now, ownerToken, name, JSON.stringify(alsoRight),
+          imageBytes.buffer.slice(imageBytes.byteOffset, imageBytes.byteOffset + imageBytes.byteLength),
+          existing.stripe_subscription_id ?? null
+        );
+        return { id: newId, status: 'active' };
+      });
+    },
+
+    activateProfile({ id, sessionId, customerId = null, subscriptionId = null }) {
+      const found = storage.sql.exec(`SELECT id FROM profiles WHERE id = ? AND status <> 'removed'`, id).toArray();
+      if (!found.length) return false;
+      storage.sql.exec(
+        `UPDATE profiles
+         SET status = 'active', updated_at = ?, stripe_session_id = ?, stripe_customer_id = COALESCE(?, stripe_customer_id), stripe_subscription_id = COALESCE(?, stripe_subscription_id)
+         WHERE id = ? AND status <> 'removed'`,
+        new Date().toISOString(), sessionId, customerId, subscriptionId, id
+      );
+      return true;
+    },
+
+    pauseSubscription(subscriptionId) {
+      if (!subscriptionId) return false;
+      storage.sql.exec(`UPDATE profiles SET status = 'paused', updated_at = ? WHERE stripe_subscription_id = ? AND status = 'active'`, new Date().toISOString(), subscriptionId);
+      return true;
+    },
+
+    removeProfile({ id, ownerToken }) {
+      const found = storage.sql.exec(`SELECT id FROM profiles WHERE id = ? AND owner_token = ? AND status <> 'removed'`, id, ownerToken).toArray();
+      if (!found.length) return false;
+      storage.sql.exec(`UPDATE profiles SET status = 'removed', updated_at = ? WHERE id = ? AND owner_token = ?`, new Date().toISOString(), id, ownerToken);
+      return true;
+    },
+
+    photoBytes(id) {
+      const rows = storage.sql.exec(`SELECT image_jpeg FROM profiles WHERE id = ? AND status IN ('active', 'pending', 'paused')`, id).toArray();
+      if (!rows.length || !rows[0].image_jpeg) return null;
+      return new Uint8Array(rows[0].image_jpeg);
+    },
+
+    activeProfiles() {
+      return storage.sql.exec(`
+        SELECT p.id, p.name, p.also_right, p.plan, p.status, p.created_at,
+               (SELECT COUNT(*) FROM guesses g WHERE g.person = p.id AND g.vote = 1) AS vote_count
+        FROM profiles p
+        WHERE p.status = 'active'
+        ORDER BY vote_count ASC, p.created_at DESC
+      `).toArray().map(row => ({
+        id: row.id,
+        cleared: true,
+        name: row.name,
+        alsoRight: JSON.parse(row.also_right || '[]'),
+        face: `/api/photo/${row.id}.jpg`,
+        alt: 'Community portrait submitted for first-name evaluation',
+        width: 800,
+        height: 1000,
+        community: true
+      }));
+    },
+
+    ownerEvaluations(ownerToken, groupAccents = true) {
+      const rows = storage.sql.exec(
+        `SELECT id, created_at, updated_at, name, also_right, plan, status FROM profiles WHERE owner_token = ? AND status <> 'removed' ORDER BY created_at DESC`,
+        ownerToken
+      ).toArray();
+      return rows.map(row => {
+        const voteRows = storage.sql.exec(`SELECT typed, exact, loose FROM guesses WHERE person = ? AND vote = 1 ORDER BY number ASC`, row.id).toArray();
+        return summarizeProfileEvaluation({
+          profile: {
+            id: row.id,
+            name: row.name,
+            alsoRight: JSON.parse(row.also_right || '[]'),
+            plan: row.plan,
+            status: row.status,
+            createdAt: row.created_at
+          },
+          voteRows,
+          groupAccents
+        });
+      });
+    },
+
     all: () => storage.sql.exec('SELECT * FROM guesses ORDER BY number').toArray().map(r => ({ ...r }))
   };
 }
@@ -82,8 +205,9 @@ export default {
     }
     const { pathname } = new URL(request.url);
     if (pathname.startsWith('/api/')) {
+      const maxLen = pathname.startsWith('/api/profile/') ? 600_000 : (pathname === '/api/stripe/webhook' ? 65_536 : 10_000);
       const length = Number(request.headers.get('content-length') ?? 0);
-      if (length > 10_000) {
+      if (length > maxLen) {
         return new Response(JSON.stringify({ error: 'Too long.' }), {
           status: 413,
           headers: { ...SECURITY_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }

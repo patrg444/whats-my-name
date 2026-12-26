@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Evaluate Your Photo · What's My Name?</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/evaluate.js"></script>
+</head>
+<body>
+<main class="eval-page">
+  <nav class="page-nav eval-nav" aria-label="Site">
+    <a class="back-link" href="/">← Play the game</a>
+    <button id="copy-key" class="secondary small-btn" type="button" hidden>Copy private dashboard link</button>
+  </nav>
+
+  <div id="payment-banner" class="banner" role="status" hidden></div>
+
+  <section id="my-evaluations" hidden>
+    <header class="section-head">
+      <div>
+        <h2>Your Name-Evaluation Dashboard</h2>
+        <p class="muted-copy">Live breakdown of the first names strangers guess when they see your portrait.</p>
+      </div>
+      <button id="refresh-evals" class="secondary small-btn" type="button">Refresh</button>
+    </header>
+    <div id="eval-list" class="eval-list"></div>
+  </section>
+
+  <section class="prose-card builder-card" id="builder-section">
+    <header class="builder-head">
+      <p class="end-brand">Photo Name Evaluation</p>
+      <h1 id="builder-title">What do strangers think your name is?</h1>
+      <p class="muted-copy" id="builder-lede">Frame your portrait, enter your real first name, and put your face into priority live rotation to discover which names people associate with you.</p>
+    </header>
+
+    <form id="eval-form" novalidate>
+      <div class="cropper-grid">
+        <div class="cropper-col">
+          <div id="crop-frame" class="crop-frame" tabindex="0" aria-label="Portrait crop area">
+            <canvas id="crop-canvas" width="800" height="1000"></canvas>
+            <div id="crop-empty" class="crop-empty">
+              <p><strong>1. Choose a portrait photo</strong></p>
+              <p class="muted-copy">Drag to position · 4:5 portrait frame</p>
+            </div>
+          </div>
+
+          <div class="crop-controls">
+            <label class="secondary file-btn" for="photo-input">
+              <span id="file-btn-label">Choose photo…</span>
+            </label>
+            <input id="photo-input" type="file" accept="image/jpeg,image/png,image/webp,image/avif" hidden>
+
+            <label class="zoom-row" id="zoom-wrap" hidden>
+              <span>Zoom</span>
+              <input id="zoom-slider" type="range" min="1" max="3" step="0.02" value="1">
+            </label>
+          </div>
+        </div>
+
+        <div class="fields-col">
+          <div class="mini-tag">
+            <p class="mini-hello"><b>HELLO</b> <span>my real name is</span></p>
+            <div class="mini-body">
+              <input id="real-name" type="text" maxlength="40" placeholder="Your real first name…" aria-label="Your real first name" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" required>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="also-right">Nicknames or alternate spellings to count as right <span class="optional">(optional)</span></label>
+            <input id="also-right" class="text-input" type="text" maxlength="120" placeholder="e.g. Mike, Mikey" autocomplete="off" autocapitalize="words">
+          </div>
+
+          <fieldset class="plan-picker" id="plan-fieldset">
+            <legend>Select evaluation pass</legend>
+            <label class="plan-card" data-plan="single">
+              <input type="radio" name="plan" value="single" checked>
+              <div class="plan-info">
+                <div class="plan-top">
+                  <strong>Single Photo Evaluation</strong>
+                  <span class="plan-price">$5 <small>one-time</small></span>
+                </div>
+                <p>Enters this portrait into priority rotation with a permanent live breakdown of every first name guessed.</p>
+              </div>
+            </label>
+
+            <label class="plan-card" data-plan="monthly">
+              <input type="radio" name="plan" value="monthly">
+              <div class="plan-info">
+                <div class="plan-top">
+                  <strong>Unlimited Profile Pass</strong>
+                  <span class="plan-price">$12 <small>/ month</small></span>
+                </div>
+                <p>Swap and test unlimited photos anytime (different outfits, glasses, hairstyles) with separate reports for each look.</p>
+              </div>
+            </label>
+          </fieldset>
+
+          <label class="consent-row">
+            <input id="consent-box" type="checkbox">
+            <span>This is a photo of me, I am 18 or older, and I consent to players guessing my first name. I can remove it anytime.</span>
+          </label>
+
+          <p id="form-error" class="form-error" role="alert" hidden></p>
+
+          <button id="submit-btn" class="primary full-btn" type="submit">
+            <span id="submit-label">Continue to Stripe Checkout →</span>
+          </button>
+        </div>
+      </div>
+    </form>
+  </section>
+
+  <footer class="end-foot">
+    <a class="foot-link" href="/privacy.html">Privacy &amp; photo removal</a>
+  </footer>
+</main>
+</body>
+</html>

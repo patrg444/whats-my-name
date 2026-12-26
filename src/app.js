@@ -1,38 +1,232 @@
-// The two things the page asks for: who is in the game, and what a guess gets.
-import { isName, written } from '../public/names.js';
+// Core HTTP application shared by local Node server and Cloudflare Worker + Durable Object.
+import { exactKey, isName, written } from '../public/names.js';
 import { whole } from './score.js';
+import { verifyStripeWebhook } from './stripe.js';
 
-const LONGEST_GUESS = 40, LONGEST_REQUEST = 1_000;
+const LONGEST_GUESS = 40, LONGEST_GUESS_REQ = 1_000, LONGEST_PROFILE_REQ = 550_000, MAX_JPEG_BYTES = 350_000;
+const HEX_32 = /^[0-9a-f]{32}$/;
 
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), {
-  status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...headers }
+  status,
+  headers: {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    ...headers
+  }
 });
 
-export function createApp({ people: all, sample, votes, settings: { minVotes, groupAccents, guessesBy } }) {
-  const people = all.filter(({ cleared }) => cleared === true);
-  // The page has this before any guess. Every field is picked by name, so nothing else about a person can come along.
-  const everyone = { sample, people: people.map(({ id, face, alt, width, height }) => ({ id, face, alt, width, height })) };
+function randomProfileId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  return `u_${[...bytes].map(b => b.toString(16).padStart(2, '0')).join('')}`;
+}
+
+function decodeJpegBase64(dataUrlOrBase64) {
+  if (typeof dataUrlOrBase64 !== 'string') return null;
+  const clean = dataUrlOrBase64.replace(/^data:image\/jpeg;base64,/i, '').trim();
+  if (!clean || clean.length > 500_000 || !/^[A-Za-z0-9+/=]+$/.test(clean)) return null;
+  try {
+    const bin = atob(clean);
+    if (bin.length < 64 || bin.length > MAX_JPEG_BYTES) return null;
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    // Verify SOI JPEG magic bytes FF D8 FF
+    if (bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) return null;
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
+function parseAliases(raw, mainName) {
+  const list = Array.isArray(raw) ? raw : (typeof raw === 'string' ? raw.split(/[,\u060C\u3001\uFF0C]/) : []);
+  const seen = new Set([exactKey(mainName)]);
+  const accepted = [];
+  for (const item of list) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed || trimmed.length > LONGEST_GUESS || !isName(trimmed)) continue;
+    const key = exactKey(trimmed);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    accepted.push(written(trimmed));
+    if (accepted.length >= 8) break;
+  }
+  return accepted;
+}
+
+export function createApp({
+  people: all,
+  sample,
+  votes,
+  settings: {
+    minVotes,
+    groupAccents,
+    guessesBy,
+    stripeSingleUrl = '',
+    stripeMonthlyUrl = '',
+    stripeWebhookSecret = ''
+  }
+}) {
+  const basePeople = all.filter(({ cleared }) => cleared === true);
+  const fullPool = () => [...(votes.activeProfiles?.() ?? []), ...basePeople];
+
+  function listPeople() {
+    const pool = fullPool();
+    return json({
+      sample,
+      people: pool.map(({ id, face, alt, width, height }) => ({ id, face, alt, width, height }))
+    });
+  }
 
   async function guess(request) {
-    // Other websites can make a visitor's browser send plain text or a form here, but not JSON. So they cannot vote for their visitors.
     if (!/^application\/json\b/i.test(request.headers.get('Content-Type') ?? '')) return json({ error: 'Send JSON.' }, 415);
     const text = await request.text();
-    if (text.length > LONGEST_REQUEST) return json({ error: 'Too long.' }, 413);
+    if (text.length > LONGEST_GUESS_REQ) return json({ error: 'Too long.' }, 413);
     let asked = null;
     try { asked = JSON.parse(text); } catch { /* handled below */ }
     const { person: id, player, guess: typed } = asked ?? {};
     if (typeof typed !== 'string' || typed.length > LONGEST_GUESS || !isName(typed)) return json({ error: 'No name.' }, 400);
-    if (typeof player !== 'string' || !/^[0-9a-f]{32}$/.test(player)) return json({ error: 'No player.' }, 400);
-    const person = people.find(one => one.id === id);
+    if (typeof player !== 'string' || !HEX_32.test(player)) return json({ error: 'No player.' }, 400);
+    const person = fullPool().find(one => one.id === id);
     if (!person) return json({ error: 'Nobody by that id.' }, 404);
     const { right, score } = votes.take({ person, player, by: guessesBy, typed, groupAccents, minVotes });
     return json({ guess: written(typed), name: person.name, right, score: whole(score), ...(person.credit && { credit: person.credit }) });
   }
 
-  const routes = { '/api/people': [['GET', 'HEAD'], () => json(everyone)], '/api/guess': [['POST'], guess] };
+  function getProfile(request) {
+    const owner = new URL(request.url).searchParams.get('owner') ?? '';
+    if (!HEX_32.test(owner)) return json({ error: 'Invalid owner token.' }, 400);
+    return json({
+      plans: {
+        singleConfigured: Boolean(stripeSingleUrl),
+        monthlyConfigured: Boolean(stripeMonthlyUrl)
+      },
+      profiles: votes.ownerEvaluations(owner, groupAccents)
+    });
+  }
+
+  async function createDraft(request) {
+    if (!/^application\/json\b/i.test(request.headers.get('Content-Type') ?? '')) return json({ error: 'Send JSON.' }, 415);
+    const text = await request.text();
+    if (text.length > LONGEST_PROFILE_REQ) return json({ error: 'Too long.' }, 413);
+    let body = null;
+    try { body = JSON.parse(text); } catch { /* handled below */ }
+    const { ownerToken, name: rawName, alsoRight: rawAliases, plan, imageBase64 } = body ?? {};
+    if (typeof ownerToken !== 'string' || !HEX_32.test(ownerToken)) return json({ error: 'Invalid owner token.' }, 400);
+    if (typeof rawName !== 'string' || rawName.length > LONGEST_GUESS || !isName(rawName)) return json({ error: 'Enter a valid first name.' }, 400);
+    if (!['single', 'monthly'].includes(plan)) return json({ error: 'Choose single or monthly plan.' }, 400);
+    const imageBytes = decodeJpegBase64(imageBase64);
+    if (!imageBytes) return json({ error: 'Upload a valid cropped JPEG portrait under 350 KB.' }, 400);
+
+    const name = written(rawName);
+    const alsoRight = parseAliases(rawAliases, name);
+    const id = randomProfileId();
+    votes.createProfileDraft({ id, ownerToken, name, alsoRight, plan, imageBytes, status: 'pending' });
+
+    const baseLink = plan === 'monthly' ? stripeMonthlyUrl : stripeSingleUrl;
+    const checkoutUrl = baseLink
+      ? `${baseLink}${baseLink.includes('?') ? '&' : '?'}client_reference_id=${encodeURIComponent(id)}`
+      : null;
+
+    return json({ id, status: 'pending', plan, checkoutUrl }, 201);
+  }
+
+  async function swapPhoto(request) {
+    if (!/^application\/json\b/i.test(request.headers.get('Content-Type') ?? '')) return json({ error: 'Send JSON.' }, 415);
+    const text = await request.text();
+    if (text.length > LONGEST_PROFILE_REQ) return json({ error: 'Too long.' }, 413);
+    let body = null;
+    try { body = JSON.parse(text); } catch { /* handled below */ }
+    const { ownerToken, name: rawName, alsoRight: rawAliases, imageBase64 } = body ?? {};
+    if (typeof ownerToken !== 'string' || !HEX_32.test(ownerToken)) return json({ error: 'Invalid owner token.' }, 400);
+    if (typeof rawName !== 'string' || rawName.length > LONGEST_GUESS || !isName(rawName)) return json({ error: 'Enter a valid first name.' }, 400);
+    const imageBytes = decodeJpegBase64(imageBase64);
+    if (!imageBytes) return json({ error: 'Upload a valid cropped JPEG portrait under 350 KB.' }, 400);
+
+    const name = written(rawName);
+    const alsoRight = parseAliases(rawAliases, name);
+    const newId = randomProfileId();
+    const swapped = votes.swapSubscriberPhoto({ ownerToken, newId, name, alsoRight, imageBytes });
+    if (!swapped) return json({ error: 'No active monthly Unlimited Pass found for this browser.' }, 403);
+    return json({ id: newId, status: 'active' });
+  }
+
+  async function removeProfile(request) {
+    if (!/^application\/json\b/i.test(request.headers.get('Content-Type') ?? '')) return json({ error: 'Send JSON.' }, 415);
+    const text = await request.text();
+    if (text.length > LONGEST_GUESS_REQ) return json({ error: 'Too long.' }, 413);
+    let body = null;
+    try { body = JSON.parse(text); } catch { /* handled below */ }
+    const { id, ownerToken } = body ?? {};
+    if (typeof id !== 'string' || !/^u_[0-9a-f]{16}$/.test(id)) return json({ error: 'Invalid profile id.' }, 400);
+    if (typeof ownerToken !== 'string' || !HEX_32.test(ownerToken)) return json({ error: 'Invalid owner token.' }, 400);
+    const removed = votes.removeProfile({ id, ownerToken });
+    if (!removed) return json({ error: 'Profile not found.' }, 404);
+    return json({ removed: true, id });
+  }
+
+  async function stripeWebhook(request) {
+    if (!stripeWebhookSecret) return json({ error: 'Webhook secret not configured.' }, 503);
+    const sig = request.headers.get('Stripe-Signature') ?? '';
+    const rawBody = await request.text();
+    const event = await verifyStripeWebhook({ rawBody, signatureHeader: sig, secret: stripeWebhookSecret });
+    if (!event) return json({ error: 'Invalid Stripe signature.' }, 400);
+
+    const type = event.type;
+    const obj = event.data?.object ?? {};
+    if (type === 'checkout.session.completed' || type === 'checkout.session.async_payment_succeeded') {
+      const refId = obj.client_reference_id;
+      const paid = obj.payment_status === 'paid' || type === 'checkout.session.async_payment_succeeded';
+      if (paid && typeof refId === 'string' && /^u_[0-9a-f]{16}$/.test(refId)) {
+        votes.activateProfile({
+          id: refId,
+          sessionId: obj.id ?? null,
+          customerId: typeof obj.customer === 'string' ? obj.customer : null,
+          subscriptionId: typeof obj.subscription === 'string' ? obj.subscription : null
+        });
+      }
+    } else if (type === 'customer.subscription.deleted') {
+      if (typeof obj.id === 'string') votes.pauseSubscription(obj.id);
+    }
+    return json({ received: true });
+  }
+
+  function servePhoto(pathname) {
+    const match = pathname.match(/^\/api\/photo\/(u_[0-9a-f]{16})\.jpg$/);
+    if (!match) return json({ error: 'Not found.' }, 404);
+    const bytes = votes.photoBytes(match[1]);
+    if (!bytes) return json({ error: 'Not found.' }, 404);
+    return new Response(bytes, {
+      status: 200,
+      headers: {
+        'Content-Type': 'image/jpeg',
+        'Cache-Control': 'public, max-age=300',
+        'X-Content-Type-Options': 'nosniff'
+      }
+    });
+  }
+
+  const routes = {
+    '/api/people': [['GET', 'HEAD'], listPeople],
+    '/api/guess': [['POST'], guess],
+    '/api/profile': [['GET', 'HEAD'], getProfile],
+    '/api/profile/draft': [['POST'], createDraft],
+    '/api/profile/swap': [['POST'], swapPhoto],
+    '/api/profile/remove': [['POST'], removeProfile],
+    '/api/stripe/webhook': [['POST'], stripeWebhook]
+  };
 
   return async request => {
-    const [methods, reply] = routes[new URL(request.url).pathname] ?? [];
+    const { pathname } = new URL(request.url);
+    if (pathname.startsWith('/api/photo/')) {
+      if (!['GET', 'HEAD'].includes(request.method)) return json({ error: 'GET, HEAD only.' }, 405, { Allow: 'GET, HEAD' });
+      const response = servePhoto(pathname);
+      if (request.method !== 'HEAD') return response;
+      await response.body?.cancel();
+      return new Response(null, { status: response.status, headers: response.headers });
+    }
+    const [methods, reply] = routes[pathname] ?? [];
     if (!reply) return json({ error: 'Not found.' }, 404);
     if (!methods.includes(request.method)) return json({ error: `${methods.join(', ')} only.` }, 405, { Allow: methods.join(', ') });
     const response = await reply(request);
