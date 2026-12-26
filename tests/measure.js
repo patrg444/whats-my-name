@@ -122,3 +122,63 @@ export function colours() {
   }
   return { contrast };
 }
+
+/** Everything wrong with how any page of the site fits its window. Panels may scroll, the page itself may not. */
+export function misfits() {
+  const found = new Set(), say = (bad, what) => { if (bad) found.add(what); };
+  const { width, height } = visualViewport, box = element => element.getBoundingClientRect();
+  const words = element => (element.id || element.className || element.textContent.trim().slice(0, 24) || element.tagName).toString();
+  const unseen = element => { for (let at = element; at; at = at.parentElement) if (getComputedStyle(at).clipPath === 'inset(50%)') return true; return false; };
+  const visible = element => element.checkVisibility() && !unseen(element);
+  const scrolls = element => /auto|scroll/.test(getComputedStyle(element).overflowY);
+  const panel = element => { for (let at = element.parentElement; at; at = at.parentElement) if (scrolls(at)) return at; return null; };
+  const at = ({ left, top, right, bottom }) => [left, top, right, bottom].map(Math.round).join(',');
+
+  say(document.documentElement.scrollWidth > width + 1, 'the page scrolls sideways');
+  say(document.documentElement.scrollHeight > height + 1, 'the whole page scrolls');
+  for (const element of document.querySelectorAll('body *')) if (scrolls(element) && visible(element)) {
+    say(element.scrollWidth > element.clientWidth + 1, `${words(element)} scrolls sideways`);
+    say(height > 300 && element.clientHeight < Math.min(100, element.scrollHeight - 1), `${words(element)} leaves only ${element.clientHeight} to scroll in`);
+  }
+  for (const element of document.querySelectorAll('.bar, .tabs, .dock, main')) if (visible(element)) {
+    const place = box(element);
+    say(place.left < -1 || place.top < -1 || place.right > width + 1 || place.bottom > height + 1, `${words(element)} is not on the screen (${at(place)})`);
+  }
+
+  /** What lies on top at the middle of a spot, unless that spot is scrolled out of view. */
+  const covered = (element, place) => {
+    const x = (Math.max(0, place.left) + Math.min(width, place.right)) / 2, y = (place.top + place.bottom) / 2, inPanel = panel(element);
+    if (inPanel) { const shown = box(inPanel); if (y < shown.top + 2 || y > shown.bottom - 2 || x < shown.left || x > shown.right) return null; }
+    const top = document.elementFromPoint(x, y);
+    return !top || element.contains(top) || top.contains(element) || top.closest('label')?.contains(element) ? null : top;
+  };
+
+  for (const control of document.querySelectorAll('button, a, input, select, summary, [tabindex="0"]')) if (visible(control)) {
+    const place = box(control.closest('label.write') ?? control), inPanel = panel(control);
+    say(place.left < -1 || place.right > width + 1 || (!inPanel && (place.top < -1 || place.bottom > height + 1)), `${words(control)} is not on the screen (${at(place)})`);
+    const small = !control.matches('[type="checkbox"], [type="radio"], [role="group"], :is(p, li, td, dd) a') && (place.width < 43.5 || place.height < 43.5);
+    say(small, `${words(control)} is only ${Math.round(place.width)} x ${Math.round(place.height)}`);
+    const top = covered(control, place);
+    say(top, `${words(control)} is covered by ${top && words(top)}`);
+  }
+
+  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const text = texts.currentNode, element = text.parentElement, said = text.textContent.trim();
+    if (!said || !visible(element)) continue;
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const place = box(range), size = parseFloat(getComputedStyle(element).fontSize);
+    say(size < 12.9, `"${said}" is only ${size} px`);
+    say(place.left < -1 || place.right > width + 1, `"${said}" sticks out of the screen (${at(place)})`);
+    for (let around = element; around && !scrolls(around); around = around.parentElement) {
+      const frame = box(around), holds = /hidden|clip/.test(getComputedStyle(around).overflowX) || around.matches('button, .btn, .dock > *, .tabs a, .bar, .top-item, .status-chip, .strip, .stage, .side');
+      if (!holds) continue;
+      if (getComputedStyle(around).textOverflow === 'ellipsis') break;   // too long even in the smallest size, and shortened on purpose
+      const out = place.left < frame.left - 1.5 || place.right > frame.right + 1.5 || (!panel(around) && (place.top < frame.top - 3 || place.bottom > frame.bottom + 3));
+      say(out && !around.closest('.sticker'), `"${said}" (${at(place)}) sticks out of ${words(around)} (${at(frame)})`);
+    }
+    if (getComputedStyle(element).pointerEvents !== 'none') { const top = covered(element, place); say(top, `"${said}" is covered by ${top && words(top)}`); }
+  }
+  return [...found];
+}

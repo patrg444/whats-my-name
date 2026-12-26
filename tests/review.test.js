@@ -274,7 +274,7 @@ async function legible(page, state) {
     await page.until(wide => innerWidth === wide, width);
     const where = `${state}, ${width} px${dark ? ' dark' : ''}`;
     if (await page.run(() => document.documentElement.scrollWidth > innerWidth + 1)) wrong.push(`${where}: it scrolls sideways`);
-    const small = await page.run(() => [...document.querySelectorAll('button, select, .nav-pill, .action-link-btn')].filter(one => one.checkVisibility())
+    const small = await page.run(() => [...document.querySelectorAll('button, select, .btn')].filter(one => one.checkVisibility())
       .filter(one => { const { width: w, height: h } = one.getBoundingClientRect(); return w < 43.5 || h < 43.5; }).map(one => one.textContent.trim().slice(0, 30)));
     if (small.length) wrong.push(`${where}: too small to press: ${small}`);
     for (const [what, ratio] of Object.entries((await page.run(colours)).contrast)) if (ratio < 4.5) wrong.push(`${where}: "${what}" contrast is ${ratio}:1`);
@@ -368,16 +368,16 @@ test('the review page says so when there is no key on the server yet', inBrowser
   page.errors.length = 0;
 
   const closed = await open('/evaluate.html');
-  await closed.until(() => !document.getElementById('eval-form').checkVisibility());
+  await closed.until(() => document.getElementById('builder-lede').textContent.startsWith("We're not"));
   assert.equal(await says(closed, '#builder-lede'), "We're not taking new photos right now. Please check back soon.");
-  assert.equal(await says(closed, '#photo-guidelines'), null);
+  assert.deepEqual([await says(closed, '#photo-guidelines'), await says(closed, '#choose-photo'), await says(closed, '#eval-form')], [null, null, null]);
 }));
 
 test("the owner's pages follow a photo from sending it to approval, or say why it is gone", inBrowser, () => onPages({}, async ({ server, open, waiting, shape }) => {
   const page = await open(`/evaluate.html#key=${OWNER}`);
   const labels = () => page.run(() => [...document.querySelectorAll('#eval-list .eval-card')].map(card => [card.querySelector('.status-chip').textContent, card.querySelectorAll('button').length]));
   const again = async ready => { await press(page, '#refresh-evals'); await page.until(ready); };
-  await page.until(() => document.getElementById('monthly-plan').checkVisibility());
+  await page.until(() => !document.getElementById('monthly-plan').hidden);
   assert.equal(await page.run(() => document.getElementById('consent-box').checked), false, 'nothing is ticked for them');
   assert.equal(await page.run(() => document.getElementById('consent-text').textContent.length > 40), true);
 
@@ -389,9 +389,9 @@ test("the owner's pages follow a photo from sending it to approval, or say why i
     input.dispatchEvent(new Event('change'));
     document.getElementById('real-name').value = 'Zebulon';
   }, shape);
-  await page.until(() => document.getElementById('crop-empty').hidden);
+  await page.until(() => document.getElementById('eval-form').checkVisibility());
   await press(page, '#submit-btn');
-  assert.equal(await says(page, '#form-error'), 'Please tick the first box to agree before continuing.');
+  assert.equal(await says(page, '#form-error'), 'Please tick the box to agree before continuing.');
   await press(page, '#consent-box');
   await press(page, '#submit-btn');
   await page.until(() => document.getElementById('free-success').checkVisibility() && document.querySelector('#eval-list img')?.naturalWidth === 800);
@@ -407,8 +407,8 @@ test("the owner's pages follow a photo from sending it to approval, or say why i
   await legible(results, 'results of one waiting');
 
   server.votes.approvePhoto(mine.id);
-  await again(() => document.querySelector('#eval-list .status-chip').textContent.includes('Live'));
-  assert.deepEqual(await labels(), [['● Live in rotation', 2]]);
+  await again(() => document.querySelector('#eval-list .status-chip').textContent === 'In the game');
+  assert.deepEqual(await labels(), [['In the game', 2]]);
 
   server.votes.rejectPhoto(mine.id, 'not-you');
   await again(() => document.querySelector('#notices .notice') !== null);
@@ -423,15 +423,16 @@ test("the owner's pages follow a photo from sending it to approval, or say why i
   const paid = waiting({ plan: 'single' });
   server.votes.rejectPhoto(paid, 'group');
   const back = await open(`/evaluate.html#key=${OWNER}`);
-  await back.until(() => document.getElementById('replacement-note').checkVisibility());
+  await back.until(() => !document.getElementById('replacement-note').hidden);
   assert.match(await says(back, '#notices .notice'), /^Your photo wasn't approved because it shows more than one person\. .* You can send another one without paying again\.$/);
-  assert.equal(await says(back, '#submit-label'), 'Send photo for approval (Already paid) →');
+  assert.equal(await back.run(() => document.getElementById('submit-label').textContent), 'Send for approval (already paid)');
   await legible(back, 'one to replace');
 
   waiting({ plan: 'monthly', ownerToken: SOMEBODY_ELSE, subscriptionId: 'sub_1' });
   const holder = await open(`/evaluate.html?paid=1#key=${SOMEBODY_ELSE}`);
   await holder.until(() => document.getElementById('payment-banner').textContent.startsWith('Payment confirmed'));
-  assert.equal(await says(holder, '#builder-title'), 'Your Unlimited Pass photo is waiting for approval');
-  assert.equal(await says(holder, '#eval-form'), null, 'one photo of a pass is checked at a time');
   await legible(holder, 'a pass with a photo waiting');
+  await press(holder, '#show-new');
+  assert.equal(await says(holder, '#builder-title'), 'Your Unlimited Pass photo is waiting for approval');
+  assert.deepEqual([await says(holder, '#eval-form'), await says(holder, '#choose-photo')], [null, null], 'one photo of a pass is checked at a time');
 }));

@@ -7,6 +7,7 @@ import {
   utcToday
 } from './daily-ui.js';
 import { askName, fitResult, fitText, hasScore, isName, make, nameHint, showResult } from './board.js';
+import { copyText, followScreen, touch } from './screen.js';
 
 const $ = id => document.getElementById(id);
 const play = $('play'), photo = $('photo'), tag = $('tag');
@@ -20,7 +21,6 @@ const againBtn = $('again'), againWords = $('again-words'), shareBtn = $('share-
 const streakCard = $('streak-card'), streakSummary = $('streak-summary'), streakDots = $('streak-dots');
 const dailyStatsEl = $('daily-stats'), statsHeadline = $('stats-headline'), statsSub = $('stats-sub');
 const histogramDetails = $('histogram-details'), histogramBars = $('histogram-bars');
-const touch = matchMedia('(pointer: coarse)');
 
 const BOUNCE_GUARD_MS = 140;
 const ROUND_SIZE = 8;
@@ -560,18 +560,7 @@ function handleAgain() {
 
 async function copyShareResult() {
   if (!lastShareText) return;
-  try {
-    await navigator.clipboard.writeText(lastShareText);
-  } catch {
-    const helper = document.createElement('textarea');
-    helper.value = lastShareText;
-    helper.setAttribute('readonly', '');
-    helper.className = 'unseen';
-    document.body.append(helper);
-    helper.select();
-    try { document.execCommand('copy'); } catch { /* ignore */ }
-    helper.remove();
-  }
+  await copyText(lastShareText);
   shareToast.hidden = false;
   if (toastTimer) clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { shareToast.hidden = true; }, 2500);
@@ -674,17 +663,5 @@ function fit() {
   else fitText(field);
 }
 
-/** Tracks visualViewport on mobile so an open on-screen keyboard never covers the nametag or buttons. */
-function fill() {
-  const { height, offsetTop, scale } = visualViewport;
-  if (scale > 1.01) return;
-  document.documentElement.style.setProperty('--h', `${height}px`);
-  document.documentElement.style.setProperty('--y', `${offsetTop}px`);
-  document.body.classList.toggle('typing', touch.matches && height < screen.height * 0.6);
-  fit();
-}
-
-visualViewport.addEventListener('resize', fill);
-visualViewport.addEventListener('scroll', fill);
-fill();
+followScreen(fit);
 load({ daily: true });

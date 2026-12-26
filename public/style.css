@@ -86,6 +86,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round
   color: #fff;
 }
 .brand {
+  align-self: stretch;
   display: flex;
   align-items: center;
   gap: 11px;
@@ -271,11 +272,13 @@ main { grid-area: main; min-height: 0; min-width: 0; }
 .vote-meter { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 6px; }
 .vote-meter span { height: min(56px, 9cqh); background: var(--bar-other); }
 .vote-meter .is-in { background: var(--you); }
-.reveal-top-list { display: grid; padding: 0; list-style: none; }
+.reveal-top-list { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto auto auto; column-gap: 10px; padding: 0; list-style: none; }
 .top-item {
   position: relative;
   display: grid;
+  grid-column: 1 / -1;
   grid-template-columns: 26px minmax(0, 1fr) auto auto auto;
+  grid-template-columns: subgrid;
   align-items: center;
   gap: 10px;
   min-height: min(54px, 7.6cqh);
@@ -290,13 +293,14 @@ main { grid-area: main; min-height: 0; min-width: 0; }
 .is-you .top-bar { background: var(--bar-you); }
 .top-rank { font-size: 15px; font-weight: 700; }
 .top-name { overflow-wrap: anywhere; font-weight: 800; }
-.top-who { font-size: 13px; font-weight: 800; }
-.top-percent { font-size: 20px; font-weight: 900; font-variant-numeric: tabular-nums; }
-.top-meta { font-size: 15px; font-variant-numeric: tabular-nums; }
+.top-who { grid-column: 3; text-align: right; font-size: 13px; font-weight: 800; }
+.top-percent { grid-column: 4; text-align: right; font-size: 20px; font-weight: 900; font-variant-numeric: tabular-nums; }
+.top-meta { grid-column: 5; text-align: right; font-size: 15px; font-variant-numeric: tabular-nums; }
 
 /* The buttons sit flush along the bottom edge. */
 
 .dock { position: relative; display: flex; min-height: 76px; background: var(--ink); color: #fff; }
+.dock:not(:has(> :not([hidden]))) { display: none; }
 .dock > button, .dock > a {
   display: flex;
   align-items: center;
@@ -407,6 +411,7 @@ summary { min-height: 44px; padding: 11px 0; font-weight: 700; }
 .message h1, #why { max-width: 18em; font-size: clamp(26px, 4.6vw, 48px); font-weight: 900; letter-spacing: -0.035em; line-height: 1.08; }
 .message p { max-width: 34em; font-size: 17px; }
 .message .btn { background: #fff; color: #121214; }
+#guess-loading { background: var(--stage); }
 .message-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
 
 .zoom-modal { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / 0.94); }
@@ -481,9 +486,9 @@ summary { min-height: 44px; padding: 11px 0; font-weight: 700; }
   .sticker-hello { padding: 4px 0; font-size: 13px; }
   .sticker-hello b { font-size: 19px; }
   .sticker-name { padding: 2px 8px 4px; border-radius: 7px; font-size: 33px; }
-  .board { max-height: calc((var(--h, 100dvh) - var(--bar-h)) * 0.55); padding: 18px 16px 16px; gap: 10px 14px; }
+  .board { max-height: calc((var(--h, 100dvh) - var(--bar-h) - 112px) * 0.62); padding: 18px 16px 16px; gap: 10px 14px; }
   .reveal-guess { gap: 10px; }
-  #reveal-name { font-size: 34px; }
+  #reveal-name { display: block; font-size: 34px; text-overflow: ellipsis; }
   .reveal-match { font-size: 21px; padding: 7px 12px 8px; }
   .verdict b { font-size: 36px; }
   .verdict-words, #verdict-extra { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -503,6 +508,7 @@ summary { min-height: 44px; padding: 11px 0; font-weight: 700; }
   .fact { padding: 18px 16px; }
   .your-turn { grid-template-columns: minmax(0, 1fr); }
   .credits-line { padding: 6px 16px 12px; }
+  .message-row { display: grid; }
 }
 @media (orientation: portrait) and (min-width: 541px) and (max-width: 1100px) {
   #end .tiles { grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); }
@@ -528,7 +534,7 @@ summary { min-height: 44px; padding: 11px 0; font-weight: 700; }
   .sticker-name { padding: 1px 8px 3px; border-radius: 7px; font-size: 26px; }
   .board { gap: 8px 14px; padding: 10px 14px; }
   .reveal-guess { gap: 10px; }
-  #reveal-name { font-size: 32px; }
+  #reveal-name { display: block; font-size: 32px; text-overflow: ellipsis; }
   .reveal-match { font-size: 19px; padding: 5px 12px 6px; }
   .verdict b { font-size: 32px; }
   .top-item { min-height: 34px; }
@@ -539,6 +545,9 @@ summary { min-height: 44px; padding: 11px 0; font-weight: 700; }
 }
 @media (max-height: 480px) and (max-width: 540px) {
   .tabs { display: none; }
+}
+@media (max-height: 480px) and (max-width: 1000px) {
+  .verdict-words, #verdict-extra { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 @media (max-height: 340px) and (max-width: 540px) {
   :root { --bar-h: 0px; }

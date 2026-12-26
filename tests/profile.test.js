@@ -88,7 +88,7 @@ test('draft -> signed Stripe webhook payment -> approval -> priority live rotati
             agreeText: [...document.querySelectorAll('#eval-list .status-chip.agree')].map(el => el.textContent)
           }));
           assert.equal(pendingUi.wrongChips, 0);
-          assert.deepEqual(pendingUi.agreeText, ['Awaiting Stripe checkout']);
+          assert.deepEqual(pendingUi.agreeText, ['Not paid yet']);
           assert.deepEqual(page.errors, []);
         } finally {
           await page.close();

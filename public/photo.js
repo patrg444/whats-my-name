@@ -1,10 +1,13 @@
 // What the pages about submitted photos share: the owner's dashboard, the results page and the review page.
 
+/** What each way of sending a photo is called. */
+export const PLANS = { free: 'Free', single: 'Shown first', monthly: 'Unlimited' };
+
 /** The words and the colour for each stage a photo can be in. */
 export const STAGES = {
-  active: { label: '● Live in rotation', tone: 'right' },
+  active: { label: 'In the game', tone: 'right' },
   review: { label: 'Waiting for approval', tone: 'agree' },
-  pending: { label: 'Awaiting Stripe checkout', tone: 'agree' },
+  pending: { label: 'Not paid yet', tone: 'agree' },
   paused: { label: 'Paused', tone: 'skip' }
 };
 

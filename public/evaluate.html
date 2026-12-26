@@ -2,261 +2,175 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Post a Photo: What Name Do People Guess? · What's My Name?</title>
-<meta name="description" content="Adults 18+ can frame a 4:5 portrait, enter their first name, and send a photo for approval to see what first names friends and strangers guess.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Upload Your Photo: What Name Do People Guess? · What's My Name?</title>
+<meta name="description" content="Upload a photo of yourself, enter your first name, and see which first names friends and strangers guess. For adults 18 or older. Every photo is checked first.">
 <link rel="canonical" href="https://namemyface.com/evaluate">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="What's My Name?">
-<meta property="og:title" content="Post a Photo: What Name Do People Guess? · What's My Name?">
-<meta property="og:description" content="Adults 18+ can frame a 4:5 portrait, enter their first name, and send a photo for approval to see what first names friends and strangers guess.">
+<meta property="og:title" content="Upload Your Photo: What Name Do People Guess? · What's My Name?">
+<meta property="og:description" content="Upload a photo of yourself, enter your first name, and see which first names friends and strangers guess. For adults 18 or older. Every photo is checked first.">
 <meta property="og:url" content="https://namemyface.com/evaluate">
 <meta name="twitter:card" content="summary">
-<meta name="twitter:title" content="Post a Photo: What Name Do People Guess? · What's My Name?">
-<meta name="twitter:description" content="Adults 18+ can frame a 4:5 portrait, enter their first name, and send a photo for approval to see what first names friends and strangers guess.">
+<meta name="twitter:title" content="Upload Your Photo: What Name Do People Guess? · What's My Name?">
+<meta name="twitter:description" content="Upload a photo of yourself, enter your first name, and see which first names friends and strangers guess. For adults 18 or older. Every photo is checked first.">
+<meta name="theme-color" content="#121214">
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/style.css">
-<link rel="stylesheet" href="/community.css">
+<link rel="stylesheet" href="/upload.css">
 <script type="module" src="/evaluate.js"></script>
 </head>
-<body>
-<main class="eval-page">
-  <nav class="page-nav eval-nav" aria-label="Site">
-    <div class="eval-nav-links">
-      <a class="nav-pill" href="/">← Play game</a>
-      <a class="nav-pill is-current" href="/evaluate.html" aria-current="page">Post a photo</a>
-    </div>
-  </nav>
+<body class="upload">
+<header id="topbar" class="bar">
+  <a class="brand" href="/"><span>What's My Name?</span></a>
+  <div id="views" class="views" role="group" aria-label="Show" hidden>
+    <button id="show-photos" type="button" aria-pressed="false">Your photos</button>
+    <button id="show-new" type="button" aria-pressed="true">New photo</button>
+  </div>
+</header>
 
-  <section id="uploader-key-strip" class="key-strip" aria-labelledby="key-strip-title">
-    <div class="key-strip-top">
-      <div class="key-strip-copy">
-        <h2 id="key-strip-title" class="key-strip-title">How your private uploader key works</h2>
-        <p class="muted-copy">No account signup or password needed. Your browser automatically holds a private uploader key so you can view live results and remove photos anytime.</p>
-      </div>
-      <div class="key-strip-actions">
-        <button id="copy-key" class="secondary small-btn" type="button" hidden>Copy private dashboard link</button>
-        <button id="restore-key-toggle" class="secondary small-btn" type="button" aria-expanded="false" aria-controls="restore-key-panel">Restore existing key</button>
-      </div>
-    </div>
-    <form id="restore-key-panel" class="restore-key-panel" novalidate hidden>
-      <label for="restore-key-input">Paste your 32-character uploader key or private dashboard link</label>
-      <div class="restore-key-row">
-        <input id="restore-key-input" class="text-input" type="text" maxlength="200" placeholder="Paste #key=… or 32-character hex key" autocomplete="off" spellcheck="false">
-        <button id="restore-key-submit" class="primary small-btn" type="submit">Load dashboard</button>
-      </div>
-      <p id="restore-key-error" class="form-error" role="alert" hidden></p>
-    </form>
-  </section>
+<nav class="tabs" aria-label="Site">
+  <a href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg><span>Play</span></a>
+  <a href="/evaluate.html" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg><span>Upload<span class="more"> your photo</span></span></a>
+  <a href="/privacy.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 5 3 8 7 10 4-2 7-5 7-10V6z"/></svg><span>Privacy<span class="more"> &amp; photo removal</span></span></a>
+</nav>
 
-  <div id="payment-banner" class="banner" role="status" hidden></div>
+<main>
+  <p id="payment-banner" class="strip" role="status" hidden></p>
 
-  <section id="free-success" class="free-success-card" role="status" aria-live="polite" hidden>
-    <h2>Your photo is waiting for approval</h2>
-    <p id="free-success-copy">We check every photo before it goes live. Your private results page shows when yours is approved, and you'll get a <code>/guess/:id</code> link for friends there.</p>
-    <div class="share-link-box">
-      <div class="share-link-row">
-        <code id="free-results-url" class="share-url-code"></code>
-        <button id="copy-free-results" class="secondary small-btn" type="button">Copy results link</button>
-        <a id="open-free-results" class="action-link-btn is-primary" href="/evaluate.html">Open results page</a>
-      </div>
-    </div>
-  </section>
-
-  <div id="notices" class="eval-list" hidden></div>
-
-  <section id="my-evaluations" hidden>
-    <header class="section-head">
-      <div>
-        <h2>Your Name-Evaluation Dashboard</h2>
-        <p class="muted-copy">Live breakdown of the first names strangers and friends guess when they see your portrait.</p>
-      </div>
-      <button id="refresh-evals" class="secondary small-btn" type="button">Refresh</button>
-    </header>
-    <div id="eval-list" class="eval-list"></div>
-  </section>
-
-  <section id="pass-panel" class="prose-card pass-card" aria-labelledby="pass-title" hidden>
-    <div>
-      <h2 id="pass-title">Your Unlimited Pass is active</h2>
-      <p>It renews every month until you cancel, even with no photo live. When it ends, your live photo is paused and your reports stay here until you remove them.</p>
-    </div>
-    <a class="back-link" data-manage-pass target="_blank" rel="noopener noreferrer" hidden>Manage or cancel pass</a>
-  </section>
-
-  <section id="sample-preview" class="prose-card sample-preview-card" aria-labelledby="sample-preview-title">
-    <div class="sample-preview-top">
-      <div>
-        <p class="end-brand">See what you get</p>
-        <h2 id="sample-preview-title">Example Name-Perception Report</h2>
-      </div>
-      <span class="sample-eyebrow">Sample preview</span>
-    </div>
-
-    <div class="sample-preview-body">
-      <img class="sample-thumb" src="/preview-portrait.svg" alt="Illustrated example portrait showing how a 4:5 headshot appears in your report" width="240" height="300">
-      <div class="sample-meta">
-        <p class="sample-headline">Strangers think you look most like a Claire (28%), followed by Hannah (19%).</p>
-        <p class="sample-sub">142 strangers guessed · Top guesses: Claire (28%), Hannah (19%), Sarah (14%)</p>
-        <p class="muted-copy">Illustrative example only. Your live report tracks real votes from the game and your shareable <code>/guess/:id</code> link.</p>
-      </div>
-    </div>
-
-    <ol class="rank-list" aria-label="Sample guessed name breakdown">
-      <li class="rank-row is-top">
-        <div class="rank-top">
-          <span class="rank-label"><span class="rank-num">01</span> Claire</span>
-          <span class="rank-stat">28% (40)</span>
+  <section id="builder-section" class="split" aria-labelledby="builder-title">
+    <div class="stage" id="drop-stage">
+      <div id="sample-preview" class="example">
+        <img src="/preview-portrait.svg" alt="A drawn portrait, as an example" width="240" height="300">
+        <p class="example-label">Example</p>
+        <div class="example-result">
+          <p class="reveal-top-title">142 strangers guessed</p>
+          <ol class="reveal-top-list" aria-label="Example of the names people guessed">
+            <li class="top-item is-you"><span class="top-bar w-28"></span><span class="top-rank">1.</span> <span class="top-name">Claire</span> <span class="top-percent">28%</span> <span class="top-meta">(40)</span></li>
+            <li class="top-item is-them"><span class="top-bar w-19"></span><span class="top-rank">2.</span> <span class="top-name">Hannah</span> <span class="top-who">Real name</span> <span class="top-percent">19%</span> <span class="top-meta">(27)</span></li>
+            <li class="top-item"><span class="top-bar w-14"></span><span class="top-rank">3.</span> <span class="top-name">Sarah</span> <span class="top-percent">14%</span> <span class="top-meta">(20)</span></li>
+          </ol>
         </div>
-        <span class="rank-meter" aria-hidden="true"><span class="rank-fill rank-w-28"></span></span>
-      </li>
-      <li class="rank-row is-right">
-        <div class="rank-top">
-          <span class="rank-label"><span class="rank-num">02</span> Hannah <span class="rank-match-mark">✓ Real name</span></span>
-          <span class="rank-stat">19% (27)</span>
+      </div>
+
+      <div id="crop-frame" class="crop-frame" tabindex="0" role="group" aria-label="Your photo. Drag it, or use the arrow keys, to move it in the frame." hidden>
+        <canvas id="crop-canvas" width="800" height="1000"></canvas>
+      </div>
+      <label class="zoom-row" id="zoom-wrap" hidden>
+        <span>Zoom</span>
+        <input id="zoom-slider" type="range" min="1" max="3" step="0.02" value="1">
+        <span class="zoom-hint">Drag to move</span>
+      </label>
+      <input id="photo-input" type="file" accept="image/jpeg,image/png,image/webp,image/avif" aria-label="Choose a photo of yourself" hidden>
+    </div>
+
+    <div class="side">
+      <div id="choose-step" class="side-scroll choose-step">
+        <div class="tag-panel">
+          <h1 id="builder-title">What do strangers think your name is?</h1>
+          <p id="builder-lede">Upload a photo of yourself. Players and friends guess your first name, and you see what they said. It's free.</p>
         </div>
-        <span class="rank-meter" aria-hidden="true"><span class="rank-fill rank-w-19"></span></span>
-      </li>
-      <li class="rank-row">
-        <div class="rank-top">
-          <span class="rank-label"><span class="rank-num">03</span> Sarah</span>
-          <span class="rank-stat">14% (20)</span>
+        <div id="photo-guidelines">
+          <h2 class="unseen">Which photo works best</h2>
+          <ul class="guidelines-list">
+            <li>Good, even light</li>
+            <li>Face the camera</li>
+            <li>No sunglasses, hats or filters</li>
+            <li>Only you, 18 or older</li>
+          </ul>
         </div>
-        <span class="rank-meter" aria-hidden="true"><span class="rank-fill rank-w-14"></span></span>
-      </li>
-    </ol>
-  </section>
-
-  <section class="builder-section" id="builder-section">
-    <header class="builder-head">
-      <p class="end-brand">Post a Photo</p>
-      <h1 id="builder-title">What do strangers think your name is?</h1>
-      <p class="muted-copy" id="builder-lede">Frame your portrait, enter your real first name, and send a free photo for approval or pick a Priority Pass for front-of-deck placement.</p>
-      <p class="muted-copy eval-note">Adults 18+ using their own photo can add optional nicknames or alternate spellings, share a direct <code>/guess/:id</code> link, and remove their photo anytime.</p>
-    </header>
-
-    <aside id="photo-guidelines" class="guidelines-box" aria-labelledby="guidelines-heading">
-      <h2 id="guidelines-heading" class="guidelines-title">Photo quality guidelines</h2>
-      <ul class="guidelines-list">
-        <li><span class="guide-num" aria-hidden="true">01</span><span><strong>Even natural light:</strong> avoid harsh shadows or strong backlighting.</span></li>
-        <li><span class="guide-num" aria-hidden="true">02</span><span><strong>Face forward &amp; centered:</strong> frame head and shoulders in the 4:5 crop.</span></li>
-        <li><span class="guide-num" aria-hidden="true">03</span><span><strong>No sunglasses, hats, or filters:</strong> clear view helps players guess naturally.</span></li>
-        <li><span class="guide-num" aria-hidden="true">04</span><span><strong>Single adult 18+ only:</strong> your own portrait, never group photos or minors.</span></li>
-      </ul>
-    </aside>
-
-    <form id="eval-form" novalidate>
-      <div class="cropper-grid">
-        <div class="cropper-col">
-          <div id="crop-frame" class="crop-frame" tabindex="0" aria-label="Portrait crop area">
-            <canvas id="crop-canvas" width="800" height="1000"></canvas>
-            <div id="crop-empty" class="crop-empty">
-              <p><strong>1. Choose a portrait photo</strong></p>
-              <p class="muted-copy">Drag to position · 4:5 portrait frame</p>
-            </div>
+        <section id="uploader-key-strip" class="key-strip" aria-labelledby="key-strip-title">
+          <div>
+            <h2 id="key-strip-title">No account needed</h2>
+            <p class="fact-sub">This browser remembers the photos you send. On another device, use your private link.</p>
           </div>
+          <button id="restore-key-toggle" class="btn is-quiet" type="button" aria-expanded="false" aria-controls="restore-key-panel">I have a private link</button>
+          <form id="restore-key-panel" class="restore-key-panel" novalidate hidden>
+            <label class="unseen" for="restore-key-input">Paste your private link</label>
+            <input id="restore-key-input" class="field" type="text" maxlength="200" placeholder="Paste the whole link here" autocomplete="off" spellcheck="false">
+            <button id="restore-key-submit" class="btn" type="submit">Show my photos</button>
+            <p id="restore-key-error" class="form-error" role="alert" hidden></p>
+          </form>
+          <a class="manage-link" data-manage-pass target="_blank" rel="noopener noreferrer" hidden>Manage or cancel a monthly pass</a>
+        </section>
+      </div>
 
-          <div class="crop-controls">
-            <label class="secondary file-btn" for="photo-input">
-              <span id="file-btn-label">Choose photo…</span>
-            </label>
-            <input id="photo-input" type="file" accept="image/jpeg,image/png,image/webp,image/avif" hidden>
-
-            <label class="zoom-row" id="zoom-wrap" hidden>
-              <span>Zoom</span>
-              <input id="zoom-slider" type="range" min="1" max="3" step="0.02" value="1">
-            </label>
-          </div>
-        </div>
-
-        <div class="fields-col">
-          <div class="mini-tag">
-            <p class="mini-hello"><b>HELLO</b> <span>my real name is</span></p>
-            <div class="mini-body">
-              <input id="real-name" type="text" maxlength="40" placeholder="Your real first name…" aria-label="Your real first name" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" required>
-            </div>
-          </div>
-
-          <div class="field-group">
-            <label for="also-right">Nicknames or alternate spellings to count as right <span class="optional">(optional)</span></label>
-            <input id="also-right" class="text-input" type="text" maxlength="120" placeholder="e.g. Mike, Mikey" autocomplete="off" autocapitalize="words">
-          </div>
-
-          <p id="replacement-note" class="banner" hidden>You've already paid for one photo. Choose Single Photo Priority to send another without paying again.</p>
-
-          <fieldset class="plan-picker" id="plan-fieldset">
-            <legend>Choose how to publish</legend>
-
-            <label class="plan-card" data-plan="free">
-              <input type="radio" name="plan" value="free" checked>
-              <div class="plan-info">
-                <div class="plan-top">
-                  <strong>Free Community Share</strong>
-                  <span class="plan-price">$0 <small>free</small></span>
-                </div>
-                <p>Enters the game once approved, with a <code>/guess/:id</code> link to share with friends and a live <code>/results/:id</code> page (up to 2 free photos at a time).</p>
-              </div>
-            </label>
-
-            <label class="plan-card" data-plan="single">
-              <input type="radio" name="plan" value="single">
-              <div class="plan-info">
-                <div class="plan-top">
-                  <strong>Single Photo Priority</strong>
-                  <span class="plan-price">$5 <small>one-time</small></span>
-                </div>
-                <p>Priority placement at the front of the deck once approved, plus a permanent live breakdown report.</p>
-              </div>
-            </label>
-
-            <label id="monthly-plan" class="plan-card" data-plan="monthly" hidden>
-              <input type="radio" name="plan" value="monthly">
-              <div class="plan-info">
-                <div class="plan-top">
-                  <strong>Unlimited Profile Pass</strong>
-                  <span class="plan-price">$12 <small>/ month</small></span>
-                </div>
-                <p>Priority placement at the front of the deck once approved, plus unlimited photo swaps for testing different looks, with a separate report for each. Renews every month until you cancel, which you can do from this page.</p>
-              </div>
-            </label>
-          </fieldset>
-
-          <label class="consent-row">
-            <input id="consent-box" type="checkbox">
-            <span id="consent-text"></span>
+      <form id="eval-form" class="side-scroll" novalidate hidden>
+        <div class="name-tag">
+          <p class="hello" aria-hidden="true"><b>HELLO</b> <span>my real name is</span></p>
+          <label class="write">
+            <span class="unseen">Your real first name</span>
+            <input id="real-name" type="text" maxlength="40" placeholder="Your first name…" aria-label="Your real first name" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="done" required>
           </label>
-
-          <div class="ml-consent-card">
-            <label class="consent-row" for="ml-consent-box">
-              <input id="ml-consent-box" type="checkbox" aria-describedby="ml-consent-fineprint">
-              <span><strong>Optional: help calibrate first-name scores.</strong> Also include my portrait and anonymous pre-reveal first-exposure player guesses to train and calibrate What's My Name?'s score model.</span>
-            </label>
-            <p id="ml-consent-fineprint" class="ml-fineprint">Fine print (v1): Optional. Leave unchecked to publish and get results normally. Applies only to your own 18+ portrait and first-exposure human guesses recorded before your real name is revealed, once your photo is approved. Never used for facial recognition, identity lookup, or public dataset sharing. Withdraw ML consent anytime in one click, or delete your photo to permanently purge your JPEG and model eligibility.</p>
-          </div>
-
-          <p class="muted-copy">We check every photo before it goes live. <a href="/privacy.html">What we keep and how to remove it</a></p>
-
-          <p id="form-error" class="form-error" role="alert" hidden></p>
-
-          <button id="submit-btn" class="primary full-btn" type="submit">
-            <span id="submit-label">Send free photo for approval →</span>
-          </button>
         </div>
+
+        <label class="nick-row" for="also-right">
+          <span>Nicknames <small>(optional)</small></span>
+          <input id="also-right" class="field" type="text" maxlength="120" placeholder="Also right, e.g. Mike, Mikey" autocomplete="off" autocapitalize="words">
+        </label>
+
+        <p id="replacement-note" class="strip" hidden>You've already paid for one photo. Choose "Shown first" to send another without paying again.</p>
+
+        <fieldset class="plans" id="plan-fieldset">
+          <legend class="unseen">How players see your photo</legend>
+          <label class="plan-card" data-plan="free">
+            <input type="radio" name="plan" value="free" checked>
+            <span class="plan-text"><b>Free</b> <span>In the game once approved, with your own results page. Up to 2 at a time.</span></span>
+            <span class="plan-price">$0</span>
+          </label>
+          <label class="plan-card" data-plan="single">
+            <input type="radio" name="plan" value="single">
+            <span class="plan-text"><b>Shown first</b> <span>The same, but shown before the free photos. Doesn't count toward your 2.</span></span>
+            <span class="plan-price">$5 <small>once</small></span>
+          </label>
+          <label id="monthly-plan" class="plan-card" data-plan="monthly" hidden>
+            <input type="radio" name="plan" value="monthly">
+            <span class="plan-text"><b>Unlimited</b> <span>Shown first, and swap your photo as often as you like. Renews every month until you cancel, which you can do on this page.</span></span>
+            <span class="plan-price">$12 <small>a month</small></span>
+          </label>
+        </fieldset>
+
+        <label class="consent-row">
+          <input id="consent-box" type="checkbox">
+          <span id="consent-text"></span>
+        </label>
+        <p class="check-note">We check every photo before it goes live. <a href="/privacy.html">What we keep and how to remove it</a></p>
+      </form>
+
+      <p id="form-error" class="form-error in-dock" role="alert" hidden></p>
+      <div class="dock">
+        <button id="choose-photo" class="go" type="button">Choose your photo</button>
+        <button id="submit-btn" class="go" type="submit" form="eval-form" hidden><span id="submit-label">Send for approval</span></button>
+        <button id="change-photo" type="button" hidden>Change photo</button>
       </div>
-    </form>
+    </div>
   </section>
 
-  <footer class="end-foot">
-    <div class="foot-links">
-      <a class="foot-link" href="/">Play What's My Name?</a>
-      <span class="foot-sep" aria-hidden="true">·</span>
-      <a class="foot-link" href="/attribution.html">Photo attribution &amp; licenses</a>
-      <span class="foot-sep" aria-hidden="true">·</span>
-      <a class="foot-link privacy-link" href="/privacy.html">Privacy &amp; photo removal</a>
-      <span class="foot-sep" data-manage-pass aria-hidden="true" hidden>·</span>
-      <a class="foot-link" data-manage-pass target="_blank" rel="noopener noreferrer" hidden>Manage or cancel a monthly pass</a>
+  <section id="my-evaluations" class="photos" aria-labelledby="photos-title" hidden>
+    <div id="photos-scroll" class="photos-scroll">
+      <h1 id="photos-title" class="unseen">Your photos</h1>
+      <div id="free-success" class="strip is-red" role="status" aria-live="polite" hidden>
+        <div>
+          <h2>Your photo is waiting for approval</h2>
+          <p>We check every photo before it goes live. Once yours is approved, you get a link to send to friends.</p>
+        </div>
+      </div>
+      <div id="notices" hidden></div>
+      <div id="eval-list" class="eval-list"></div>
+      <section id="pass-panel" class="fact pass-panel" aria-labelledby="pass-title" hidden>
+        <div>
+          <h2 id="pass-title">Your Unlimited Pass is active</h2>
+          <p class="fact-sub">It renews every month until you cancel, even with no photo live. When it ends, your live photo is paused and your results stay here until you remove them.</p>
+        </div>
+        <a class="btn is-quiet" data-manage-pass target="_blank" rel="noopener noreferrer" hidden>Manage or cancel pass</a>
+      </section>
     </div>
-  </footer>
+    <div class="dock">
+      <button id="refresh-evals" type="button">Refresh</button>
+      <button id="copy-key" type="button" hidden>Copy my private link</button>
+      <button id="another-photo" class="go" type="button">Upload another photo</button>
+    </div>
+  </section>
 </main>
 </body>
 </html>
