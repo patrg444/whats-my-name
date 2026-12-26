@@ -7,11 +7,14 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { Worker } from 'node:worker_threads';
 import { exactKey, isName, looseKey, written } from '../public/names.js';
-import { assessAiAgreement, predictAiAgreement } from '../src/ai.js';
+import { assessAiAgreement, predictAiAgreement, topAiGuesses } from '../src/ai.js';
+import { buildDailyStatsResponse, selectDailyDeck, utcNextMidnight, utcPrevDay, utcToday } from '../src/daily.js';
+import { summarizeTopGuesses } from '../src/evaluation.js';
 import { madeUp } from '../src/people.js';
 import { score, whole } from '../src/score.js';
 import { readSettings } from '../src/settings.js';
 import { openVotes } from '../src/votes.js';
+import { openDurableVotes } from '../src/worker.js';
 
 const usual = readSettings(), enough = usual.minVotes;
 const brelka = { id: 'person-x', name: 'Brelka', alsoRight: ['Brel'] }, kovrik = { id: 'person-y', name: 'Kóvrik', alsoRight: [] };
@@ -266,6 +269,350 @@ test('file-backed openVotes sets WAL journal mode and 5000ms busy timeout', asyn
     }
   } finally {
     votes.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('topAiGuesses defaults to limit 5, filters score > 0, deduplicates by looseKey/exactKey, and sorts score DESC, name ASC', () => {
+  const synth = {
+    id: 'u_0123456789abcdef',
+    aiPriors: {
+      cohort: 'neutral',
+      top: [
+        { name: 'ZeroName', score: 0 },
+        { name: 'Élodie', score: 18 },
+        { name: 'Elodie', score: 14 },
+        { name: 'Bram', score: 18 },
+        { name: 'claire', score: 22 },
+        { name: 'Nora', score: 12 },
+        { name: 'Arthur', score: 12 },
+        { name: 'Zara', score: 9 },
+        { name: 'Neg', score: -5 }
+      ]
+    }
+  };
+  // Default limit is 5
+  assert.deepEqual(topAiGuesses({ person: synth, groupAccents: true }), [
+    { name: 'Claire', percent: 22, count: null },
+    { name: 'Bram', percent: 18, count: null },
+    { name: 'Élodie', percent: 18, count: null },
+    { name: 'Arthur', percent: 12, count: null },
+    { name: 'Nora', percent: 12, count: null }
+  ]);
+  // Explicit limit override still works
+  assert.deepEqual(topAiGuesses({ person: synth, groupAccents: true, limit: 3 }), [
+    { name: 'Claire', percent: 22, count: null },
+    { name: 'Bram', percent: 18, count: null },
+    { name: 'Élodie', percent: 18, count: null }
+  ]);
+  assert.deepEqual(topAiGuesses({ person: synth, groupAccents: false }), [
+    { name: 'Claire', percent: 22, count: null },
+    { name: 'Bram', percent: 18, count: null },
+    { name: 'Élodie', percent: 18, count: null },
+    { name: 'Elodie', percent: 14, count: null },
+    { name: 'Arthur', percent: 12, count: null }
+  ]);
+  assert.equal(topAiGuesses({ person: madeUp.people[0] }).length, 5);
+  assert.deepEqual(topAiGuesses({ person: { id: 'u_ffffffffffffffff' } }), []);
+});
+
+test('summarizeTopGuesses and votes.topGuesses default to limit 5, exclude player and non-votes, and sort count DESC, name ASC', () => {
+  const earlier = [
+    ...times(3, 'José'),
+    ...times(2, 'Jose'),
+    ...times(4, 'mark'),
+    ...times(1, 'Mark'),
+    ...times(3, 'claire'),
+    ...times(3, 'Alice'),
+    ...times(2, 'Liam'),
+    ...times(2, 'Lucas'),
+    'Noah'
+  ];
+  const { votes } = after(earlier);
+  // Owner/test non-votes must not appear in topGuesses
+  votes.take({ ...usual, person: brelka, player: player(500), by: 'owner', typed: 'OwnerOnly' });
+
+  // Default limit is 5, sorted count DESC, name ASC (total 21 votes)
+  assert.deepEqual(votes.topGuesses({ personId: brelka.id, player: player(1), groupAccents: true }), [
+    { name: 'José', percent: 24, count: 5 },
+    { name: 'Mark', percent: 24, count: 5 },
+    { name: 'Alice', percent: 14, count: 3 },
+    { name: 'Claire', percent: 14, count: 3 },
+    { name: 'Liam', percent: 10, count: 2 }
+  ]);
+
+  // Explicit limit override still works
+  assert.deepEqual(votes.topGuesses({ personId: brelka.id, player: player(1), groupAccents: true, limit: 3 }), [
+    { name: 'José', percent: 24, count: 5 },
+    { name: 'Mark', percent: 24, count: 5 },
+    { name: 'Alice', percent: 14, count: 3 }
+  ]);
+
+  assert.deepEqual(votes.topGuesses({ personId: brelka.id, player: player(1), groupAccents: false, limit: 3 }), [
+    { name: 'Mark', percent: 24, count: 5 },
+    { name: 'Alice', percent: 14, count: 3 },
+    { name: 'Claire', percent: 14, count: 3 }
+  ]);
+
+  // Direct summarizeTopGuesses defaults to limit 5
+  const rawRows = [
+    { typed: 'Zara', exact: 'zara', loose: 'zara' },
+    { typed: 'Zara', exact: 'zara', loose: 'zara' },
+    { typed: 'Liam', exact: 'liam', loose: 'liam' },
+    { typed: 'Liam', exact: 'liam', loose: 'liam' },
+    { typed: 'Mark', exact: 'mark', loose: 'mark' },
+    { typed: 'Claire', exact: 'claire', loose: 'claire' },
+    { typed: 'Alice', exact: 'alice', loose: 'alice' },
+    { typed: 'Noah', exact: 'noah', loose: 'noah' }
+  ];
+  assert.deepEqual(summarizeTopGuesses(rawRows), [
+    { name: 'Liam', percent: 25, count: 2 },
+    { name: 'Zara', percent: 25, count: 2 },
+    { name: 'Alice', percent: 13, count: 1 },
+    { name: 'Claire', percent: 13, count: 1 },
+    { name: 'Mark', percent: 13, count: 1 }
+  ]);
+  votes.close();
+});
+
+test('selectDailyDeck deterministically separates modern and vintage eras and is invariant to input order', () => {
+  const date = '2026-12-26';
+  assert.equal(utcPrevDay(date), '2026-12-25');
+  assert.equal(utcNextMidnight(date), '2026-12-27T00:00:00.000Z');
+  assert.match(utcToday(new Date('2026-12-26T23:59:59.000Z')), /^2026-12-26$/);
+
+  const dailyA = selectDailyDeck({ people: madeUp.people, date, mode: 'daily', size: 8 });
+  const dailyB = selectDailyDeck({ people: [...madeUp.people].reverse(), date, mode: 'daily', size: 8 });
+  assert.equal(dailyA.length, 8);
+  assert.deepEqual(dailyA.map(p => p.id), dailyB.map(p => p.id));
+  assert.ok(dailyA.every(p => (p.era ?? 'modern') === 'modern'));
+
+  const vintage = selectDailyDeck({ people: madeUp.people, date, mode: 'vintage', size: 8 });
+  assert.equal(vintage.length, 8);
+  assert.ok(vintage.every(p => p.era === 'vintage'));
+});
+
+test('openVotes safely migrates pre-existing DBs without score_source or daily_runs', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'votes-migrate-'));
+  const file = join(dir, 'legacy.db');
+  try {
+    const legacy = new DatabaseSync(file);
+    legacy.exec(`
+      CREATE TABLE guesses (
+        number INTEGER PRIMARY KEY AUTOINCREMENT,
+        time TEXT NOT NULL,
+        person TEXT NOT NULL,
+        player TEXT NOT NULL,
+        guessed_by TEXT NOT NULL,
+        typed TEXT NOT NULL,
+        exact TEXT NOT NULL,
+        loose TEXT NOT NULL,
+        vote INTEGER NOT NULL,
+        is_right INTEGER NOT NULL,
+        score REAL
+      );
+      CREATE TABLE profiles (
+        id TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        owner_token TEXT NOT NULL,
+        name TEXT NOT NULL,
+        also_right TEXT NOT NULL DEFAULT '[]',
+        plan TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        image_jpeg BLOB NOT NULL,
+        stripe_session_id TEXT,
+        stripe_customer_id TEXT,
+        stripe_subscription_id TEXT
+      );
+    `);
+    legacy.close();
+
+    const votes = openVotes(file);
+    try {
+      votes.take({ ...usual, person: brelka, player: player(1), by: 'player', typed: 'Brelka' });
+      const rows = votes.all();
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0].score_source, 'unavailable');
+    } finally {
+      votes.close();
+    }
+
+    const check = new DatabaseSync(file);
+    try {
+      const cols = check.prepare('PRAGMA table_info(guesses)').all().map(c => c.name);
+      assert.ok(cols.includes('score_source'));
+      const tables = check.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(t => t.name);
+      assert.ok(tables.includes('daily_runs'));
+    } finally {
+      check.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Cloudflare DO openDurableVotes matches openVotes behavior across guesses, topGuesses, profiles, and dailyStats', () => {
+  const db = new DatabaseSync(':memory:');
+  const storage = {
+    sql: {
+      exec(query, ...params) {
+        const trimmed = query.trim();
+        if (/^(CREATE|ALTER|INSERT|UPDATE|DELETE)\b/i.test(trimmed)) {
+          db.prepare(trimmed).run(...params);
+          return { toArray: () => [] };
+        }
+        const rows = db.prepare(trimmed).all(...params);
+        return { toArray: () => rows };
+      }
+    },
+    transactionSync(fn) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const res = fn();
+        db.exec('COMMIT');
+        return res;
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+    }
+  };
+
+  try {
+    const nodeVotes = openVotes(':memory:');
+    const doVotes = openDurableVotes(storage);
+    const date = utcToday();
+    const dailyIds = selectDailyDeck({ people: madeUp.people, date, mode: 'daily', size: 8 }).map(p => p.id);
+    const p1 = madeUp.people.find(p => p.id === dailyIds[0]);
+    const p2 = madeUp.people.find(p => p.id === dailyIds[1]);
+
+    try {
+      const seededGuesses = [
+        ...times(3, 'Mark'),
+        ...times(2, 'Zara'),
+        ...times(2, 'Alice'),
+        'Claire',
+        'Liam',
+        'Noah'
+      ];
+      for (const votes of [nodeVotes, doVotes]) {
+        for (let i = 0; i < seededGuesses.length; i++) {
+          votes.take({ person: p1, player: player(100 + i), by: 'player', typed: seededGuesses[i], groupAccents: true, minVotes: 3 });
+        }
+        votes.take({ person: p1, player: player(1), by: 'player', typed: 'Mark', groupAccents: true, minVotes: 3 });
+        votes.take({ person: p2, player: player(1), by: 'player', typed: p2.name, groupAccents: true, minVotes: 3 });
+      }
+
+      const doTop5 = doVotes.topGuesses({ personId: p1.id, player: player(1), groupAccents: true });
+      const nodeTop5 = nodeVotes.topGuesses({ personId: p1.id, player: player(1), groupAccents: true });
+      assert.equal(doTop5.length, 5);
+      assert.deepEqual(doTop5, nodeTop5);
+      assert.deepEqual(doTop5, [
+        { name: 'Mark', percent: 30, count: 3 },
+        { name: 'Alice', percent: 20, count: 2 },
+        { name: 'Zara', percent: 20, count: 2 },
+        { name: 'Claire', percent: 10, count: 1 },
+        { name: 'Liam', percent: 10, count: 1 }
+      ]);
+      assert.deepEqual(
+        doVotes.topGuesses({ personId: p1.id, player: player(1), groupAccents: true, limit: 3 }),
+        nodeVotes.topGuesses({ personId: p1.id, player: player(1), groupAccents: true, limit: 3 })
+      );
+
+      const nodeRun = nodeVotes.completeDailyRun({ date, mode: 'daily', player: player(1), dailyIds });
+      const doRun = doVotes.completeDailyRun({ date, mode: 'daily', player: player(1), dailyIds });
+      assert.deepEqual(doRun, nodeRun);
+      assert.equal(doRun.run.guessedCount, 2);
+      assert.equal(doRun.run.voteScoredCount, 1);
+
+      const fakeJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new Array(64).fill(1)]);
+      doVotes.createProfileDraft({ id: 'u_0000000000000001', ownerToken: player(9), name: 'FreeOne', alsoRight: [], plan: 'free', imageBytes: fakeJpeg, status: 'active' });
+      doVotes.createProfileDraft({ id: 'u_0000000000000002', ownerToken: player(9), name: 'PaidOne', alsoRight: [], plan: 'single', imageBytes: fakeJpeg, status: 'active' });
+      assert.equal(doVotes.countActiveFreeProfiles(player(9)), 1);
+      assert.equal(doVotes.profileStatus('u_0000000000000001'), 'active');
+      assert.deepEqual(doVotes.activeProfiles().map(p => p.id), ['u_0000000000000002', 'u_0000000000000001']);
+    } finally {
+      nodeVotes.close();
+    }
+  } finally {
+    db.close();
+  }
+});
+
+test('buildDailyStatsResponse switches between matches and vote_share accurately', () => {
+  const rows = [
+    { player: player(1), guessed_count: 8, skipped_count: 0, right_count: 3, vote_scored_count: 8, avg_vote_share: 42 },
+    { player: player(2), guessed_count: 8, skipped_count: 0, right_count: 1, vote_scored_count: 8, avg_vote_share: 18 },
+    { player: player(3), guessed_count: 8, skipped_count: 0, right_count: 5, vote_scored_count: 0, avg_vote_share: null }
+  ];
+  const p1Stats = buildDailyStatsResponse({ date: '2026-12-26', mode: 'daily', roundSize: 8, rows, player: player(1) });
+  assert.equal(p1Stats.metric, 'vote_share');
+  assert.equal(p1Stats.totalPlayers, 3);
+  assert.equal(p1Stats.metricPoolCount, 2);
+  assert.equal(p1Stats.aheadPercent, 100);
+  assert.equal(p1Stats.buckets.length, 10);
+  assert.equal(p1Stats.buckets[4].isPlayer, true);
+
+  const p3Stats = buildDailyStatsResponse({ date: '2026-12-26', mode: 'daily', roundSize: 8, rows, player: player(3) });
+  assert.equal(p3Stats.metric, 'matches');
+  assert.equal(p3Stats.totalPlayers, 3);
+  assert.equal(p3Stats.metricPoolCount, 3);
+  assert.equal(p3Stats.aheadPercent, 100);
+  assert.equal(p3Stats.buckets.length, 9);
+  assert.equal(p3Stats.buckets[5].isPlayer, true);
+
+  const anonStats = buildDailyStatsResponse({ date: '2026-12-26', mode: 'daily', roundSize: 8, rows, player: null });
+  assert.equal(anonStats.metric, 'vote_share');
+  assert.equal(anonStats.run, null);
+  assert.equal(anonStats.aheadPercent, null);
+  assert.ok(anonStats.buckets.every(b => b.isPlayer === false));
+});
+
+test('completeDailyRun filters guesses by time >= dateT00:00:00.000Z to block prior-day Free Play leaks', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'daily-utc-'));
+  const file = join(dir, 'guesses.db');
+  const today = utcToday();
+  const yesterday = utcPrevDay(today);
+  const todayDeck = selectDailyDeck({ people: madeUp.people, date: today, mode: 'daily', size: 8 });
+  const yesterdayDeck = selectDailyDeck({ people: madeUp.people, date: yesterday, mode: 'daily', size: 8 });
+  const sharedOrTodayId = todayDeck[0].id;
+  const yesterdayId = yesterdayDeck[0].id;
+
+  const votes = openVotes(file);
+  votes.close();
+
+  const raw = new DatabaseSync(file);
+  try {
+    raw.prepare(`INSERT INTO guesses (time, person, player, guessed_by, typed, exact, loose, vote, is_right, score, score_source)
+      VALUES (?, ?, ?, 'player', 'Mark', 'mark', 'mark', 1, 1, 50, 'votes')`).run(`${yesterday}T23:59:59.999Z`, sharedOrTodayId, player(1));
+    if (yesterdayId !== sharedOrTodayId) {
+      raw.prepare(`INSERT INTO guesses (time, person, player, guessed_by, typed, exact, loose, vote, is_right, score, score_source)
+        VALUES (?, ?, ?, 'player', 'Mark', 'mark', 'mark', 1, 1, 50, 'votes')`).run(`${yesterday}T23:59:59.999Z`, yesterdayId, player(1));
+    }
+  } finally {
+    raw.close();
+  }
+
+  const reopened = openVotes(file);
+  try {
+    const todayRun = reopened.completeDailyRun({
+      date: today,
+      mode: 'daily',
+      player: player(1),
+      dailyIds: todayDeck.map(p => p.id)
+    });
+    assert.equal(todayRun.run.guessedCount, 0, 'prior-day guess must not leak into today daily run');
+
+    const yesterdayRun = reopened.completeDailyRun({
+      date: yesterday,
+      mode: 'daily',
+      player: player(1),
+      dailyIds: yesterdayDeck.map(p => p.id)
+    });
+    assert.equal(yesterdayRun.run.guessedCount, 1, 'yesterday guess counts for yesterday daily run');
+  } finally {
+    reopened.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -44,17 +44,22 @@ async function resize(page, look) {
   );
 }
 
-/** Submits a guess and advances past the in-place reveal to the next portrait. */
-async function answerAndAdvance(page, name) {
+/** Submits a guess and stops at the in-place reveal. */
+async function answerToReveal(page, name) {
   await page.run(() => { document.getElementById('guess').focus(); document.getElementById('guess').select(); });
   await page.type(name);
   await page.enter();
   await page.until(() => document.getElementById('tag').dataset.mode !== 'guess');
+}
+
+/** Submits a guess and advances past the in-place reveal to the next portrait. */
+async function answerAndAdvance(page, name) {
+  await answerToReveal(page, name);
   await page.click('#next');
   await page.until(() => document.getElementById('tag').dataset.mode === 'guess' || document.getElementById('end').checkVisibility());
 }
 
-test('everything fits at every size without overlap across write-in, reveal, recap and error states', { timeout: 120_000 }, async () => {
+test('everything fits at every size without overlap across write-in, reveal, next-turn and error states', { timeout: 120_000 }, async () => {
   const wrong = [];
   const check = async (page, state) => {
     for (const screen of SCREENS) for (const dark of [false, true]) {
@@ -67,8 +72,11 @@ test('everything fits at every size without overlap across write-in, reveal, rec
 
   await visit([short, madeUp.people[1], madeUp.people[2]], {}, async page => {
     await check(page, 'at the start');
-    await answerAndAdvance(page, 'Osmira');
-    await check(page, 'after a guess with recap visible');
+    await answerToReveal(page, 'Osmira');
+    await check(page, 'during in-place reveal');
+    await page.click('#next');
+    await page.until(() => document.getElementById('tag').dataset.mode === 'guess');
+    await check(page, 'on next turn without recap');
     await answerAndAdvance(page, madeUp.people[1].name);
     await page.run(() => { document.getElementById('guess').focus(); });
     await page.type('Maximiliana-Wilhelmina Von Osmira');
@@ -82,7 +90,10 @@ test('everything fits at every size without overlap across write-in, reveal, rec
 
   await visit([long, short], { MIN_VOTES: '1' }, async (page, server) => {
     server.votes.take({ ...server.settings, person: long, player: 'x', by: 'player', typed: 'Jean-Christopha' });
-    await answerAndAdvance(page, 'Jean-Christopha');
+    await answerToReveal(page, 'Jean-Christopha');
+    await check(page, 'during reveal with the longest names');
+    await page.click('#next');
+    await page.until(() => document.getElementById('tag').dataset.mode === 'guess');
     await check(page, 'after an answer with the longest names');
   });
 
@@ -163,26 +174,30 @@ for (const dark of [false, true]) for (const touch of [false, true]) {
       assert.notEqual(enabledBg, disabledBg, 'Guess button visibly activates as soon as a name is typed');
       await checkContrast('with valid name typed (enabled Guess)');
 
+      const shownFace = await page.run(() => document.querySelector('#photo img')?.getAttribute('src'));
+      const shownPerson = [short, madeUp.people[1]].find(p => p.face === shownFace);
+      assert.ok(shownPerson, `expected shown portrait in test deck, got ${shownFace}`);
+
       await page.enter();
       await page.until(() => document.getElementById('tag').dataset.mode === 'reveal');
       await page.wait(150);
       await checkContrast('during in-place reveal');
       const revealText = await page.run(() => document.body.innerText);
-      assert.equal(/Missed|Spot on|\+100 pts/i.test(revealText), false);
-      assert.ok(revealText.includes(`Real name: ${short.name}`));
+      assert.equal(/Missed|Spot on|\+100 pts|AI est\./i.test(revealText), false);
+      assert.ok(revealText.includes('Your guess:'));
+      assert.ok(revealText.includes(`Real name: ${shownPerson.name}`));
 
       await page.click('#next');
       await page.until(() => document.getElementById('tag').dataset.mode === 'guess');
       await page.wait(150);
-      await checkContrast('on next turn with recap pill');
-      const recapText = await page.run(() => document.getElementById('last').textContent);
-      assert.ok(recapText.includes('AI est.'));
+      await checkContrast('on next turn without recap');
+      assert.equal(await page.run(() => document.getElementById('last')), null);
 
       await page.click('#skip');
       await page.until(() => document.getElementById('end').checkVisibility());
       await checkContrast('at Round complete');
       const endText = await page.run(() => document.body.innerText);
-      assert.equal(/Missed|Spot on|\+100 pts/i.test(endText), false);
+      assert.equal(/Missed|Spot on|\+100 pts|AI est\./i.test(endText), false);
     })
   );
 }
@@ -200,6 +215,9 @@ test('keyboard focus rings and forced-colors outlines remain clearly visible', {
 
     await page.tab();
     assert.equal(await page.focused(), 'skip');
+
+    await page.tab();
+    assert.equal(await page.focused(), 'zoom-btn');
 
     await page.look({ forced: true });
     await page.run(() => document.getElementById('next').focus());

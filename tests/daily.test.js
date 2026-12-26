@@ -1,0 +1,411 @@
+// End-to-end tests for Daily Challenge UTC determinism, era separation, player-paced reveal, zoom modal, #end stats/streaks/sharing, and Worker Game DO parity.
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { after, before, test } from 'node:test';
+import { selectDailyDeck, utcToday } from '../src/daily.js';
+import { madeUp } from '../src/people.js';
+import { startServer } from '../src/server.js';
+import workerDefault, { Game } from '../src/worker.js';
+import { openChrome } from './chrome.js';
+
+const COMPUTER = { width: 1280, height: 800 };
+const today = utcToday();
+const dailyDeck = selectDailyDeck({ people: madeUp.people, date: today, mode: 'daily', size: 8 });
+const vintageDeck = selectDailyDeck({ people: madeUp.people, date: today, mode: 'vintage', size: 8 });
+const vintageFaces = new Set(madeUp.people.filter(p => p.era === 'vintage').map(p => p.face));
+
+let chrome;
+before(async () => { chrome = await openChrome(); });
+after(() => chrome.close());
+
+const started = page => page.until(() => document.querySelector('#photo img')?.complete || document.getElementById('trouble')?.checkVisibility());
+const revealed = (page, mode = 'reveal') => page.until(expected => document.getElementById('tag').dataset.mode === expected, mode);
+const currentFace = page => page.run(() => document.querySelector('#photo img')?.getAttribute('src'));
+
+async function write(page, name) {
+  await page.run(() => { document.getElementById('guess').focus(); document.getElementById('guess').select(); document.execCommand('delete'); });
+  if (name) await page.type(name);
+}
+
+function makeDoCtx() {
+  const db = new DatabaseSync(':memory:');
+  const storage = {
+    sql: {
+      exec(query, ...params) {
+        const trimmed = query.trim();
+        if (/^(CREATE|ALTER|INSERT|UPDATE|DELETE)\b/i.test(trimmed)) {
+          db.prepare(trimmed).run(...params);
+          return { toArray: () => [] };
+        }
+        const rows = db.prepare(trimmed).all(...params);
+        return { toArray: () => rows };
+      }
+    },
+    transactionSync(fn) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const res = fn();
+        db.exec('COMMIT');
+        return res;
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+    }
+  };
+  return { ctx: { storage }, close: () => db.close() };
+}
+
+test('daily UTC determinism across independent contexts, era separation, community empty state, and endless free play', { timeout: 90_000 }, async () => {
+  const server = await startServer();
+  const pageA = await chrome.open(server.url, COMPUTER);
+  const pageB = await chrome.open(server.url, COMPUTER);
+  try {
+    await started(pageA);
+    await started(pageB);
+
+    const facesA = [];
+    const facesB = [];
+    for (let i = 0; i < 8; i++) {
+      facesA.push(await currentFace(pageA));
+      facesB.push(await currentFace(pageB));
+      if (i < 7) {
+        await pageA.click('#skip');
+        await pageB.click('#skip');
+        await pageA.until((step) => document.getElementById('step').textContent === step, `${i + 2} / 8`);
+        await pageB.until((step) => document.getElementById('step').textContent === step, `${i + 2} / 8`);
+      }
+    }
+
+    assert.deepEqual(facesA, dailyDeck.map(p => p.face));
+    assert.deepEqual(facesA, facesB, 'two independent browser contexts see identical daily order');
+    assert.equal(facesA.some(f => vintageFaces.has(f)), false, 'daily mode excludes 1940s vintage portraits');
+
+    // Switch to 1940s Archive
+    await pageA.click('button[data-mode="vintage"]');
+    await pageA.until(() => document.querySelector('button[data-mode="vintage"]').getAttribute('aria-pressed') === 'true' && document.getElementById('skip').disabled === false && document.querySelector('#photo img')?.complete);
+    const vFaces = [];
+    for (let i = 0; i < 8; i++) {
+      const f = await currentFace(pageA);
+      vFaces.push(f);
+      assert.equal(vintageFaces.has(f), true, `1940s mode includes only vintage portraits, got ${f}`);
+      if (i < 7) {
+        await pageA.click('#skip');
+        await pageA.until(step => document.getElementById('step').textContent === step, `${i + 2} / 8`);
+      }
+    }
+    assert.deepEqual(vFaces, vintageDeck.map(p => p.face));
+
+    // Switch to Community empty state when no community portraits exist
+    await pageA.click('button[data-mode="community"]');
+    await pageA.until(() => document.getElementById('community-empty').checkVisibility());
+    assert.equal(await pageA.run(() => document.getElementById('trouble').hidden), true);
+    assert.ok((await pageA.run(() => document.getElementById('community-empty-title').textContent)).includes('No community portraits'));
+
+    // Switch to Free Play via empty-state CTA and play across two rounds endlessly
+    await pageA.click('#empty-free');
+    await pageA.until(() => document.querySelector('button[data-mode="free"]').getAttribute('aria-pressed') === 'true' && document.getElementById('skip').disabled === false && document.querySelector('#photo img')?.complete);
+    for (let i = 0; i < 8; i++) {
+      await pageA.click('#skip');
+      if (i < 7) await pageA.until(step => document.getElementById('step').textContent === step, `${i + 2} / 8`);
+    }
+    await pageA.until(() => document.getElementById('end').checkVisibility());
+    assert.equal(await pageA.run(() => document.getElementById('again-words').textContent), 'Play again');
+    await pageA.click('#again');
+    await pageA.until(() => document.getElementById('play').checkVisibility() && document.getElementById('skip').disabled === false && document.querySelector('#photo img')?.complete);
+    assert.equal(await pageA.run(() => document.getElementById('step').textContent), '1 / 8');
+
+    assert.deepEqual(pageA.errors, []);
+    assert.deepEqual(pageB.errors, []);
+  } finally {
+    await pageA.close();
+    await pageB.close();
+    await server.close();
+  }
+});
+
+test('player-paced reveal stays > 1.5s, shows Name match + Top 5 AI/crowd guesses, and supports Space/zoom modal', { timeout: 90_000 }, async () => {
+  const server = await startServer({ env: { MIN_VOTES: '3' } });
+  const page = await chrome.open(server.url, COMPUTER);
+  try {
+    await started(page);
+
+    // Seed crowd votes on portrait #2 so portrait #2 has Top 3 crowd guesses (topGuessesSource: 'votes')
+    const p1 = dailyDeck[0];
+    const p2 = dailyDeck[1];
+    for (const [idx, typed] of ['Mark', 'Mark', 'Chris', 'Simon'].entries()) {
+      server.votes.take({ ...server.settings, person: p2, player: String(idx + 1).padStart(32, 'b'), by: 'player', typed });
+    }
+
+    // Guess portrait #1 exactly -> AI priors mode + Name match + player-paced > 1.5s
+    await write(page, p1.name);
+    await page.enter();
+    await revealed(page, 'reveal');
+
+    await page.wait(1600);
+    assert.equal(await page.run(() => document.getElementById('tag').dataset.mode), 'reveal', 'reveal does not auto-advance after 1.6s');
+    assert.equal(await currentFace(page), p1.face);
+    assert.equal(await page.run(() => document.getElementById('step').textContent), '1 / 8');
+    assert.equal(await page.run(() => document.getElementById('reveal-sub').textContent), `Real name: ${p1.name}`);
+    assert.equal(await page.run(() => document.getElementById('reveal-match').hidden), false);
+    assert.equal(await page.run(() => document.getElementById('reveal-match').textContent), 'Name match');
+    assert.equal(await page.run(() => document.getElementById('reveal-top-title').textContent), 'AI model top 5 probabilities');
+    const aiTopItems = await page.run(() => [...document.querySelectorAll('#reveal-top-list .top-item')].map(el => el.textContent.trim()));
+    assert.equal(aiTopItems.length, 5);
+    assert.match(aiTopItems[0], /^1\. .+ \d+%$/);
+
+    // Zoom modal: clicking #photo does NOT open modal; #zoom-btn opens, Close/backdrop/Escape close & restore focus
+    await page.click('#photo');
+    assert.equal(await page.run(() => document.getElementById('zoom-modal').hidden), true);
+
+    await page.click('#zoom-btn');
+    await page.until(() => !document.getElementById('zoom-modal').hidden);
+    assert.equal(await page.focused(), 'zoom-close');
+    assert.ok((await page.run(() => document.getElementById('zoom-img').getAttribute('src'))) === p1.face);
+
+    // Space while zoom modal is open must NOT advance the game (blur #zoom-close first so Space doesn't click Close)
+    await page.run(() => document.activeElement.blur());
+    await page.ask('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' });
+    await page.ask('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+    assert.equal(await page.run(() => document.getElementById('tag').dataset.mode), 'reveal');
+    assert.equal(await page.run(() => document.getElementById('zoom-modal').hidden), false);
+
+    await page.click('#zoom-close');
+    await page.until(() => document.getElementById('zoom-modal').hidden);
+    assert.equal(await page.focused(), 'zoom-btn');
+
+    // Pressing Space while #zoom-btn is focused must NOT hijack Space to advance reveal
+    await page.ask('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' });
+    await page.ask('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+    await page.until(() => !document.getElementById('zoom-modal').hidden);
+
+    // Close via backdrop click outside .zoom-card
+    await page.ask('Input.dispatchMouseEvent', { type: 'mousePressed', x: 8, y: 8, button: 'left', buttons: 1, clickCount: 1 });
+    await page.ask('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 8, y: 8, button: 'left', buttons: 0, clickCount: 1 });
+    await page.until(() => document.getElementById('zoom-modal').hidden);
+    assert.equal(await page.focused(), 'zoom-btn');
+
+    // Reopen and close via Escape
+    await page.click('#zoom-btn');
+    await page.until(() => !document.getElementById('zoom-modal').hidden);
+    await page.ask('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await page.ask('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await page.until(() => document.getElementById('zoom-modal').hidden);
+    assert.equal(await page.focused(), 'zoom-btn');
+
+    // Blur focus off #zoom-btn onto body and press Space to advance reveal to portrait #2
+    await page.click('#photo');
+    assert.equal(await page.focused(), 'BODY');
+    await page.ask('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' });
+    await page.ask('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+    await page.until(face => document.querySelector('#photo img')?.getAttribute('src') === face && document.getElementById('tag').dataset.mode === 'guess', p2.face);
+
+    // Guess portrait #2 wrongly -> Top crowd guesses (votes) & hidden Name match
+    await write(page, 'Osmira');
+    await page.enter();
+    await revealed(page, 'reveal');
+    assert.equal(await page.run(() => document.getElementById('reveal-match').hidden), true);
+    assert.equal(
+      await page.run(() => document.getElementById('reveal-top-title').textContent),
+      'Top 5 community guesses (4 votes)'
+    );
+    assert.deepEqual(
+      await page.run(() => [...document.querySelectorAll('#reveal-top-list .top-item')].map(el => el.textContent.trim())),
+      ['1. Mark (2)', '2. Chris (1)', '3. Simon (1)']
+    );
+
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+    await server.close();
+  }
+});
+
+test('Enter during reveal activates focused #zoom-btn without advancing, Escape restores focus, and Enter from body advances', { timeout: 90_000 }, async () => {
+  const server = await startServer();
+  const page = await chrome.open(server.url, COMPUTER);
+  try {
+    await started(page);
+    await write(page, 'Osmira');
+    await page.enter();
+    await revealed(page, 'reveal');
+    await page.wait(200); // > BOUNCE_GUARD_MS (140ms)
+
+    await page.run(() => document.getElementById('zoom-btn').focus());
+    assert.equal(await page.focused(), 'zoom-btn');
+    await page.enter();
+    await page.until(() => !document.getElementById('zoom-modal').hidden);
+    assert.equal(await page.run(() => document.getElementById('tag').dataset.mode), 'reveal');
+    assert.equal(await page.run(() => document.getElementById('step').textContent), '1 / 8');
+
+    await page.ask('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await page.ask('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await page.until(() => document.getElementById('zoom-modal').hidden);
+    assert.equal(await page.focused(), 'zoom-btn');
+
+    await page.click('#photo');
+    assert.equal(await page.focused(), 'BODY');
+    await page.enter();
+    await page.until(() => document.getElementById('step').textContent === '2 / 8' && document.getElementById('tag').dataset.mode === 'guess');
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+    await server.close();
+  }
+});
+
+test('#end daily suite renders share/X, 14-day streak + countdown, percentile + histogram, checklist, promo, and returning view', { timeout: 90_000 }, async () => {
+  const server = await startServer();
+  const page = await chrome.open(server.url, COMPUTER);
+  try {
+    // Seed a first completed player with 0 matches so live player with 2 matches gets 100% percentile
+    const otherPlayer = 'f'.repeat(32);
+    server.votes.take({ ...server.settings, person: dailyDeck[0], player: otherPlayer, by: 'player', typed: 'Osmira' });
+    server.votes.completeDailyRun({ date: today, mode: 'daily', player: otherPlayer, dailyIds: dailyDeck.map(p => p.id) });
+
+    await started(page);
+    for (let i = 0; i < dailyDeck.length; i++) {
+      const person = dailyDeck[i];
+      if (i === 3) {
+        assert.deepEqual(await page.run(() => Object.keys(localStorage)), ['player'], 'mid-round localStorage only has player');
+      }
+      await write(page, i < 2 ? person.name : 'Osmira');
+      await page.enter();
+      await revealed(page, 'reveal');
+      await page.click('#next');
+      if (i < dailyDeck.length - 1) {
+        await page.until(step => document.getElementById('step').textContent === step, `${i + 2} / 8`);
+      }
+    }
+
+    await page.until(() => document.getElementById('end').checkVisibility());
+    assert.equal(await page.run(() => document.getElementById('over').textContent), 'Daily Challenge complete');
+    assert.equal(await page.run(() => document.getElementById('again-words').textContent), 'Play Free Play');
+
+    // Share result + Share on X
+    await page.click('#share-result');
+    await page.until(() => !document.getElementById('share-toast').hidden);
+    assert.equal(await page.run(() => document.getElementById('share-toast').textContent), 'Copied!');
+    const xHref = await page.run(() => document.getElementById('share-x').getAttribute('href'));
+    assert.ok(xHref.startsWith('https://x.com/intent/tweet?text='));
+    assert.ok(decodeURIComponent(xHref).includes(`Daily Classic (${today})`));
+
+    // Streak card (14 dots + UTC countdown)
+    assert.equal(await page.run(() => document.querySelectorAll('#streak-dots .streak-dot').length), 14);
+    assert.equal(await page.run(() => document.querySelectorAll('#streak-dots .streak-dot.is-done.is-today').length), 1);
+    assert.match(
+      await page.run(() => document.getElementById('streak-summary').textContent),
+      /^1 day streak · New rounds in \d+h \d+m\. Play tomorrow to make it 2\.$/
+    );
+
+    // Crowd percentile + expandable histogram
+    assert.equal(await page.run(() => document.getElementById('stats-headline').textContent), 'Ahead of 100% of 2 players today');
+    await page.click('#histogram-details summary');
+    await page.until(() => document.getElementById('histogram-details').open);
+    const playerBars = await page.run(() => [...document.querySelectorAll('#histogram-bars .histogram-row.is-player')].map(el => el.textContent));
+    assert.equal(playerBars.length, 1);
+    assert.ok(playerBars[0].includes('2/8') && playerBars[0].includes('Your bar'));
+
+    // Checklist + promo card
+    assert.equal(await page.run(() => document.getElementById('checklist-count').textContent), '1 of 2 dailies');
+    assert.ok(await page.run(() => document.querySelector('#checklist-grid button[data-mode="daily"]').classList.contains('is-done')));
+    assert.equal(await page.run(() => document.getElementById('end-promo-card').checkVisibility()), true);
+    assert.equal(await page.run(() => document.querySelector('#end-promo-card a[href="/evaluate.html"]').checkVisibility()), true);
+
+    // Returning completed player lands straight on #end
+    await page.go(server.url);
+    await page.until(() => document.getElementById('end').checkVisibility());
+    assert.equal(await page.run(() => document.getElementById('play').hidden), true);
+    assert.equal(await page.run(() => document.getElementById('again-words').textContent), 'Play Free Play');
+    assert.equal(await page.run(() => document.getElementById('stats-headline').textContent), 'Ahead of 100% of 2 players today');
+
+    // Clicking Play Free Play switches to free mode
+    await page.click('#again');
+    await page.until(() => document.getElementById('play').checkVisibility() && document.querySelector('#photo img')?.complete);
+    assert.equal(await page.run(() => document.querySelector('button[data-mode="free"]').getAttribute('aria-pressed')), 'true');
+
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+    await server.close();
+  }
+});
+
+test('src/worker.js Game DO SQLite parity matches Node server for topGuesses, completeDailyRun, dailyStats, and asset routing', async () => {
+  const server = await startServer({ env: { MIN_VOTES: '2' } });
+  const { ctx, close } = makeDoCtx();
+  try {
+    const gameDo = new Game(ctx, { MIN_VOTES: '2' });
+    const askNode = (path, init) => fetch(`${server.url}${path}`, init);
+    const askDo = (path, init) => gameDo.fetch(new Request(`https://namemyface.com${path}`, init));
+
+    const p1 = dailyDeck[0];
+    const p2 = dailyDeck[1];
+    const voters = ['1', '2', '3'].map(c => c.repeat(32));
+    const playerA = 'a'.repeat(32);
+
+    // Seed identical guesses on both Node and Game DO
+    for (const [fn] of [[askNode], [askDo]]) {
+      for (const [i, v] of voters.entries()) {
+        const res = await fn('/api/guess', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ person: p1.id, player: v, guess: i < 2 ? 'Mark' : 'Chris' })
+        });
+        assert.equal(res.status, 200);
+      }
+      const g1 = await (await fn('/api/guess', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ person: p1.id, player: playerA, guess: 'Mark' })
+      })).json();
+      const g2 = await (await fn('/api/guess', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ person: p2.id, player: playerA, guess: p2.name })
+      })).json();
+      assert.equal(g1.topGuessesSource, 'votes');
+      assert.deepEqual(g1.topGuesses, [
+        { name: 'Mark', percent: 67, count: 2 },
+        { name: 'Chris', percent: 33, count: 1 }
+      ]);
+      assert.equal(g2.right, true);
+    }
+
+    const nodeComplete = await (await askNode('/api/daily/complete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ date: today, mode: 'daily', player: playerA })
+    })).json();
+    const doComplete = await (await askDo('/api/daily/complete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ date: today, mode: 'daily', player: playerA })
+    })).json();
+    assert.deepEqual(doComplete, nodeComplete);
+
+    const nodeStats = await (await askNode(`/api/daily/stats?date=${today}&mode=daily&player=${playerA}`)).json();
+    const doStats = await (await askDo(`/api/daily/stats?date=${today}&mode=daily&player=${playerA}`)).json();
+    assert.deepEqual(doStats, nodeStats);
+
+    // Worker top-level fetch parity for /post-a-photo, /guess/:id, /results/:id
+    const env = {
+      GAME: { idFromName: name => name, get: () => gameDo },
+      ASSETS: { fetch: req => new Response(`asset:${new URL(req.url).pathname}`, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } }) }
+    };
+    const redir = await workerDefault.fetch(new Request('https://namemyface.com/post-a-photo'), env);
+    assert.equal(redir.status, 302);
+    assert.equal(redir.headers.get('location'), '/evaluate.html');
+
+    for (const [reqPath, expectedAsset] of [['/guess/u_0123456789abcdef', '/guess.html'], ['/results/u_0123456789abcdef', '/results.html']]) {
+      const res = await workerDefault.fetch(new Request(`https://namemyface.com${reqPath}`), env);
+      assert.equal(res.status, 200);
+      assert.equal(await res.text(), `asset:${expectedAsset}`);
+      assert.equal(res.headers.get('cache-control'), 'no-store');
+      assert.ok(res.headers.get('content-security-policy'));
+    }
+  } finally {
+    close();
+    await server.close();
+  }
+});

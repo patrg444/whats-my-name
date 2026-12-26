@@ -4,28 +4,92 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Privacy and Photo Removal · What's My Name?</title>
-<meta name="description" content="How What's My Name? handles guesses, curated portrait sources, submitted evaluation photos, and self-serve or curated photo removal.">
+<meta name="description" content="How What's My Name? handles guesses, daily challenge runs, curated portrait sources, free and paid submitted portraits, /guess/:id and /results/:id links, and photo removal.">
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/community.css">
 </head>
 <body>
 <main class="text-page">
-  <nav class="page-nav" aria-label="Site">
-    <a class="back-link" href="/">← Play the portrait guessing game</a>
+  <nav class="page-nav eval-nav" aria-label="Site">
+    <div class="eval-nav-links">
+      <a class="nav-pill" href="/">← Play game</a>
+      <a class="nav-pill" href="/evaluate.html">Post a photo</a>
+      <a class="nav-pill" href="/attribution.html">Attribution</a>
+    </div>
   </nav>
-  <article class="prose-card">
+
+  <header class="privacy-hero">
+    <p class="end-brand">Privacy &amp; Data Lifecycle</p>
     <h1>Privacy and photo removal</h1>
-    <p class="muted-copy privacy-lede">What's My Name? features <a href="/">the 8-portrait first-name guessing game</a> and <a href="/evaluate.html">Photo Name Evaluation</a> for adults submitting their own portrait. Below is how portraits, guesses, and photo removal work.</p>
+    <p>What's My Name? pairs <a href="/">the daily 8-portrait first-name guessing game</a> (Daily Classic, 1940s Archive, Community Faces, and Free Play) with <a href="/evaluate.html">Post a Photo</a> for adults submitting their own portrait. No account or password is required.</p>
+  </header>
 
-    <h2>Where portraits come from</h2>
-    <p>Curated portraits come from openly licensed photographs on Wikimedia Commons (CC0, CC BY, and CC BY-SA) and public-domain collections at the Library of Congress, with photographer credits, source links, and license links displayed after each guess. Players aged 18 or older may also submit their own portrait via <a href="/evaluate.html">Photo Name Evaluation</a> to see which first names strangers associate with them.</p>
+  <section class="removal-callout" aria-labelledby="removal-heading">
+    <div class="removal-callout-head">
+      <p class="removal-kicker">Instant Photo Removal</p>
+      <h2 id="removal-heading">Two clear ways to take a portrait down</h2>
+      <p class="removal-callout-lede">Every submitted portrait can be deleted immediately by its uploader, and any curated portrait can be removed on request.</p>
+    </div>
 
-    <h2>Taking a photo down</h2>
-    <p>If you submitted your own portrait for evaluation, you can delete it instantly at any time from your <a href="/evaluate.html">Evaluation Dashboard</a>. If you appear in a curated portrait here and want it removed, open a removal request on <a href="https://github.com/patrg444/whats-my-name/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a> with the first name or photo credit displayed after guessing.</p>
+    <div class="removal-paths">
+      <article class="removal-path">
+        <span class="removal-path-num">Path 01 · Self-uploaded</span>
+        <h3>Delete your own submitted portrait</h3>
+        <p>Withdraw and permanently delete any free or Priority Pass portrait in two clicks from your <a href="/evaluate.html">Evaluation Dashboard</a> or private <code>/results/:id</code> page using your browser uploader key. Deletion removes the JPEG from active rotation and immediately disables its <code>/guess/:id</code> link.</p>
+      </article>
 
-    <h2>What is kept</h2>
-    <p>Each guess is stored as typed along with the timestamp and a random identifier generated in your browser on your first guess so each browser counts at most once per portrait. For submitted evaluation profiles, the server stores your cropped portrait, first name and optional accepted nicknames, an anonymous owner token stored in your browser, and the Stripe payment session reference (card details are processed exclusively by Stripe and never touch this server).</p>
-  </article>
+      <article class="removal-path">
+        <span class="removal-path-num">Path 02 · Curated archive</span>
+        <h3>Request removal of a curated portrait</h3>
+        <p>If you appear in a curated portrait here and want it removed, open a removal request on <a href="https://github.com/patrg444/whats-my-name/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a> with the first name or photo origin link shown after guessing.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="data-grid-section" aria-labelledby="data-heading">
+    <h2 id="data-heading" class="data-grid-title">How data is handled</h2>
+    <div class="data-grid">
+      <div class="data-col is-stored">
+        <h3>What is stored</h3>
+        <ul class="data-list">
+          <li><strong>Guesses &amp; random player ID:</strong> Each guess is stored as typed with its timestamp and an anonymous random browser ID (<code>player</code>) so each browser counts at most once per portrait.</li>
+          <li><strong>Daily round summaries:</strong> Finishing Daily Classic or 1940s Archive records an anonymous row in <code>daily_runs</code> (UTC date, mode, random player ID, counts, and average vote share) for crowd histograms, while your browser keeps local streak progress in <code>wmn_streak</code> and <code>wmn_daily_progress</code>.</li>
+          <li><strong>Uploaded 4:5 portraits:</strong> Storing a submission saves your cropped 4:5 JPEG portrait, first name and optional accepted nicknames, and a random 32-character owner key (<code>profile_owner</code>) kept in your browser for <code>/results/:id</code> access and instant deletion.</li>
+          <li><strong>Paid Priority Passes:</strong> If you choose a paid pass, the server stores the Stripe payment session reference to activate priority placement.</li>
+        </ul>
+      </div>
+
+      <div class="data-col is-never">
+        <h3>What is never collected</h3>
+        <ul class="data-list">
+          <li><strong>No accounts, emails, or passwords:</strong> Playing rounds and uploading free or paid portraits never requires signing up or sharing an email address.</li>
+          <li><strong>No ad trackers or cross-site cookies:</strong> There are zero third-party analytics scripts, advertising pixels, or cross-site tracking cookies.</li>
+          <li><strong>No payment card numbers:</strong> Credit card and billing details are processed exclusively by Stripe and never touch this server.</li>
+          <li><strong>No raw camera EXIF metadata:</strong> The browser cropper exports a fresh 4:5 JPEG from an HTML canvas, stripping camera location and device tags before upload.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="sources-band" aria-labelledby="sources-heading">
+    <h2 id="sources-heading">Portrait sources, licenses &amp; credits</h2>
+    <p>Curated portraits come from openly licensed photographs on Wikimedia Commons (CC0, CC BY, and CC BY-SA) and public-domain collections at the Library of Congress, with individual origin links after every guess and full fine-print attribution on a dedicated page.</p>
+    <div class="sources-actions">
+      <a class="action-link-btn is-primary" href="/attribution.html">View photo attribution &amp; licenses →</a>
+      <a class="action-link-btn" href="/evaluate.html">Post your own photo →</a>
+    </div>
+  </section>
+
+  <footer class="end-foot">
+    <div class="foot-links">
+      <a class="foot-link" href="/">Play What's My Name?</a>
+      <span class="foot-sep" aria-hidden="true">·</span>
+      <a class="foot-link" href="/attribution.html">Photo attribution &amp; licenses</a>
+      <span class="foot-sep" aria-hidden="true">·</span>
+      <a class="foot-link" href="/evaluate.html">Upload your photo</a>
+    </div>
+  </footer>
 </main>
 </body>
 </html>

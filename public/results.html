@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live Portrait Results · What's My Name?</title>
+<meta name="description" content="Private live name-perception breakdown and instant photo removal for your submitted portrait.">
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/community.css">
+<script type="module" src="/results.js"></script>
+</head>
+<body>
+<main class="results-page">
+  <nav class="page-nav eval-nav" aria-label="Site">
+    <div class="eval-nav-links">
+      <a class="nav-pill" href="/">← Play game</a>
+      <a class="nav-pill" href="/evaluate.html">Post a photo</a>
+    </div>
+    <button id="refresh-results" class="secondary small-btn" type="button" hidden>Refresh</button>
+  </nav>
+
+  <div id="results-banner" class="banner" role="status" hidden></div>
+
+  <section id="results-loading" class="prose-card state-card">
+    <p class="end-brand">Private Results</p>
+    <h1>Loading portrait results…</h1>
+  </section>
+
+  <section id="token-section" class="prose-card state-card" hidden>
+    <p class="end-brand">Private Results</p>
+    <h1>Enter your private owner key</h1>
+    <p class="muted-copy">Paste your 32-character private owner key (from your dashboard link) to view live name guesses or remove this portrait.</p>
+    <form id="token-form" class="token-form" novalidate>
+      <label for="owner-key-input">Owner key (32 hex characters)</label>
+      <div class="token-input-row">
+        <input id="owner-key-input" class="text-input" type="text" maxlength="64" placeholder="e.g. a1b2c3d4…" autocomplete="off" spellcheck="false" required>
+        <button id="token-submit" class="primary small-btn" type="submit">View results</button>
+      </div>
+      <p id="token-error" class="form-error" role="alert" hidden></p>
+    </form>
+  </section>
+
+  <section id="results-not-found" class="prose-card state-card" hidden>
+    <p class="end-brand">Private Results</p>
+    <h1 id="not-found-title">Portrait not found for this key</h1>
+    <p id="not-found-copy" class="muted-copy">This portrait may have already been removed, or it belongs to a different browser owner key.</p>
+    <div class="eval-actions">
+      <button id="try-different-key" class="secondary small-btn" type="button">Enter a different key</button>
+      <a class="action-link-btn is-primary" href="/evaluate.html">Go to Post a photo →</a>
+      <a class="action-link-btn" href="/">Play game</a>
+    </div>
+  </section>
+
+  <section id="results-panel" class="prose-card results-summary-card" hidden></section>
+
+  <footer class="end-foot">
+    <div class="foot-links">
+      <a class="foot-link" href="/evaluate.html">Your Evaluation Dashboard</a>
+      <span class="foot-sep" aria-hidden="true">·</span>
+      <a class="foot-link" href="/attribution.html">Photo attribution &amp; licenses</a>
+      <span class="foot-sep" aria-hidden="true">·</span>
+      <a class="foot-link privacy-link" href="/privacy.html">Privacy &amp; photo removal</a>
+    </div>
+  </footer>
+</main>
+</body>
+</html>

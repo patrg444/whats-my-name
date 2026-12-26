@@ -486,6 +486,56 @@ export function predictAiAgreement({ person, guess, groupAccents = true }) {
   return assessAiAgreement({ person, guess, groupAccents }).score;
 }
 
+/**
+ * Returns the top `limit` AI-estimated name guesses (strictly score > 0, deduplicated by looseKey/exactKey).
+ */
+export function topAiGuesses({ person, groupAccents = true, limit = 5 }) {
+  if (!Number.isInteger(limit) || limit <= 0) return [];
+  const portraitScores = person?.id ? priors.portraits?.[person.id]?.scores : null;
+  const hasOfflinePortrait = Array.isArray(portraitScores) && portraitScores.length > 0;
+  const byKey = new Map();
+
+  const consider = (rawName, rawScore) => {
+    if (typeof rawName !== 'string') return;
+    const trimmed = rawName.trim();
+    if (!trimmed || !isName(trimmed)) return;
+    const hasNumeric =
+      typeof rawScore === 'number' ||
+      (typeof rawScore === 'string' && rawScore.trim() !== '');
+    if (!hasNumeric) return;
+    const numeric = Number(rawScore);
+    if (!Number.isFinite(numeric) || numeric <= 0) return;
+
+    const name = written(trimmed);
+    const key = groupAccents ? looseKey(name) : exactKey(name);
+    if (!key) return;
+    const prev = byKey.get(key);
+    if (!prev || numeric > prev.score || (numeric === prev.score && name.localeCompare(prev.name) < 0)) {
+      byKey.set(key, { name, score: numeric });
+    }
+  };
+
+  if (hasOfflinePortrait) {
+    const len = Math.min(priors.names.length, portraitScores.length);
+    for (let i = 0; i < len; i++) {
+      consider(priors.names[i], portraitScores[i]);
+    }
+  } else if (Array.isArray(person?.aiPriors?.top)) {
+    for (const item of person.aiPriors.top) {
+      if (item) consider(item.name, item.score);
+    }
+  }
+
+  return [...byKey.values()]
+    .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name))
+    .slice(0, limit)
+    .map(entry => ({
+      name: entry.name,
+      percent: entry.score >= 100 ? 100 : Math.min(99, Math.max(1, Math.round(entry.score))),
+      count: null
+    }));
+}
+
 function bytesToBase64(bytes) {
   let binary = '';
   const chunk = 0x8000;

@@ -3,39 +3,133 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Photo Name Evaluation — What Name Do People Guess? · What's My Name?</title>
-<meta name="description" content="Adults 18+ can frame a 4:5 portrait, enter their first name and optional nicknames, and see a breakdown of first names strangers guess. Remove your photo anytime.">
+<title>Post a Photo — What Name Do People Guess? · What's My Name?</title>
+<meta name="description" content="Adults 18+ can frame a 4:5 portrait, enter their first name, and publish free to Community Faces or choose a Priority Pass to see what names strangers guess.">
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/community.css">
 <script type="module" src="/evaluate.js"></script>
 </head>
 <body>
 <main class="eval-page">
   <nav class="page-nav eval-nav" aria-label="Site">
-    <a class="back-link" href="/">← Play the portrait guessing game</a>
-    <button id="copy-key" class="secondary small-btn" type="button" hidden>Copy private dashboard link</button>
+    <div class="eval-nav-links">
+      <a class="nav-pill" href="/">← Play game</a>
+      <a class="nav-pill is-current" href="/evaluate.html" aria-current="page">Post a photo</a>
+    </div>
   </nav>
 
+  <section id="uploader-key-strip" class="key-strip" aria-labelledby="key-strip-title">
+    <div class="key-strip-top">
+      <div class="key-strip-copy">
+        <h2 id="key-strip-title" class="key-strip-title">How your private uploader key works</h2>
+        <p class="muted-copy">No account signup or password needed. Your browser automatically holds a private uploader key so you can view live results and remove photos anytime.</p>
+      </div>
+      <div class="key-strip-actions">
+        <button id="copy-key" class="secondary small-btn" type="button" hidden>Copy private dashboard link</button>
+        <button id="restore-key-toggle" class="secondary small-btn" type="button" aria-expanded="false" aria-controls="restore-key-panel">Restore existing key</button>
+      </div>
+    </div>
+    <form id="restore-key-panel" class="restore-key-panel" novalidate hidden>
+      <label for="restore-key-input">Paste your 32-character uploader key or private dashboard link</label>
+      <div class="restore-key-row">
+        <input id="restore-key-input" class="text-input" type="text" maxlength="200" placeholder="Paste #key=… or 32-character hex key" autocomplete="off" spellcheck="false">
+        <button id="restore-key-submit" class="primary small-btn" type="submit">Load dashboard</button>
+      </div>
+      <p id="restore-key-error" class="form-error" role="alert" hidden></p>
+    </form>
+  </section>
+
   <div id="payment-banner" class="banner" role="status" hidden></div>
+
+  <section id="free-success" class="free-success-card" role="status" aria-live="polite" hidden>
+    <h2>Your portrait is live!</h2>
+    <p id="free-success-copy">Share your direct guessing link with friends or view live results anytime from your private dashboard link.</p>
+    <div class="share-link-box">
+      <div class="share-link-row">
+        <code id="free-guess-url" class="share-url-code"></code>
+        <button id="copy-free-guess" class="primary small-btn" type="button">Copy /guess/ link</button>
+        <a id="open-free-guess" class="action-link-btn" href="/">Open guess page</a>
+      </div>
+      <div class="share-link-row">
+        <code id="free-results-url" class="share-url-code"></code>
+        <button id="copy-free-results" class="secondary small-btn" type="button">Copy results link</button>
+        <a id="open-free-results" class="action-link-btn is-primary" href="/evaluate.html">Open results page</a>
+      </div>
+    </div>
+  </section>
 
   <section id="my-evaluations" hidden>
     <header class="section-head">
       <div>
         <h2>Your Name-Evaluation Dashboard</h2>
-        <p class="muted-copy">Live breakdown of the first names strangers guess when they see your portrait.</p>
+        <p class="muted-copy">Live breakdown of the first names strangers and friends guess when they see your portrait.</p>
       </div>
       <button id="refresh-evals" class="secondary small-btn" type="button">Refresh</button>
     </header>
     <div id="eval-list" class="eval-list"></div>
   </section>
 
-  <section class="prose-card builder-card" id="builder-section">
+  <section id="sample-preview" class="prose-card sample-preview-card" aria-labelledby="sample-preview-title">
+    <div class="sample-preview-top">
+      <div>
+        <p class="end-brand">See what you get</p>
+        <h2 id="sample-preview-title">Example Name-Perception Report</h2>
+      </div>
+      <span class="sample-eyebrow">Sample preview</span>
+    </div>
+
+    <div class="sample-preview-body">
+      <img class="sample-thumb" src="/preview-portrait.svg" alt="Illustrated example portrait showing how a 4:5 headshot appears in your report" width="240" height="300">
+      <div class="sample-meta">
+        <p class="sample-headline">Strangers think you look most like a Claire (28%), followed by Hannah (19%).</p>
+        <p class="sample-sub">142 strangers guessed · Top guesses: Claire (28%), Hannah (19%), Sarah (14%)</p>
+        <p class="muted-copy">Illustrative example only. Your live report tracks real votes from Community Faces, Free Play, and your shareable <code>/guess/:id</code> link.</p>
+      </div>
+    </div>
+
+    <ol class="rank-list" aria-label="Sample guessed name breakdown">
+      <li class="rank-row is-top">
+        <div class="rank-top">
+          <span class="rank-label"><span class="rank-num">01</span> Claire</span>
+          <span class="rank-stat">28% (40)</span>
+        </div>
+        <span class="rank-meter" aria-hidden="true"><span class="rank-fill rank-w-28"></span></span>
+      </li>
+      <li class="rank-row is-right">
+        <div class="rank-top">
+          <span class="rank-label"><span class="rank-num">02</span> Hannah <span class="rank-match-mark">✓ Real name</span></span>
+          <span class="rank-stat">19% (27)</span>
+        </div>
+        <span class="rank-meter" aria-hidden="true"><span class="rank-fill rank-w-19"></span></span>
+      </li>
+      <li class="rank-row">
+        <div class="rank-top">
+          <span class="rank-label"><span class="rank-num">03</span> Sarah</span>
+          <span class="rank-stat">14% (20)</span>
+        </div>
+        <span class="rank-meter" aria-hidden="true"><span class="rank-fill rank-w-14"></span></span>
+      </li>
+    </ol>
+  </section>
+
+  <section class="builder-section" id="builder-section">
     <header class="builder-head">
-      <p class="end-brand">Photo Name Evaluation</p>
+      <p class="end-brand">Post a Photo</p>
       <h1 id="builder-title">What do strangers think your name is?</h1>
-      <p class="muted-copy" id="builder-lede">Frame your portrait, enter your real first name, and put your face into priority live rotation to discover which names people associate with you.</p>
-      <p class="muted-copy eval-note">Adults 18+ using their own photo can add optional nicknames or alternate spellings, view a breakdown of guessed names, and remove their photo anytime from the evaluation dashboard.</p>
+      <p class="muted-copy" id="builder-lede">Frame your portrait, enter your real first name, and publish free to Community Faces or pick a Priority Pass for front-of-deck placement.</p>
+      <p class="muted-copy eval-note">Adults 18+ using their own photo can add optional nicknames or alternate spellings, share a direct <code>/guess/:id</code> link, and remove their photo anytime.</p>
     </header>
+
+    <aside id="photo-guidelines" class="guidelines-box" aria-labelledby="guidelines-heading">
+      <h2 id="guidelines-heading" class="guidelines-title">Photo quality guidelines</h2>
+      <ul class="guidelines-list">
+        <li><span class="guide-num" aria-hidden="true">01</span><span><strong>Even natural light</strong> — avoid harsh shadows or strong backlighting.</span></li>
+        <li><span class="guide-num" aria-hidden="true">02</span><span><strong>Face forward &amp; centered</strong> — frame head and shoulders in the 4:5 crop.</span></li>
+        <li><span class="guide-num" aria-hidden="true">03</span><span><strong>No sunglasses, hats, or filters</strong> — clear view helps players guess naturally.</span></li>
+        <li><span class="guide-num" aria-hidden="true">04</span><span><strong>Single adult 18+ only</strong> — your own portrait, never group photos or minors.</span></li>
+      </ul>
+    </aside>
 
     <form id="eval-form" novalidate>
       <div class="cropper-grid">
@@ -75,15 +169,27 @@
           </div>
 
           <fieldset class="plan-picker" id="plan-fieldset">
-            <legend>Select evaluation pass</legend>
-            <label class="plan-card" data-plan="single">
-              <input type="radio" name="plan" value="single" checked>
+            <legend>Choose how to publish</legend>
+
+            <label class="plan-card" data-plan="free">
+              <input type="radio" name="plan" value="free" checked>
               <div class="plan-info">
                 <div class="plan-top">
-                  <strong>Single Photo Evaluation</strong>
+                  <strong>Free Community Share</strong>
+                  <span class="plan-price">$0 <small>free</small></span>
+                </div>
+                <p>Enters Community Faces &amp; Free Play rotation immediately, plus an instant <code>/guess/:id</code> friend-share link and live <code>/results/:id</code> dashboard (up to 2 active free photos).</p>
+              </div>
+            </label>
+
+            <label class="plan-card" data-plan="single">
+              <input type="radio" name="plan" value="single">
+              <div class="plan-info">
+                <div class="plan-top">
+                  <strong>Single Photo Priority</strong>
                   <span class="plan-price">$5 <small>one-time</small></span>
                 </div>
-                <p>Enters this portrait into priority rotation with a permanent live breakdown of every first name guessed.</p>
+                <p>Priority placement at the front of Free Play &amp; Community Faces rotation plus a permanent live breakdown report.</p>
               </div>
             </label>
 
@@ -94,7 +200,7 @@
                   <strong>Unlimited Profile Pass</strong>
                   <span class="plan-price">$12 <small>/ month</small></span>
                 </div>
-                <p>Swap and test unlimited photos anytime (different outfits, glasses, hairstyles) with separate reports for each look.</p>
+                <p>Priority placement in Free Play &amp; Community Faces rotation plus unlimited photo swaps for testing different looks.</p>
               </div>
             </label>
           </fieldset>
@@ -107,7 +213,7 @@
           <p id="form-error" class="form-error" role="alert" hidden></p>
 
           <button id="submit-btn" class="primary full-btn" type="submit">
-            <span id="submit-label">Continue to Stripe Checkout →</span>
+            <span id="submit-label">Publish free &amp; get share link →</span>
           </button>
         </div>
       </div>
@@ -118,7 +224,9 @@
     <div class="foot-links">
       <a class="foot-link" href="/">Play What's My Name?</a>
       <span class="foot-sep" aria-hidden="true">·</span>
-      <a class="foot-link" href="/privacy.html">Privacy &amp; photo removal</a>
+      <a class="foot-link" href="/attribution.html">Photo attribution &amp; licenses</a>
+      <span class="foot-sep" aria-hidden="true">·</span>
+      <a class="foot-link privacy-link" href="/privacy.html">Privacy &amp; photo removal</a>
     </div>
   </footer>
 </main>

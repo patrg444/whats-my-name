@@ -1,0 +1,390 @@
+// End-to-end tests for /evaluate.html (sample preview, guidelines, free tier, 2-active cap, 4:5 cropper), /guess/:id, /results/:id, and multi-viewport WCAG AA contrast/layout.
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { startServer } from '../src/server.js';
+import { openChrome } from './chrome.js';
+import { colours } from './measure.js';
+
+const SAMPLE_FACE_PATH = fileURLToPath(new URL('../public/faces/c01.jpg', import.meta.url));
+const VIEWPORTS = [
+  { name: 'desktop', width: 1280, height: 800, touch: false },
+  { name: 'mobile', width: 390, height: 844, touch: true }
+];
+
+let chrome;
+before(async () => { chrome = await openChrome(); });
+after(() => chrome.close());
+
+async function attachSamplePhoto(page) {
+  await page.ask('DOM.enable');
+  const { root } = await page.ask('DOM.getDocument');
+  const { nodeId } = await page.ask('DOM.querySelector', { nodeId: root.nodeId, selector: '#photo-input' });
+  await page.ask('DOM.setFileInputFiles', { nodeId, files: [SAMPLE_FACE_PATH] });
+  await page.until(() => !document.getElementById('zoom-wrap').hidden && document.getElementById('crop-empty').hidden);
+}
+
+async function clickVisible(page, selector) {
+  await page.run(css => new Promise(resolve => {
+    window.scrollTo({ top: window.scrollY, behavior: 'instant' });
+    document.querySelector(css).scrollIntoView({ block: 'center', behavior: 'instant' });
+    requestAnimationFrame(() => requestAnimationFrame(resolve));
+  }), selector);
+  await page.click(selector);
+}
+
+async function fillAndSubmitFree(page, { name, alsoRight = '' }) {
+  await attachSamplePhoto(page);
+  await page.run((n, a) => {
+    const nameEl = document.getElementById('real-name');
+    nameEl.value = n;
+    nameEl.dispatchEvent(new Event('input', { bubbles: true }));
+    const aliasEl = document.getElementById('also-right');
+    aliasEl.value = a;
+    aliasEl.dispatchEvent(new Event('input', { bubbles: true }));
+    const consent = document.getElementById('consent-box');
+    if (!consent.checked) consent.click();
+  }, name, alsoRight);
+  await clickVisible(page, '#submit-btn');
+}
+
+async function auditPage(page, label) {
+  const layout = await page.run(() => {
+    const sideways = document.documentElement.scrollWidth > innerWidth + 1;
+    const smallTargets = [];
+    for (const el of document.querySelectorAll('button, .nav-pill, .action-link-btn, .file-btn, .foot-link, .promo-cta')) {
+      if (!el.checkVisibility() || el.closest('.unseen')) continue;
+      const box = el.getBoundingClientRect();
+      if (box.width < 43.5 || box.height < 43.5) {
+        smallTargets.push(`${el.id || el.className || el.tagName}:${Math.round(box.width)}x${Math.round(box.height)}`);
+      }
+    }
+    return { sideways, smallTargets };
+  });
+  assert.equal(layout.sideways, false, `${label}: horizontal overflow`);
+  assert.deepEqual(layout.smallTargets, [], `${label}: touch targets < 44x44`);
+
+  const { contrast } = await page.run(colours);
+  for (const [what, ratio] of Object.entries(contrast)) {
+    assert.ok(ratio >= 4.5, `${label}: "${what}" contrast is ${ratio}:1`);
+  }
+}
+
+test('/evaluate.html sample preview, guidelines, 3-tier selector, free cropper submission, 2-active cap, and 2-click removal', { timeout: 90_000 }, async () => {
+  const server = await startServer();
+  const page = await chrome.open(`${server.url}/evaluate.html`, { width: 1280, height: 800 });
+  try {
+    await page.until(() => document.querySelector('#sample-preview img')?.complete);
+
+    // Sample preview & guidelines before form
+    const previewInfo = await page.run(() => {
+      const sample = document.getElementById('sample-preview');
+      const builder = document.getElementById('builder-section');
+      const img = sample.querySelector('img');
+      return {
+        beforeBuilder: Boolean(sample.compareDocumentPosition(builder) & Node.DOCUMENT_POSITION_FOLLOWING),
+        badge: sample.querySelector('.sample-eyebrow')?.textContent.trim(),
+        rankCount: sample.querySelectorAll('.rank-row').length,
+        topCount: sample.querySelectorAll('.rank-row.is-top').length,
+        imgSrc: img.getAttribute('src'),
+        imgLoaded: img.complete && img.naturalWidth > 0,
+        text: sample.innerText,
+        guidelinesCount: document.querySelectorAll('#photo-guidelines .guidelines-list li').length
+      };
+    });
+    assert.equal(previewInfo.beforeBuilder, true);
+    assert.equal(previewInfo.badge, 'Sample preview');
+    assert.equal(previewInfo.rankCount, 3);
+    assert.equal(previewInfo.topCount, 1);
+    assert.equal(previewInfo.imgSrc, '/preview-portrait.svg');
+    assert.equal(previewInfo.imgLoaded, true);
+    assert.ok(previewInfo.text.includes('142 strangers guessed'));
+    assert.equal(previewInfo.guidelinesCount, 4);
+
+    // Private uploader key strip + restore existing key toggle
+    const keyStripText = await page.run(() => document.getElementById('uploader-key-strip')?.innerText ?? '');
+    assert.ok(keyStripText.includes('How your private uploader key works'));
+    assert.equal(await page.run(() => document.getElementById('restore-key-panel').hidden), true);
+    await clickVisible(page, '#restore-key-toggle');
+    assert.equal(await page.run(() => document.getElementById('restore-key-panel').hidden), false);
+    await clickVisible(page, '#restore-key-toggle');
+    assert.equal(await page.run(() => document.getElementById('restore-key-panel').hidden), true);
+
+    // 3-tier selector defaults to free
+    assert.equal(await page.run(() => document.querySelector('input[name="plan"]:checked')?.value), 'free');
+    assert.equal(await page.run(() => document.getElementById('submit-label').textContent), 'Publish free & get share link →');
+
+    await clickVisible(page, 'label.plan-card[data-plan="single"]');
+    assert.equal(await page.run(() => document.getElementById('submit-label').textContent), 'Continue to Stripe Checkout →');
+    await clickVisible(page, 'label.plan-card[data-plan="monthly"]');
+    assert.equal(await page.run(() => document.getElementById('submit-label').textContent), 'Continue to Stripe Checkout →');
+    await clickVisible(page, 'label.plan-card[data-plan="free"]');
+    assert.equal(await page.run(() => document.getElementById('submit-label').textContent), 'Publish free & get share link →');
+
+    // Submit 1st free cropped portrait
+    await fillAndSubmitFree(page, { name: 'Claire', alsoRight: 'Clare' });
+    await page.until(() => !document.getElementById('free-success').hidden && document.querySelectorAll('#eval-list .eval-card').length === 1 && !document.getElementById('submit-btn').disabled);
+    await page.until(() => window.scrollY <= 1);
+    const guessUrl1 = await page.run(() => document.getElementById('free-guess-url').textContent);
+    const resultsUrl1 = await page.run(() => document.getElementById('free-results-url').textContent);
+    assert.match(guessUrl1, /\/guess\/u_[0-9a-f]{16}$/);
+    assert.match(resultsUrl1, /\/results\/u_[0-9a-f]{16}#key=[0-9a-f]{32}$/);
+    assert.ok((await page.run(() => document.querySelector('#eval-list .eval-card').innerText)).includes('Live in rotation'));
+
+    // Submit 2nd free cropped portrait
+    await fillAndSubmitFree(page, { name: 'Hannah' });
+    await page.until(() => document.querySelectorAll('#eval-list .eval-card').length === 2 && !document.getElementById('submit-btn').disabled);
+    await page.until(() => window.scrollY <= 1);
+
+    // 3rd free submission hits 2-active-free cap (429)
+    await fillAndSubmitFree(page, { name: 'Sarah' });
+    await page.until(() => !document.getElementById('form-error').hidden);
+    assert.ok((await page.run(() => document.getElementById('form-error').textContent)).includes('2 active free community portraits'));
+    assert.equal(await page.run(() => document.querySelectorAll('#eval-list .eval-card').length), 2);
+    page.errors.length = 0;
+
+    // Owner dashboard links & 2-click removal on the newest card
+    const cardLinks = await page.run(() => ({
+      hasCopyGuess: Boolean(document.querySelector('#eval-list .eval-card button[aria-label*="Copy friend-share link"]')),
+      resultsHref: document.querySelector('#eval-list .eval-card a.action-link-btn')?.getAttribute('href')
+    }));
+    assert.equal(cardLinks.hasCopyGuess, true);
+    assert.match(cardLinks.resultsHref, /^\/results\/u_[0-9a-f]{16}#key=[0-9a-f]{32}$/);
+
+    await clickVisible(page, '#eval-list .eval-card .danger-btn');
+    assert.equal(await page.run(() => document.querySelector('#eval-list .eval-card .danger-btn').textContent), 'Click again to confirm removal');
+    assert.equal(await page.run(() => document.querySelectorAll('#eval-list .eval-card').length), 2);
+
+    await clickVisible(page, '#eval-list .eval-card .danger-btn');
+    await page.until(() => document.querySelectorAll('#eval-list .eval-card').length === 1);
+
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+    await server.close();
+  }
+});
+
+test('/guess/:id friend guessing, owner self-view guard, /results/:id key lookup + live breakdown + 2-click withdrawal, and 410 after removal', { timeout: 90_000 }, async () => {
+  const server = await startServer({ env: { MIN_VOTES: '2' } });
+  const ownerPage = await chrome.open(`${server.url}/evaluate.html`, { width: 1280, height: 800 });
+  const friendPage = await chrome.open(server.url, { width: 1280, height: 800 });
+  const resultsPage = await chrome.open(server.url, { width: 1280, height: 800 });
+
+  try {
+    // Owner publishes a free portrait
+    await ownerPage.until(() => document.querySelector('#sample-preview img')?.complete);
+    await fillAndSubmitFree(ownerPage, { name: 'Claire' });
+    await ownerPage.until(() => !document.getElementById('free-success').hidden);
+
+    const guessPath = await ownerPage.run(() => new URL(document.getElementById('free-guess-url').textContent).pathname);
+    const resultsHref = await ownerPage.run(() => document.getElementById('free-results-url').textContent);
+    const ownerKey = resultsHref.match(/#key=([0-9a-f]{32})/)[1];
+    const personId = guessPath.split('/').pop();
+
+    // Seed 2 crowd votes so friend gets Top 3 crowd guesses
+    for (const [i, g] of ['Clara', 'Clara'].entries()) {
+      const res = await fetch(`${server.url}/api/guess`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ person: personId, player: String(i + 1).padStart(32, 'c'), guess: g })
+      });
+      assert.equal(res.status, 200);
+    }
+
+    // Friend opens /guess/:id and guesses
+    await friendPage.go(`${server.url}${guessPath}`);
+    await friendPage.until(() => !document.getElementById('guess-stage').hidden && document.getElementById('guess-img').complete);
+    await friendPage.run(() => document.getElementById('guess').focus());
+    await friendPage.type('Maren');
+    await friendPage.enter();
+    await friendPage.until(() => document.getElementById('tag').dataset.mode === 'reveal');
+
+    // Player-paced reveal stays visible > 1.5s
+    await friendPage.wait(1600);
+    assert.equal(await friendPage.run(() => document.getElementById('tag').dataset.mode), 'reveal');
+    assert.equal(await friendPage.run(() => document.getElementById('reveal-sub').textContent), 'Real name: Claire');
+    assert.equal(await friendPage.run(() => document.getElementById('reveal-top-title').textContent), 'Top 5 community guesses (2 votes)');
+    assert.equal(await friendPage.run(() => document.getElementById('reveal-top-list').textContent.replace(/\s+/g, ' ').trim()), '1. Clara (2)');
+    assert.equal(await friendPage.run(() => document.getElementById('guess-ctas').hidden), false);
+
+    // Owner self-view guard on /guess/:id
+    await ownerPage.go(`${server.url}${guessPath}`);
+    await ownerPage.until(() => !document.getElementById('owner-notice').hidden);
+    assert.equal(await ownerPage.run(() => document.getElementById('guess-stage').hidden), true);
+    assert.equal(await ownerPage.run(() => document.getElementById('owner-results-link').getAttribute('href')), `/results/${personId}#key=${ownerKey}`);
+
+    // /results/:id without key prompts for key, then loads live breakdown & withdraws on 2nd click
+    await resultsPage.go(`${server.url}/results/${personId}`);
+    await resultsPage.until(() => !document.getElementById('token-section').hidden);
+    await resultsPage.run(k => {
+      document.getElementById('owner-key-input').value = k;
+    }, ownerKey);
+    await resultsPage.click('#token-submit');
+    await resultsPage.until(() => !document.getElementById('results-panel').hidden);
+
+    const resultsText = await resultsPage.run(() => document.getElementById('results-panel').innerText);
+    assert.ok(resultsText.includes('3 strangers guessed'), resultsText);
+    assert.ok(resultsText.includes('Clara') && resultsText.includes('Maren'), resultsText);
+
+    await clickVisible(resultsPage, '#results-panel .danger-btn');
+    assert.equal(await resultsPage.run(() => document.querySelector('#results-panel .danger-btn').textContent), 'Click again to confirm removal');
+    await clickVisible(resultsPage, '#results-panel .danger-btn');
+    await resultsPage.until(() => !document.getElementById('results-not-found').hidden);
+    assert.equal(await resultsPage.run(() => document.getElementById('not-found-title').textContent), 'Portrait removed');
+
+    // /guess/:id returns 410 Portrait removed after withdrawal
+    const apiRes = await fetch(`${server.url}/api/person/${personId}`);
+    assert.equal(apiRes.status, 410);
+    await friendPage.go(`${server.url}${guessPath}`);
+    await friendPage.until(() => !document.getElementById('guess-missing').hidden);
+    assert.equal(await friendPage.run(() => document.getElementById('missing-title').textContent), 'Portrait removed');
+    friendPage.errors.length = 0;
+
+    assert.deepEqual(ownerPage.errors, []);
+    assert.deepEqual(resultsPage.errors, []);
+  } finally {
+    await ownerPage.close();
+    await friendPage.close();
+    await resultsPage.close();
+    await server.close();
+  }
+});
+
+test('/evaluate.html, /guess/:id, /results/:id, /privacy.html, and /attribution.html pass layout, touch target, WCAG AA contrast, and CSP checks across desktop and mobile in light & dark modes', { timeout: 90_000 }, async () => {
+  const server = await startServer({ env: { MIN_VOTES: '1' } });
+  const ownerPage = await chrome.open(`${server.url}/evaluate.html`, { width: 1280, height: 800 });
+  const friendPage = await chrome.open(server.url, { width: 1280, height: 800 });
+  const resultsPage = await chrome.open(server.url, { width: 1280, height: 800 });
+
+  try {
+    // Publish a portrait so dashboard + /guess/:id + /results/:id all have populated data
+    await ownerPage.until(() => document.querySelector('#sample-preview img')?.complete);
+    await fillAndSubmitFree(ownerPage, { name: 'Claire' });
+    await ownerPage.until(() => !document.getElementById('free-success').hidden);
+    const guessPath = await ownerPage.run(() => new URL(document.getElementById('free-guess-url').textContent).pathname);
+    const resultsFull = await ownerPage.run(() => document.getElementById('free-results-url').textContent);
+
+    await clickVisible(ownerPage, '#restore-key-toggle');
+    for (const vp of VIEWPORTS) {
+      for (const dark of [false, true]) {
+        await ownerPage.look({ width: vp.width, height: vp.height, touch: vp.touch, dark });
+        await ownerPage.until(w => innerWidth === w, vp.width);
+        await auditPage(ownerPage, `/evaluate.html (${vp.name}, ${dark ? 'dark' : 'light'})`);
+      }
+    }
+
+    await friendPage.go(`${server.url}${guessPath}`);
+    await friendPage.until(() => !document.getElementById('guess-stage').hidden && document.getElementById('guess-img').complete);
+    for (const vp of VIEWPORTS) {
+      for (const dark of [false, true]) {
+        await friendPage.look({ width: vp.width, height: vp.height, touch: vp.touch, dark });
+        await friendPage.until(w => innerWidth === w, vp.width);
+        await auditPage(friendPage, `/guess/:id guess (${vp.name}, ${dark ? 'dark' : 'light'})`);
+      }
+    }
+
+    await friendPage.run(() => document.getElementById('guess').focus());
+    await friendPage.type('Claire');
+    await friendPage.enter();
+    await friendPage.until(() => document.getElementById('tag').dataset.mode === 'reveal');
+    for (const vp of VIEWPORTS) {
+      for (const dark of [false, true]) {
+        await friendPage.look({ width: vp.width, height: vp.height, touch: vp.touch, dark });
+        await friendPage.until(w => innerWidth === w, vp.width);
+        await auditPage(friendPage, `/guess/:id reveal (${vp.name}, ${dark ? 'dark' : 'light'})`);
+      }
+    }
+
+    await resultsPage.go(resultsFull);
+    await resultsPage.until(() => !document.getElementById('results-panel').hidden);
+    for (const vp of VIEWPORTS) {
+      for (const dark of [false, true]) {
+        await resultsPage.look({ width: vp.width, height: vp.height, touch: vp.touch, dark });
+        await resultsPage.until(w => innerWidth === w, vp.width);
+        await auditPage(resultsPage, `/results/:id (${vp.name}, ${dark ? 'dark' : 'light'})`);
+      }
+    }
+
+    await ownerPage.go(`${server.url}/privacy.html`);
+    await ownerPage.until(() => Boolean(document.querySelector('.removal-callout')));
+    for (const vp of VIEWPORTS) {
+      for (const dark of [false, true]) {
+        await ownerPage.look({ width: vp.width, height: vp.height, touch: vp.touch, dark });
+        await ownerPage.until(w => innerWidth === w, vp.width);
+        await auditPage(ownerPage, `/privacy.html (${vp.name}, ${dark ? 'dark' : 'light'})`);
+      }
+    }
+
+    await ownerPage.go(`${server.url}/attribution.html`);
+    await ownerPage.until(() => document.querySelectorAll('.attr-item').length >= 29);
+    for (const vp of VIEWPORTS) {
+      for (const dark of [false, true]) {
+        await ownerPage.look({ width: vp.width, height: vp.height, touch: vp.touch, dark });
+        await ownerPage.until(w => innerWidth === w, vp.width);
+        await auditPage(ownerPage, `/attribution.html (${vp.name}, ${dark ? 'dark' : 'light'})`);
+      }
+    }
+
+    assert.deepEqual(ownerPage.errors, []);
+    assert.deepEqual(friendPage.errors, []);
+    assert.deepEqual(resultsPage.errors, []);
+  } finally {
+    await ownerPage.close();
+    await friendPage.close();
+    await resultsPage.close();
+    await server.close();
+  }
+});
+
+test('/evaluate.html mobile dashboard buttons do not shrink/clip text and restore-key validates invalid keys safely', { timeout: 60_000 }, async () => {
+  const server = await startServer();
+  const page = await chrome.open(`${server.url}/evaluate.html`, { width: 1280, height: 800 });
+  try {
+    await page.until(() => document.querySelector('#sample-preview img')?.complete);
+    await fillAndSubmitFree(page, { name: 'Claire' });
+    await page.until(() => !document.getElementById('free-success').hidden && document.querySelectorAll('#eval-list .eval-card').length === 1);
+    const savedKey = await page.run(() => localStorage.getItem('profile_owner'));
+
+    // Invalid/short restore key must show inline error without overwriting existing key or dashboard
+    await clickVisible(page, '#restore-key-toggle');
+    await page.until(() => !document.getElementById('restore-key-panel').hidden);
+    await page.run(() => { document.getElementById('restore-key-input').value = 'short123'; });
+    await clickVisible(page, '#restore-key-submit');
+    await page.until(() => !document.getElementById('restore-key-error').hidden);
+    assert.equal(await page.run(() => localStorage.getItem('profile_owner')), savedKey);
+    assert.equal(await page.run(() => document.querySelectorAll('#eval-list .eval-card').length), 1);
+
+    // Mobile viewports: verify no button text clips or encroaches its horizontal padding (catches squished #refresh-evals in .section-head)
+    for (const width of [390, 320]) {
+      await page.look({ width, height: 844, touch: true, dark: false });
+      await page.until(w => innerWidth === w, width);
+      const clipped = await page.run(() => {
+        const issues = [];
+        for (const el of document.querySelectorAll('button, .nav-pill, .action-link-btn, .file-btn')) {
+          if (!el.checkVisibility() || el.closest('.unseen')) continue;
+          const cs = getComputedStyle(el);
+          const padL = parseFloat(cs.paddingLeft);
+          const padR = parseFloat(cs.paddingRight);
+          if (el.scrollWidth > el.clientWidth + 1) {
+            issues.push(`${el.id || el.className}: scrollWidth ${el.scrollWidth} > clientWidth ${el.clientWidth}`);
+          }
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const textRect = range.getBoundingClientRect();
+          const btnRect = el.getBoundingClientRect();
+          if (textRect.left - btnRect.left < padL - 2 || btnRect.right - textRect.right < padR - 2) {
+            issues.push(`${el.id || el.className}: text encroaches horizontal padding`);
+          }
+        }
+        return issues;
+      });
+      assert.deepEqual(clipped, [], `/evaluate.html @ ${width}px has squished/clipped controls`);
+    }
+
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+    await server.close();
+  }
+});

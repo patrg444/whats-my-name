@@ -1,7 +1,39 @@
 // Shared evaluation report logic used by both local Node SQLite and Cloudflare Durable Object SQLite.
 import { exactKey, written } from '../public/names.js';
+import { whole } from './score.js';
 
 const articleFor = name => (/^[aeiouáéíóúàèìòùâêîôûäëïöü]/i.test(name) && !/^(eu|uni|ulys|ewa)/i.test(name) ? 'an' : 'a');
+
+/** Aggregates top human guesses from voteRows (`vote = 1`), grouped by loose or exact key. */
+export function summarizeTopGuesses(voteRows, { groupAccents = true, limit = 5 } = {}) {
+  const totalVoters = voteRows.length;
+  if (!totalVoters || !Number.isInteger(limit) || limit <= 0) return [];
+
+  const groups = new Map();
+  for (const row of voteRows) {
+    const key = groupAccents ? row.loose : row.exact;
+    let bucket = groups.get(key);
+    if (!bucket) {
+      bucket = { count: 0, forms: new Map() };
+      groups.set(key, bucket);
+    }
+    bucket.count += 1;
+    const tidy = written(row.typed);
+    bucket.forms.set(tidy, (bucket.forms.get(tidy) ?? 0) + 1);
+  }
+
+  return [...groups.values()]
+    .map(bucket => {
+      const display = [...bucket.forms.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
+      return {
+        name: display,
+        percent: whole((100 * bucket.count) / totalVoters),
+        count: bucket.count
+      };
+    })
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+    .slice(0, limit);
+}
 
 /** Builds the owner's live Name-Evaluation Report for a submitted portrait from its counted votes. */
 export function summarizeProfileEvaluation({ profile, voteRows, groupAccents }) {
@@ -15,6 +47,8 @@ export function summarizeProfileEvaluation({ profile, voteRows, groupAccents }) 
       plan: profile.plan,
       status: profile.status,
       face: `/api/photo/${profile.id}.jpg`,
+      guessUrl: `/guess/${profile.id}`,
+      resultsUrl: `/results/${profile.id}`,
       createdAt: profile.createdAt,
       voters: 0,
       rightCount: 0,
@@ -70,6 +104,8 @@ export function summarizeProfileEvaluation({ profile, voteRows, groupAccents }) 
     plan: profile.plan,
     status: profile.status,
     face: `/api/photo/${profile.id}.jpg`,
+    guessUrl: `/guess/${profile.id}`,
+    resultsUrl: `/results/${profile.id}`,
     createdAt: profile.createdAt,
     voters: totalVoters,
     rightCount,
