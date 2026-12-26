@@ -43,11 +43,11 @@ async function filledSite() {
 /** Looks at one state of a page at every size, and at its colours on a phone and a computer, light and dark. */
 async function inspect(page, state) {
   const wrong = [];
-  /** Waits until the page has taken its new size and nothing moves anymore, because only what stays is measured. */
+  /** Without animations, because only what stays is measured. Waits until the page has taken its new size. */
   const resize = async look => {
-    await page.look({ dark: false, ...look });
+    await page.look({ dark: false, calm: true, ...look });
     await page.until((width, height) => innerWidth === width && Math.abs(document.body.getBoundingClientRect().height - height) < 1.5, look.width, look.height);
-    await page.run(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))).then(() => page.run(() => Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {}))).then(() => true)));
+    await page.run(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
   };
   for (const screen of SCREENS) {
     await resize(screen);

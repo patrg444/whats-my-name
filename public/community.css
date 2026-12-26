@@ -4,7 +4,7 @@
 /* A screen with a lot to read. On a phone its two halves become one column that scrolls, and its buttons stay at the bottom. */
 
 @media (max-width: 540px), (orientation: portrait) and (max-width: 1100px) {
-  .split.stacks { display: flex; flex-direction: column; overflow: auto; overscroll-behavior: contain; container-type: inline-size; }
+  .split.stacks { display: flex; flex-direction: column; overflow: hidden auto; overscroll-behavior: contain; container-type: inline-size; }
   .stacks > .side { display: contents; }
   .stacks > .stage, .stacks > .tag-panel, .stacks .dock { flex: none; }
   .stacks > .stage { height: min(58vh, 125vw); }

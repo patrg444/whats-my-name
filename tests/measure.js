@@ -137,7 +137,7 @@ export function misfits() {
   say(document.documentElement.scrollWidth > width + 1, 'the page scrolls sideways');
   say(document.documentElement.scrollHeight > height + 1, 'the whole page scrolls');
   for (const element of document.querySelectorAll('body *')) if (scrolls(element) && visible(element)) {
-    say(element.scrollWidth > element.clientWidth + 1, `${words(element)} scrolls sideways`);
+    say(/auto|scroll/.test(getComputedStyle(element).overflowX) && element.scrollWidth > element.clientWidth + 1, `${words(element)} scrolls sideways`);
     say(height > 300 && element.clientHeight < Math.min(100, element.scrollHeight - 1), `${words(element)} leaves only ${element.clientHeight} to scroll in`);
   }
   for (const element of document.querySelectorAll('.bar, .tabs, .dock, main')) if (visible(element)) {
