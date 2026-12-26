@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<title>What's My Name?</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/game.js"></script>
+</head>
+<body>
+<main>
+  <form id="play" novalidate>
+    <div class="screen">
+      <header id="topbar">
+        <div class="topbar-row">
+          <h1 class="brand">What's My Name?</h1>
+          <div id="meta">
+            <span id="step">1 / 8</span>
+            <span class="dot" aria-hidden="true">·</span>
+            <span id="tally">0 right</span>
+          </div>
+        </div>
+        <div id="pips" aria-hidden="true"></div>
+      </header>
+
+      <div id="photo"></div>
+
+      <div id="tag" data-mode="guess">
+        <div class="tag-head">
+          <p id="note" hidden></p>
+          <p class="hello" id="hello-band"><b>HELLO</b> <span>my name is</span></p>
+          <p class="verdict" id="verdict-band" hidden>
+            <span id="verdict-pill"></span>
+            <span id="verdict-extra"></span>
+          </p>
+        </div>
+
+        <label class="tag-body" id="guess-wrap">
+          <span class="unseen">First name</span>
+          <input id="guess" type="text" maxlength="40" placeholder="Type a first name…" aria-label="First name" aria-describedby="photo" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="go">
+        </label>
+
+        <div class="tag-body reveal-body" id="reveal" hidden>
+          <p id="reveal-name"></p>
+          <p id="reveal-sub"></p>
+        </div>
+
+        <div id="timer" aria-hidden="true" hidden><span id="timer-bar"></span></div>
+      </div>
+
+      <div class="row">
+        <button id="next" class="primary" type="submit" aria-disabled="true">
+          <span class="words" id="next-words">Guess</span>
+          <kbd class="keycap" aria-hidden="true">↵</kbd>
+          <span class="arrow"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+        </button>
+        <button id="skip" class="secondary" type="button">Skip</button>
+      </div>
+
+      <footer id="bottom">
+        <div id="last" class="recap" hidden></div>
+        <a class="foot-link" href="/privacy.html">Privacy &amp; photo removal</a>
+      </footer>
+    </div>
+  </form>
+  <p id="news" class="unseen" role="status" aria-live="polite"></p>
+
+  <section id="end" aria-labelledby="over" hidden>
+    <header class="end-head">
+      <p class="end-brand">What's My Name?</p>
+      <h2 id="over" tabindex="-1">Round complete</h2>
+      <p id="count"></p>
+      <p id="subcount"></p>
+      <button id="again" class="primary" type="button">
+        <span>Play again</span>
+        <kbd class="keycap" aria-hidden="true">↵</kbd>
+      </button>
+    </header>
+    <ol id="list" role="list"></ol>
+    <footer class="end-foot">
+      <a class="foot-link" href="/privacy.html">Privacy &amp; photo removal</a>
+    </footer>
+  </section>
+
+  <section id="trouble" hidden>
+    <div class="trouble-card">
+      <p class="end-brand">What's My Name?</p>
+      <p id="why" role="alert"></p>
+      <button id="retry" class="primary" type="button">Try again</button>
+      <p class="trouble-foot"><a class="foot-link" href="/privacy.html">Privacy &amp; photo removal</a></p>
+    </div>
+  </section>
+</main>
+</body>
+</html>

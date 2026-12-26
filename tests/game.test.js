@@ -1,0 +1,417 @@
+// End-to-end browser tests covering the full game loop across desktop keyboard/mouse and touch devices.
+import assert from 'node:assert/strict';
+import { createServer, request } from 'node:http';
+import { after, before, describe, test } from 'node:test';
+import { madeUp } from '../src/people.js';
+import { startServer } from '../src/server.js';
+import { openChrome } from './chrome.js';
+
+const everybody = madeUp.people.slice(0, 8), [first, second, third] = everybody;
+const WRONG = 'Osmira';                                    // nobody in the game has this name
+const COMPUTER = { width: 1280, height: 800 }, PHONE = { width: 402, height: 714, touch: true };
+
+let chrome;
+before(async () => { chrome = await openChrome(); });
+after(() => chrome.close());
+
+describe('the game', { concurrency: 6 }, () => {
+
+function game(title, look, play, options) {
+  test(title, { timeout: 90_000 }, async () => {
+    const server = await startServer(options);
+    let page;
+    try {
+      page = await chrome.open(server.url, look);
+      await started(page);
+      await play(page, server);
+      assert.deepEqual(page.errors, []);
+    } finally {
+      await page?.close();
+      await server.close();
+    }
+  });
+}
+
+const started = page => page.until(() => document.querySelector('#photo img')?.complete || document.getElementById('trouble').checkVisibility());
+const upNow = (page, person) => page.until(face => document.querySelector('#photo img')?.getAttribute('src') === face && document.getElementById('tag').dataset.mode === 'guess', person.face);
+const revealed = (page, mode) => page.until(expected => document.getElementById('tag').dataset.mode === expected, mode);
+const sent = page => page.sent.filter(({ path }) => path === '/api/guess').map(({ body }) => JSON.parse(body).guess);
+
+/** Snapshot of the live play screen. */
+const now = page => page.run(() => {
+  const picture = place => document.querySelector(`${place} img`)?.getAttribute('src') ?? null;
+  return {
+    mode: document.getElementById('tag').dataset.mode,
+    face: picture('#photo'),
+    typed: document.getElementById('guess').value,
+    step: document.getElementById('step').textContent,
+    tally: document.getElementById('tally').textContent,
+    revealName: document.getElementById('reveal-name').textContent,
+    revealSub: document.getElementById('reveal-sub').textContent,
+    verdictPill: document.getElementById('verdict-pill').textContent,
+    verdictExtra: document.getElementById('verdict-extra').textContent,
+    recapHidden: document.getElementById('last').hidden,
+    recapAbout: picture('#last'),
+    recapText: document.getElementById('last').textContent.trim()
+  };
+});
+
+async function write(page, name) {
+  await page.run(() => { document.getElementById('guess').focus(); document.getElementById('guess').select(); document.execCommand('delete'); });
+  if (name) await page.type(name);
+}
+
+const WAYS = [
+  ['Enter', COMPUTER, page => page.enter()],
+  ['a click on Guess', COMPUTER, page => page.click('#next')],
+  ['a tap on Guess', PHONE, page => page.tap('#next')],
+  ["a phone's Return key", PHONE, page => page.enter()]
+];
+
+for (const [way, look, act] of WAYS) {
+  game(`${way} reveals the real name in place on the nametag and auto-advances seamlessly`, look, async (page, server) => {
+    await write(page, WRONG);
+    await act(page);
+    await revealed(page, 'wrong');
+
+    const firstReveal = await now(page);
+    assert.equal(firstReveal.face, first.face, 'portrait stays on screen while revealing');
+    assert.equal(firstReveal.revealName, first.name);
+    assert.equal(firstReveal.revealSub, `You guessed ${WRONG}`);
+
+    // Wait for automatic hands-free advance (~1.15s) without pressing anything else
+    await upNow(page, second);
+    const onSecond = await now(page);
+    assert.equal(onSecond.typed, '');
+    assert.equal(onSecond.step, `2 / ${everybody.length}`);
+    assert.equal(onSecond.tally, '0 right');
+    assert.equal(onSecond.recapAbout, first.face);
+    assert.ok(onSecond.recapText.includes(first.name) && onSecond.recapText.includes(WRONG));
+    if (look === COMPUTER) assert.equal(await page.focused(), 'guess');
+
+    // Guess second person right and skip the countdown early
+    await write(page, second.name);
+    await act(page);
+    await revealed(page, 'right');
+    const secondReveal = await now(page);
+    assert.equal(secondReveal.verdictPill, '✓ Spot on!');
+    assert.equal(secondReveal.verdictExtra, '+100 pts');
+    assert.equal(secondReveal.revealName, second.name);
+    assert.equal(secondReveal.tally, '1 right');
+
+    await page.wait(160);
+    await act(page);
+    await upNow(page, third);
+
+    assert.deepEqual(sent(page), [WRONG, second.name]);
+    assert.deepEqual(server.votes.all().map(({ person, typed, vote }) => [person, typed, vote]), [[first.id, WRONG, 1], [second.id, second.name, 1]]);
+  });
+
+  game(`${way} without a valid name sends nothing and shows a helpful inline hint`, look, async page => {
+    for (const [typed, expectedHint] of [
+      ['', 'Type a first name, or press Skip.'],
+      ['   ', 'Type a first name, or press Skip.'],
+      ['.-!', 'Use letters for a first name.'],
+      ['42', 'Use letters for a first name.']
+    ]) {
+      await write(page, typed);
+      await act(page);
+      await page.until(() => !document.getElementById('note').hidden);
+      assert.equal(await page.run(() => document.getElementById('note').textContent), expectedHint);
+      assert.equal((await now(page)).face, first.face);
+    }
+    assert.deepEqual(sent(page), []);
+  });
+}
+
+game('double-pressing Enter rapidly sends one guess and does not accidentally skip the reveal', COMPUTER, async page => {
+  await write(page, WRONG);
+  await page.enter();
+  await page.wait(40);
+  await page.enter();
+  await revealed(page, 'wrong');
+  assert.equal((await now(page)).face, first.face, 'bounce guard keeps reveal visible');
+  assert.equal(sent(page).length, 1);
+
+  await page.wait(160);
+  await page.enter();
+  await upNow(page, second);
+  assert.equal(sent(page).length, 1);
+});
+
+game('it opens with clear title, progress, placeholder, controls and privacy link', COMPUTER, async page => {
+  assert.equal(await page.run(() => document.querySelector('.brand').textContent), "What's My Name?");
+  assert.equal(await page.run(() => document.getElementById('step').textContent), '1 / 8');
+  assert.equal(await page.run(() => document.getElementById('tally').textContent), '0 right');
+  assert.equal(await page.run(() => document.querySelectorAll('#pips .pip').length), 8);
+  assert.equal(await page.run(() => document.getElementById('guess').placeholder), 'Type a first name…');
+  assert.equal(await page.focused(), 'guess');
+  assert.equal(await page.run(() => document.querySelector('a[href="/privacy.html"]').checkVisibility()), true);
+});
+
+game('privacy page links cleanly back to the game without raw bracket placeholders', COMPUTER, async (page, server) => {
+  await page.click('a[href="/privacy.html"]');
+  await page.until(() => location.pathname === '/privacy.html');
+  const text = await page.run(() => document.body.innerText);
+  assert.equal(text.includes('[contact]'), false);
+  assert.ok(text.includes('Privacy and photo removal'));
+  await page.click('a[href="/"]');
+  await started(page);
+  assert.equal(await page.screen(), 'play');
+});
+
+game('on a touch screen the arrow icon shows and no keyboard opens automatically on load', PHONE, async page => {
+  assert.equal(await page.run(() => document.querySelector('.arrow svg').checkVisibility()), true);
+  assert.equal(await page.run(() => document.querySelector('.keycap').checkVisibility()), false);
+  assert.equal(await page.focused(), 'BODY');
+});
+
+game('screen readers hear every landmark, control, answer reveal and next portrait description', COMPUTER, async page => {
+  const spoken = await page.spoken();
+  for (const expected of ["heading | What's My Name?", `image | ${first.alt}`, `textbox | First name | ${first.alt}`, 'button | Skip']) {
+    assert.ok(spoken.includes(expected), `missing ${expected} in ${JSON.stringify(spoken)}`);
+  }
+  await write(page, WRONG);
+  await page.enter();
+  await revealed(page, 'wrong');
+  assert.equal(await page.run(() => document.getElementById('news').textContent), `Your guess: ${WRONG}. Real name: ${first.name}`);
+  await page.click('#next');
+  await upNow(page, second);
+  assert.equal(await page.run(() => document.getElementById('news').textContent), second.alt);
+});
+
+game('holding Enter down counts as one press', COMPUTER, async page => {
+  await write(page, WRONG);
+  await page.enter({ held: 12 });
+  await revealed(page, 'wrong');
+  assert.equal((await now(page)).face, first.face);
+  assert.deepEqual(sent(page), [WRONG]);
+});
+
+game('Enter works even when focus moved off the input field', COMPUTER, async page => {
+  await write(page, WRONG);
+  await page.click('#photo');
+  assert.equal(await page.focused(), 'BODY');
+  await page.enter();
+  await revealed(page, 'wrong');
+  await page.wait(160);
+  await page.enter();
+  await upNow(page, second);
+  assert.equal(await page.focused(), 'guess');
+});
+
+game('the IME Enter that finishes a Japanese or Chinese word does not submit early', COMPUTER, async page => {
+  await write(page, '伟');
+  const stopped = await page.run(() => [{ isComposing: true }, { keyCode: 229 }].map(more => {
+    const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...more });
+    document.getElementById('guess').dispatchEvent(event);
+    return event.defaultPrevented;
+  }));
+  assert.deepEqual(stopped, [true, true]);
+  assert.deepEqual(sent(page), []);
+  await page.enter();
+  await revealed(page, 'wrong');
+  assert.equal((await now(page)).revealSub, 'You guessed 伟');
+});
+
+game('while a guess is in flight, the input locks and duplicate submissions are ignored', COMPUTER, async page => {
+  await page.slow(450);
+  await write(page, WRONG);
+  await page.enter();
+  await page.until(() => document.getElementById('guess').readOnly === true);
+  for (const act of [() => page.enter(), () => page.click('#next'), () => page.click('#skip')]) await act();
+  await revealed(page, 'wrong');
+  assert.deepEqual(sent(page), [WRONG]);
+});
+
+for (const [look, press] of [[COMPUTER, 'click'], [PHONE, 'tap']]) {
+  game(`every ${press} on Skip advances immediately without a vote and updates the recap strip`, look, async (page, server) => {
+    await write(page, first.name);
+    await page.enter();
+    await revealed(page, 'right');
+    await page[press]('#next');
+    await upNow(page, second);
+    assert.ok((await now(page)).recapText.includes(first.name));
+
+    await write(page, 'Half');
+    await page[press]('#skip');
+    await upNow(page, third);
+    const afterSkip = await now(page);
+    assert.equal(afterSkip.typed, '');
+    assert.ok(afterSkip.recapText.includes('Skipped'), 'stale answer from turn 1 is replaced by Skipped recap');
+    assert.equal(sent(page).length, 1);
+    assert.equal(server.votes.all().length, 1);
+  });
+}
+
+game('completing a round shows honest totals including skips, and Enter or Play again starts a shuffled round', COMPUTER, async (page, server) => {
+  for (const [turn, person] of everybody.entries()) {
+    if (turn === 1 || turn === 4) {
+      await page.click('#skip');
+      continue;
+    }
+    const guess = turn === 0 || turn === 2 ? (person.alsoRight[0] || person.name) : WRONG;
+    await write(page, guess);
+    await page.enter();
+    await page.until(() => document.getElementById('tag').dataset.mode !== 'guess');
+    await page.click('#next');
+    if (turn < everybody.length - 1) await upNow(page, everybody[turn + 1]);
+  }
+  await page.until(() => document.getElementById('end').checkVisibility());
+
+  assert.equal(await page.run(() => document.getElementById('count').textContent), 'You got 2 of 8 right.');
+  assert.equal(await page.run(() => document.getElementById('subcount').textContent), '200 pts · 6 guessed · 2 skipped');
+  assert.equal(await page.run(() => document.querySelectorAll('#list .card').length), 8, 'all 8 portraits accounted for');
+  assert.equal(await page.run(() => document.querySelectorAll('#list .card.is-skip').length), 2);
+
+  // Seamless Enter key on Round complete starts a clean shuffled round
+  await page.wait(160);
+  await page.enter();
+  await page.until(() => document.getElementById('play').checkVisibility());
+  assert.equal((await now(page)).recapHidden, true);
+  assert.equal((await now(page)).step, '1 / 8');
+
+  const votes = server.votes.all().filter(({ vote }) => vote).map(({ person }) => person);
+  assert.equal(new Set(votes).size, votes.length, 'nobody votes twice about the same person');
+});
+
+game('a round of all skips states clearly that all portraits were skipped', COMPUTER, async page => {
+  for (const _ of everybody) await page.click('#skip');
+  await page.until(() => document.getElementById('end').checkVisibility());
+  assert.equal(await page.run(() => document.getElementById('count').textContent), `You skipped all ${everybody.length} portraits.`);
+});
+
+const others = ['Osmira', 'Dunvel', 'Dunvel', first.name];
+game('wrong guesses display crowd share when enough votes exist, and right guesses award +100 pts', COMPUTER, async (page, server) => {
+  for (const person of [first, second, third]) {
+    others.forEach((typed, i) => server.votes.take({ ...server.settings, person, player: String(i).padStart(32, 'a'), by: 'player', typed }));
+  }
+  await write(page, 'dunvel');
+  await page.enter();
+  await revealed(page, 'wrong');
+  assert.equal((await now(page)).verdictExtra, '50% said Dunvel');
+  await page.click('#next');
+
+  await upNow(page, second);
+  await write(page, second.name);
+  await page.enter();
+  await revealed(page, 'right');
+  assert.equal((await now(page)).verdictExtra, '+100 pts');
+  await page.click('#next');
+
+  await upNow(page, third);
+  await write(page, 'Nemfa');
+  await page.enter();
+  await revealed(page, 'wrong');
+  assert.equal((await now(page)).verdictExtra, '0% said Nemfa');
+}, { env: { MIN_VOTES: String(others.length) } });
+
+game('when a guess fails to send, the typed name stays intact and retries cleanly', COMPUTER, async (page, server) => {
+  await write(page, WRONG);
+  await page.cut('*/api/guess');
+  await page.enter();
+  await page.until(() => !document.getElementById('note').hidden);
+  assert.ok((await page.run(() => document.getElementById('note').textContent)).includes("That didn't send"));
+  assert.equal((await now(page)).typed, WRONG);
+
+  await page.cut();
+  page.errors.length = 0;
+  await page.enter();
+  await revealed(page, 'wrong');
+  assert.equal(server.votes.all().length, 1);
+});
+
+game('with nobody cleared in the game it shows No portraits yet without Retry', COMPUTER, async page => {
+  await page.until(() => document.getElementById('trouble').checkVisibility());
+  assert.equal(await page.run(() => document.getElementById('why').textContent), 'No portraits yet.');
+  assert.equal(await page.run(() => document.getElementById('retry').hidden), true);
+}, { env: { PEOPLE: 'none' } });
+
+for (const missing of ['*/api/people', '*/faces/*']) {
+  game(`when ${missing} fails to load it explains why, and Try again recovers`, COMPUTER, async (page, server) => {
+    await page.cut(missing);
+    await page.go(server.url);
+    await page.until(() => document.getElementById('trouble').checkVisibility());
+    assert.equal(await page.run(() => document.getElementById('why').textContent), "The portraits didn't load.");
+    assert.equal(await page.run(() => document.getElementById('retry').hidden), false);
+
+    await page.cut();
+    page.errors.length = 0;
+    await page.click('#retry');
+    await page.until(() => document.querySelector('#photo img')?.complete);
+    assert.equal(await page.screen(), 'play');
+  });
+}
+
+game('a portrait whose image fails to load is skipped automatically and total count adjusts', COMPUTER, async (page, server) => {
+  await page.cut(`*${first.face}`, `*${third.face}`);
+  await page.go(server.url);
+  await upNow(page, second);
+  assert.equal((await now(page)).step, '1 / 6');
+  await write(page, WRONG);
+  await page.enter();
+  await revealed(page, 'wrong');
+  await page.click('#next');
+  await upNow(page, everybody[3]);
+  page.errors.length = 0;
+}, { deck: { sample: false, people: everybody } });
+
+for (const [label, people] of [
+  ['advances to the next person', [first, second]],
+  ['shows trouble if none remain', [first]]
+]) {
+  test(`a portrait error during a failing in-flight guess removes the broken person (${label})`, { timeout: 90_000 }, async () => {
+    const server = await startServer({ deck: { sample: true, people } });
+    let holdGuess;
+    const guessInFlight = new Promise(resolve => { holdGuess = resolve; });
+    const proxy = createServer((req, res) => {
+      if (req.method === 'POST' && req.url === '/api/guess') { holdGuess(res); return; }
+      const upstream = request(server.url + req.url, { method: req.method, headers: req.headers }, up => {
+        res.writeHead(up.statusCode, up.headers);
+        up.pipe(res);
+      });
+      req.pipe(upstream);
+    });
+    await new Promise(ready => proxy.listen(0, '127.0.0.1', ready));
+    let page;
+    try {
+      page = await chrome.open(`http://127.0.0.1:${proxy.address().port}`, COMPUTER);
+      await started(page);
+      await write(page, WRONG);
+      await page.enter();
+      const pending = await guessInFlight;
+      await page.run(() => document.querySelector('#photo img').dispatchEvent(new Event('error')));
+      assert.equal((await now(page)).face, first.face, 'stays put until in-flight guess resolves');
+      pending.writeHead(500).end();
+      if (people.length > 1) {
+        await upNow(page, second);
+        assert.equal(await page.run(() => document.getElementById('note').hidden), true);
+        assert.equal(await page.screen(), 'play');
+      } else {
+        await page.until(() => document.getElementById('trouble').checkVisibility());
+        assert.equal(await page.run(() => document.getElementById('why').textContent), "The portraits didn't load.");
+      }
+      page.errors.length = 0;
+    } finally {
+      await page?.close();
+      proxy.closeAllConnections();
+      await new Promise(done => proxy.close(done));
+      await server.close();
+    }
+  });
+}
+
+game('a browser keeps one persistent anonymous player id in localStorage only', COMPUTER, async (page, server) => {
+  await write(page, WRONG);
+  await page.enter();
+  await revealed(page, 'wrong');
+  await page.go(server.url);
+  await started(page);
+  await write(page, WRONG);
+  await page.enter();
+  await revealed(page, 'wrong');
+  assert.equal(new Set(server.votes.all().map(({ player }) => player)).size, 1);
+  assert.deepEqual(server.votes.all().map(({ vote }) => vote), [1, 0]);
+  assert.deepEqual(await page.run(() => [Object.keys(localStorage), sessionStorage.length, document.cookie]), [['player'], 0, '']);
+});
+});

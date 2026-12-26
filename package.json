@@ -1,0 +1,10 @@
+{
+  "name": "whats-my-name",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "tools/run.sh node src/server.js",
+    "test": "tools/run.sh node --test \"tests/*.test.js\""
+  }
+}

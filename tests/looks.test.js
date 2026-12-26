@@ -1,0 +1,205 @@
+// Measures the page across 24 viewports in light and dark modes: fit, non-overlap, layout stability, contrast and focus visibility.
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { madeUp } from '../src/people.js';
+import { startServer } from '../src/server.js';
+import { openChrome } from './chrome.js';
+import { colours, faults } from './measure.js';
+
+const long = madeUp.people.reduce((a, b) => a.name.length >= b.name.length ? a : b), short = madeUp.people[0];
+const SCREENS = [
+  // Upright phones: full screen, with keyboard open, and compact handsets
+  ...[[402, 714], [402, 404], [390, 664], [390, 374], [440, 796], [440, 486], [375, 553], [320, 454], [320, 290], [360, 640], [360, 300]].map(([width, height]) => ({ width, height, touch: true })),
+  // Landscape phones: full screen and with keyboard open
+  ...[[750, 296], [750, 63], [844, 340], [844, 160], [568, 232]].map(([width, height]) => ({ width, height, touch: true })),
+  // Tablets
+  ...[[768, 1024], [1024, 768], [768, 600]].map(([width, height]) => ({ width, height, touch: true })),
+  // Desktops & small windows
+  ...[[1280, 800], [1920, 1080], [1280, 480], [900, 600], [400, 300]].map(([width, height]) => ({ width, height }))
+];
+
+let chrome;
+before(async () => { chrome = await openChrome(); });
+after(() => chrome.close());
+
+async function visit(people, env, use) {
+  const server = await startServer({ env, deck: { sample: true, people } });
+  const page = await chrome.open(server.url);
+  try {
+    await page.until(() => document.querySelector('#photo img')?.complete);
+    await use(page, server);
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+    await server.close();
+  }
+}
+
+async function resize(page, look) {
+  await page.look(look);
+  await page.until(
+    (width, height) => innerWidth === width && Math.abs(document.getElementById('play').getBoundingClientRect().height - height) < 1,
+    look.width,
+    look.height
+  );
+}
+
+/** Submits a guess and advances past the in-place reveal to the next portrait. */
+async function answerAndAdvance(page, name) {
+  await page.run(() => { document.getElementById('guess').focus(); document.getElementById('guess').select(); });
+  await page.type(name);
+  await page.enter();
+  await page.until(() => document.getElementById('tag').dataset.mode !== 'guess');
+  await page.click('#next');
+  await page.until(() => document.getElementById('tag').dataset.mode === 'guess' || document.getElementById('end').checkVisibility());
+}
+
+test('everything fits at every size without overlap across write-in, reveal, recap and error states', { timeout: 120_000 }, async () => {
+  const wrong = [];
+  const check = async (page, state) => {
+    for (const screen of SCREENS) for (const dark of [false, true]) {
+      await resize(page, { touch: false, ...screen, dark });
+      for (const fault of await page.run(faults)) {
+        wrong.push(`${screen.width}x${screen.height}${screen.touch ? ' touch' : ''}${dark ? ' dark' : ''}, ${state}: ${fault}`);
+      }
+    }
+  };
+
+  await visit([short, madeUp.people[1], madeUp.people[2]], {}, async page => {
+    await check(page, 'at the start');
+    await answerAndAdvance(page, 'Osmira');
+    await check(page, 'after a wrong guess with recap visible');
+    await answerAndAdvance(page, madeUp.people[1].name);
+    await page.run(() => { document.getElementById('guess').focus(); });
+    await page.type('Maximiliana-Wilhelmina Von Osmira');
+    await check(page, 'after a right guess, with a long name typed');
+    await page.cut('*/api/guess');
+    await page.enter();
+    await page.until(() => !document.getElementById('note').hidden);
+    page.errors.length = 0;
+    await check(page, 'after a guess that did not get through');
+  });
+
+  await visit([long, short], { MIN_VOTES: '1' }, async (page, server) => {
+    server.votes.take({ ...server.settings, person: long, player: 'x', by: 'player', typed: 'Jean-Christopha' });
+    await answerAndAdvance(page, 'Jean-Christopha');
+    await check(page, 'after an answer with the longest names');
+  });
+
+  assert.deepEqual(wrong, []);
+});
+
+test('the nametag and primary button stay anchored in place across turns', { timeout: 60_000 }, () =>
+  visit(madeUp.people.slice(0, 3), {}, async page => {
+    const spots = () => page.run(() => ['tag', 'next', 'skip'].map(id => {
+      const { y, height } = document.getElementById(id).getBoundingClientRect();
+      return [id, Math.round(y), Math.round(height)];
+    }));
+    const moved = [];
+    for (const screen of SCREENS) {
+      await page.go(await page.run(() => location.href));
+      await page.until(() => document.querySelector('#photo img')?.complete);
+      await resize(page, { touch: false, ...screen });
+      const start = await spots();
+      await answerAndAdvance(page, 'Osmira');
+      const now = await spots();
+      if (JSON.stringify(now) !== JSON.stringify(start)) moved.push(`${screen.width}x${screen.height}: ${JSON.stringify(start)} -> ${JSON.stringify(now)}`);
+    }
+    assert.deepEqual(moved, []);
+  })
+);
+
+test('the end of a round fits cleanly at every size without horizontal overflow', { timeout: 60_000 }, () =>
+  visit([long, short], { MIN_VOTES: '1' }, async (page, server) => {
+    server.votes.take({ ...server.settings, person: long, player: 'x', by: 'player', typed: 'Jean-Christopha' });
+    await answerAndAdvance(page, 'Jean-Christopha');
+    await page.click('#skip');
+    await page.until(() => document.getElementById('end').checkVisibility());
+
+    for (const { width, height, touch = false } of SCREENS) {
+      await page.look({ width, height, touch });
+      await page.until(wide => innerWidth === wide, width);
+      const found = await page.run(() => {
+        const cards = [...document.querySelectorAll('#list .card')];
+        const inside = cards.every(card => {
+          const box = card.getBoundingClientRect();
+          return [...card.querySelectorAll('p')].every(line => line.getBoundingClientRect().right <= box.right + 1.5);
+        });
+        const picture = document.querySelector('#list img');
+        return {
+          sideways: document.documentElement.scrollWidth > innerWidth + 1,
+          count: cards.length,
+          inside,
+          shape: Math.round((picture.width / picture.height) * 100)
+        };
+      });
+      assert.deepEqual(found, { sideways: false, count: 2, inside: true, shape: 80 }, `${width}x${height}`);
+    }
+  })
+);
+
+for (const dark of [false, true]) for (const touch of [false, true]) {
+  test(`every text and control meets WCAG AA contrast and distinct button affordance (${dark ? 'dark' : 'light'}, ${touch ? 'touch' : 'desktop'})`, { timeout: 60_000 }, () =>
+    visit([short, madeUp.people[1]], {}, async page => {
+      await page.look({ width: touch ? 402 : 1280, height: touch ? 714 : 800, touch, dark });
+      const checkContrast = async state => {
+        const { contrast } = await page.run(colours);
+        for (const [what, ratio] of Object.entries(contrast)) {
+          assert.ok(ratio >= 4.5, `${state}: "${what}" contrast is ${ratio}:1`);
+        }
+      };
+      const btnBg = () => page.run(() => getComputedStyle(document.getElementById('next')).backgroundColor);
+
+      await checkContrast('at the start (disabled Guess)');
+      const disabledBg = await btnBg();
+      const pageBg = await page.run(() => getComputedStyle(document.documentElement).backgroundColor);
+      assert.notEqual(disabledBg, pageBg, 'Guess button has a distinct surface, not camouflaged into page background');
+
+      await page.run(() => document.getElementById('guess').focus());
+      await page.type('Osmira');
+      await page.until(prev => getComputedStyle(document.getElementById('next')).backgroundColor !== prev, disabledBg);
+      await page.wait(140);
+      const enabledBg = await btnBg();
+      assert.notEqual(enabledBg, disabledBg, 'Guess button visibly activates as soon as a name is typed');
+      await checkContrast('with valid name typed (enabled Guess)');
+
+      await page.enter();
+      await page.until(() => document.getElementById('tag').dataset.mode === 'wrong');
+      await page.wait(150);
+      await checkContrast('during wrong in-place reveal');
+
+      await page.click('#next');
+      await page.until(() => document.getElementById('tag').dataset.mode === 'guess');
+      await page.wait(150);
+      await checkContrast('on next turn with recap pill');
+
+      await page.click('#skip');
+      await page.until(() => document.getElementById('end').checkVisibility());
+      await checkContrast('at Round complete');
+    })
+  );
+}
+
+test('keyboard focus rings and forced-colors outlines remain clearly visible', { timeout: 60_000 }, () =>
+  visit([short, madeUp.people[1]], {}, async page => {
+    assert.equal(await page.focused(), 'guess');
+    await page.tab();
+    assert.equal(await page.focused(), 'next');
+    const nextOutline = await page.run(() => {
+      const { outlineStyle, outlineWidth } = getComputedStyle(document.getElementById('next'));
+      return [outlineStyle, outlineWidth];
+    });
+    assert.deepEqual(nextOutline, ['solid', '3px']);
+
+    await page.tab();
+    assert.equal(await page.focused(), 'skip');
+
+    await page.look({ forced: true });
+    await page.run(() => document.getElementById('next').focus());
+    const forcedTag = await page.run(() => {
+      const { outlineStyle, outlineWidth } = getComputedStyle(document.getElementById('tag'));
+      return [outlineStyle, outlineWidth];
+    });
+    assert.deepEqual(forcedTag, ['solid', '1px']);
+  })
+);

@@ -1,0 +1,13 @@
+(version 1)
+(allow default)
+; Save nowhere except in this folder.
+(deny file-write*)
+(allow file-write* (subpath (param "HERE")) (subpath "/dev"))
+; Open nothing in home folders, temporary folders or other disks, except this folder and the test browser's own program.
+(deny file-read-data
+  (subpath "/Users") (subpath "/private/tmp") (subpath "/private/var/tmp") (subpath "/private/var/folders") (subpath "/Volumes")
+  (subpath "/System/Volumes/Data/Users") (subpath "/System/Volumes/Data/private"))
+(allow file-read-data (subpath (param "HERE")) (subpath (param "BROWSER")))
+; Talk to nothing except this Mac.
+(deny network-outbound)
+(allow network-outbound (remote ip "localhost:*") (remote unix-socket))
