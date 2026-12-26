@@ -3,10 +3,10 @@
 import { exactKey, looseKey } from '../public/names.js';
 import { createApp } from './app.js';
 import { buildDailyStatsResponse } from './daily.js';
-import { summarizeProfileEvaluation, summarizeTopGuesses } from './evaluation.js';
+import { ML_CONSENT_VERSION, sha256Hex, summarizeProfileEvaluation, summarizeTopGuesses } from './evaluation.js';
 import { ACTIVE_PASS, END_PASS, PASS_SETUP, START_PASS } from './passes.js';
 import { madeUp } from './people.js';
-import { REVIEW_SETUP, reviewStore } from './review.js';
+import { ML_TOMBSTONE_SETUP, REVIEW_SETUP, initMlTombstones, reviewStore } from './review.js';
 import { score } from './score.js';
 import { readSettings } from './settings.js';
 
@@ -50,14 +50,33 @@ export function openDurableVotes(storage) {
     stripe_session_id TEXT,
     stripe_customer_id TEXT,
     stripe_subscription_id TEXT,
-    ai_priors TEXT
+    ai_priors TEXT,
+    ml_consent INTEGER NOT NULL DEFAULT 0,
+    ml_consent_version TEXT,
+    ml_consented_at TEXT,
+    ml_consent_revoked_at TEXT
   )`);
   const profileCols = storage.sql.exec('PRAGMA table_info(profiles)').toArray();
   if (!profileCols.some(col => col.name === 'ai_priors')) {
     storage.sql.exec('ALTER TABLE profiles ADD COLUMN ai_priors TEXT');
   }
+  if (!profileCols.some(col => col.name === 'ml_consent')) {
+    storage.sql.exec('ALTER TABLE profiles ADD COLUMN ml_consent INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!profileCols.some(col => col.name === 'ml_consent_version')) {
+    storage.sql.exec('ALTER TABLE profiles ADD COLUMN ml_consent_version TEXT');
+  }
+  if (!profileCols.some(col => col.name === 'ml_consented_at')) {
+    storage.sql.exec('ALTER TABLE profiles ADD COLUMN ml_consented_at TEXT');
+  }
+  if (!profileCols.some(col => col.name === 'ml_consent_revoked_at')) {
+    storage.sql.exec('ALTER TABLE profiles ADD COLUMN ml_consent_revoked_at TEXT');
+  }
   storage.sql.exec('CREATE INDEX IF NOT EXISTS profiles_owner_idx ON profiles (owner_token)');
   storage.sql.exec('CREATE INDEX IF NOT EXISTS profiles_status_idx ON profiles (status)');
+  const runAll = (query, ...values) => storage.sql.exec(query, ...values).toArray();
+  for (const statement of ML_TOMBSTONE_SETUP) storage.sql.exec(statement);
+  initMlTombstones({ all: runAll });
   for (const statement of [...PASS_SETUP, ...REVIEW_SETUP]) storage.sql.exec(statement);
 
   const activePass = ownerToken => storage.sql.exec(ACTIVE_PASS, ownerToken).toArray()[0] ?? null;
@@ -87,7 +106,7 @@ export function openDurableVotes(storage) {
   };
 
   return {
-    ...reviewStore({ all: (query, ...values) => storage.sql.exec(query, ...values).toArray(), transaction: work => storage.transactionSync(work) }),
+    ...reviewStore({ all: runAll, transaction: work => storage.transactionSync(work) }),
 
     take({ person, player, by, typed, groupAccents, minVotes }) {
       const exact = exactKey(typed), loose = looseKey(typed);
@@ -105,7 +124,8 @@ export function openDurableVotes(storage) {
           'SELECT 1 AS yes FROM guesses WHERE vote = 1 AND person = ? AND player = ? LIMIT 1',
           person.id, player
         ).toArray().length > 0;
-        const vote = by === 'player' && !alreadyVoted;
+        const isSelf = Boolean(person.ownerToken && person.ownerToken === player);
+        const vote = by === 'player' && !isSelf && !alreadyVoted;
         storage.sql.exec(
           `INSERT INTO guesses (time, person, player, guessed_by, typed, exact, loose, vote, is_right, score, score_source)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -123,31 +143,47 @@ export function openDurableVotes(storage) {
       return summarizeTopGuesses(voteRows, { groupAccents, limit });
     },
 
-    createProfileDraft({ id, ownerToken, name, alsoRight, plan, imageBytes, status = 'pending', aiPriors = null }) {
+    createProfileDraft({ id, ownerToken, name, alsoRight, plan, imageBytes, status = 'pending', aiPriors = null, mlConsent = false, mlConsentVersion = ML_CONSENT_VERSION }) {
       const now = new Date().toISOString();
+      const optedIn = mlConsent === true;
       storage.sql.exec(
-        `INSERT INTO profiles (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg, ai_priors)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO profiles (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg, ai_priors, ml_consent, ml_consent_version, ml_consented_at, ml_consent_revoked_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
         id, now, now, ownerToken, name, JSON.stringify(alsoRight), plan, status,
         imageBytes.buffer.slice(imageBytes.byteOffset, imageBytes.byteOffset + imageBytes.byteLength),
-        aiPriors ? JSON.stringify(aiPriors) : null
+        aiPriors ? JSON.stringify(aiPriors) : null,
+        optedIn ? 1 : 0,
+        optedIn ? mlConsentVersion : null,
+        optedIn ? now : null
       );
-      return { id, status, createdAt: now };
+      return { id, status, createdAt: now, mlConsent: optedIn, mlConsentVersion: optedIn ? mlConsentVersion : null };
     },
 
     /** The photo that is live stays live until this one is approved. */
-    swapSubscriberPhoto({ ownerToken, newId, name, alsoRight, imageBytes }) {
+    swapSubscriberPhoto({ ownerToken, newId, name, alsoRight, imageBytes, aiPriors = null, mlConsent = false, mlConsentVersion = ML_CONSENT_VERSION }) {
       const pass = activePass(ownerToken);
       if (!pass) return null;
       const now = new Date().toISOString();
+      const optedIn = mlConsent === true;
+      const customerRow = storage.sql.exec(
+        `SELECT stripe_customer_id FROM profiles
+         WHERE stripe_subscription_id = ? AND stripe_customer_id IS NOT NULL ORDER BY created_at DESC LIMIT 1`,
+        pass.subscription_id
+      ).toArray()[0] ?? null;
+      const stripeCustomerId = customerRow?.stripe_customer_id ?? null;
       storage.sql.exec(
-        `INSERT INTO profiles (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg, stripe_subscription_id)
-         VALUES (?, ?, ?, ?, ?, ?, 'monthly', 'review', ?, ?)`,
+        `INSERT INTO profiles (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg, stripe_customer_id, stripe_subscription_id, ai_priors, ml_consent, ml_consent_version, ml_consented_at, ml_consent_revoked_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'monthly', 'review', ?, ?, ?, ?, ?, ?, ?, NULL)`,
         newId, now, now, ownerToken, name, JSON.stringify(alsoRight),
         imageBytes.buffer.slice(imageBytes.byteOffset, imageBytes.byteOffset + imageBytes.byteLength),
-        pass.subscription_id
+        stripeCustomerId,
+        pass.subscription_id,
+        aiPriors ? JSON.stringify(aiPriors) : null,
+        optedIn ? 1 : 0,
+        optedIn ? mlConsentVersion : null,
+        optedIn ? now : null
       );
-      return { id: newId, status: 'review' };
+      return { id: newId, status: 'review', mlConsent: optedIn, mlConsentVersion: optedIn ? mlConsentVersion : null };
     },
 
     /** Only a photo still waiting for payment moves on: Stripe can repeat a notice, and that must not bring back one that was swapped out or cancelled. */
@@ -207,15 +243,44 @@ export function openDurableVotes(storage) {
       return true;
     },
 
+    setProfileMlConsent({ id, ownerToken, mlConsent, mlConsentVersion = ML_CONSENT_VERSION }) {
+      const found = storage.sql.exec('SELECT id FROM profiles WHERE id = ? AND owner_token = ?', id, ownerToken).toArray();
+      if (!found.length) return null;
+      const now = new Date().toISOString();
+      const optedIn = mlConsent === true;
+      if (optedIn) {
+        storage.sql.exec(
+          `UPDATE profiles
+           SET ml_consent = 1, ml_consent_version = ?, ml_consented_at = ?, ml_consent_revoked_at = NULL, updated_at = ?
+           WHERE id = ? AND owner_token = ?`,
+          mlConsentVersion, now, now, id, ownerToken
+        );
+      } else {
+        storage.sql.exec(
+          `UPDATE profiles
+           SET ml_consent = 0, ml_consent_revoked_at = ?, updated_at = ?
+           WHERE id = ? AND owner_token = ?`,
+          now, now, id, ownerToken
+        );
+      }
+      return {
+        id,
+        mlConsent: optedIn,
+        mlConsentVersion: optedIn ? mlConsentVersion : null,
+        updatedAt: now
+      };
+    },
+
     activeProfiles() {
       return storage.sql.exec(`
-        SELECT p.id, p.name, p.also_right, p.plan, p.status, p.created_at, p.ai_priors,
+        SELECT p.id, p.owner_token, p.name, p.also_right, p.plan, p.status, p.created_at, p.ai_priors,
                (SELECT COUNT(*) FROM guesses g WHERE g.person = p.id AND g.vote = 1) AS vote_count
         FROM profiles p
         WHERE p.status = 'active'
         ORDER BY CASE WHEN p.plan IN ('single', 'monthly') THEN 0 ELSE 1 END ASC, vote_count ASC, p.created_at DESC
       `).toArray().map(row => ({
         id: row.id,
+        ownerToken: row.owner_token,
         cleared: true,
         name: row.name,
         alsoRight: JSON.parse(row.also_right || '[]'),
@@ -230,7 +295,9 @@ export function openDurableVotes(storage) {
 
     ownerEvaluations(ownerToken, groupAccents = true) {
       const rows = storage.sql.exec(
-        `SELECT id, created_at, updated_at, name, also_right, plan, status FROM profiles WHERE owner_token = ? ORDER BY created_at DESC`,
+        `SELECT id, created_at, updated_at, name, also_right, plan, status,
+                ml_consent, ml_consent_version, ml_consented_at, ml_consent_revoked_at
+         FROM profiles WHERE owner_token = ? ORDER BY created_at DESC`,
         ownerToken
       ).toArray();
       return rows.map(row => {
@@ -242,12 +309,131 @@ export function openDurableVotes(storage) {
             alsoRight: JSON.parse(row.also_right || '[]'),
             plan: row.plan,
             status: row.status,
-            createdAt: row.created_at
+            createdAt: row.created_at,
+            mlConsent: Number(row.ml_consent) === 1,
+            mlConsentVersion: row.ml_consent_version ?? null,
+            mlConsentedAt: row.ml_consented_at ?? null,
+            mlConsentRevokedAt: row.ml_consent_revoked_at ?? null
           },
           voteRows,
           groupAccents
         });
       });
+    },
+
+    consentedCalibrationDataset({ minVotes = 30 } = {}) {
+      const revokedRows = storage.sql.exec(
+        `SELECT owner_token, stripe_customer_id, stripe_subscription_id
+         FROM profiles WHERE ml_consent_revoked_at IS NOT NULL`
+      ).toArray();
+      const revokedOwners = new Set();
+      const revokedCustomers = new Set();
+      const revokedSubs = new Set();
+      for (const rev of revokedRows) {
+        if (rev.owner_token) revokedOwners.add(rev.owner_token);
+        if (rev.stripe_customer_id) revokedCustomers.add(rev.stripe_customer_id);
+        if (rev.stripe_subscription_id) revokedSubs.add(rev.stripe_subscription_id);
+      }
+
+      const tombstoneHashes = new Set(
+        storage.sql.exec('SELECT key_hash FROM ml_revoked_tombstones').toArray().map(r => r.key_hash)
+      );
+      const salt = storage.sql.exec("SELECT value FROM tombstone_meta WHERE key = 'ml_tombstone_salt' LIMIT 1").toArray()[0]?.value ?? '';
+      if (tombstoneHashes.size > 0 && !salt) {
+        throw new Error('Cannot evaluate ML revocation tombstones: ml_tombstone_salt is missing.');
+      }
+      const isTombstoned = (ns, val) => Boolean(val && tombstoneHashes.size > 0 && tombstoneHashes.has(sha256Hex(`${salt}:${ns}:${val}`)));
+
+      const clusterRows = storage.sql.exec('SELECT owner_token, stripe_customer_id, stripe_subscription_id FROM profiles').toArray();
+      let changed = true;
+      while (changed) {
+        changed = false;
+        for (const r of clusterRows) {
+          const hit =
+            revokedOwners.has(r.owner_token) ||
+            (r.stripe_customer_id && revokedCustomers.has(r.stripe_customer_id)) ||
+            (r.stripe_subscription_id && revokedSubs.has(r.stripe_subscription_id)) ||
+            isTombstoned('owner_token', r.owner_token) ||
+            isTombstoned('stripe_customer_id', r.stripe_customer_id) ||
+            isTombstoned('stripe_subscription_id', r.stripe_subscription_id);
+          if (!hit) continue;
+          if (r.owner_token && !revokedOwners.has(r.owner_token)) { revokedOwners.add(r.owner_token); changed = true; }
+          if (r.stripe_customer_id && !revokedCustomers.has(r.stripe_customer_id)) { revokedCustomers.add(r.stripe_customer_id); changed = true; }
+          if (r.stripe_subscription_id && !revokedSubs.has(r.stripe_subscription_id)) { revokedSubs.add(r.stripe_subscription_id); changed = true; }
+        }
+      }
+
+      const consentedRows = storage.sql.exec(
+        `SELECT p.id, p.created_at, p.updated_at, p.owner_token, p.name, p.also_right, p.plan, p.status,
+                p.stripe_customer_id, p.stripe_subscription_id, p.ml_consent_version, p.ml_consented_at, length(p.image_jpeg) AS image_bytes
+         FROM profiles p
+         WHERE p.status IN ('active', 'paused')
+           AND EXISTS (SELECT 1 FROM photo_records r WHERE r.id = p.id AND r.approved_at IS NOT NULL)
+           AND p.ml_consent = 1
+           AND p.ml_consent_version IS NOT NULL
+           AND p.ml_consent_revoked_at IS NULL
+           AND length(p.image_jpeg) > 0
+         ORDER BY p.created_at ASC`
+      ).toArray();
+
+      const portraits = [];
+      for (const row of consentedRows) {
+        if (
+          revokedOwners.has(row.owner_token) ||
+          (row.stripe_customer_id && revokedCustomers.has(row.stripe_customer_id)) ||
+          (row.stripe_subscription_id && revokedSubs.has(row.stripe_subscription_id))
+        ) {
+          continue;
+        }
+        const guesses = storage.sql.exec(
+          `SELECT g.number, g.time, g.player, g.typed, g.exact, g.loose
+           FROM guesses g
+           WHERE g.person = ?
+             AND g.vote = 1
+             AND g.guessed_by = 'player'
+             AND g.player <> ?
+             AND g.number = (
+               SELECT MIN(g2.number) FROM guesses g2 WHERE g2.person = g.person AND g2.player = g.player
+             )
+           ORDER BY g.number ASC`,
+          row.id, row.owner_token
+        ).toArray().map(g => ({
+          number: Number(g.number),
+          time: g.time,
+          player: g.player,
+          typed: g.typed,
+          exact: g.exact,
+          loose: g.loose
+        }));
+        portraits.push({
+          id: row.id,
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+          ownerToken: row.owner_token,
+          stripeCustomerId: row.stripe_customer_id ?? null,
+          stripeSubscriptionId: row.stripe_subscription_id ?? null,
+          name: row.name,
+          alsoRight: JSON.parse(row.also_right || '[]'),
+          plan: row.plan,
+          status: row.status,
+          mlConsentVersion: row.ml_consent_version,
+          mlConsentedAt: row.ml_consented_at,
+          imageByteLength: Number(row.image_bytes),
+          firstExposureGuessCount: guesses.length,
+          meetsMinVotes: guesses.length >= minVotes,
+          guesses
+        });
+      }
+
+      const eligiblePortraitsAtMinVotes = portraits.filter(p => p.meetsMinVotes).length;
+      return {
+        consentVersion: ML_CONSENT_VERSION,
+        minVotes,
+        totalConsentedPortraits: portraits.length,
+        eligiblePortraitsAtMinVotes,
+        revokedTombstoneCount: tombstoneHashes.size,
+        portraits
+      };
     },
 
     completeDailyRun({ date, mode, player, dailyIds }) {

@@ -92,6 +92,11 @@ function renderResults(item) {
   const planText = item.plan === 'monthly'
     ? 'Unlimited Pass'
     : (item.plan === 'single' ? 'Single Priority' : 'Free Community');
+  const mlBadge = make(
+    'span',
+    `status-chip ${item.mlConsent ? 'estimate' : 'skip'} ml-status-chip`,
+    item.mlConsent ? 'ML training: Opted in' : 'ML training: Off'
+  );
 
   const thumb = make('img', 'eval-thumb');
   showPhoto(thumb, item.face, activeKey);
@@ -132,6 +137,34 @@ function renderResults(item) {
   const openGuessLink = make('a', 'action-link-btn', 'Open /guess/ page');
   openGuessLink.href = guessPath;
 
+  const mlToggleBtn = make(
+    'button',
+    'secondary small-btn ml-consent-btn',
+    item.mlConsent ? 'Withdraw ML consent' : 'Allow ML training'
+  );
+  mlToggleBtn.type = 'button';
+  mlToggleBtn.addEventListener('click', async () => {
+    mlToggleBtn.disabled = true;
+    try {
+      const res = await fetch('/api/profile/consent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: item.id, ownerToken: activeKey, mlConsent: !item.mlConsent })
+      });
+      if (!res.ok) throw new Error('Failed');
+      await loadResults(activeKey);
+      setBanner(
+        !item.mlConsent
+          ? 'Opted in to offline ML score calibration for this portrait.'
+          : 'ML score-calibration consent withdrawn for this portrait.',
+        'info'
+      );
+    } catch {
+      mlToggleBtn.disabled = false;
+      setBanner('Could not update ML consent right now. Please try again.', 'info');
+    }
+  });
+
   const withdrawBtn = make('button', 'secondary small-btn danger-btn', 'Withdraw & remove photo');
   withdrawBtn.type = 'button';
   withdrawBtn.addEventListener('click', async () => {
@@ -168,8 +201,8 @@ function renderResults(item) {
   });
 
   const actionItems = item.status === 'active'
-    ? [copyShareBtn, copyPrivateBtn, openGuessLink]
-    : [copyPrivateBtn];
+    ? [copyShareBtn, copyPrivateBtn, openGuessLink, mlToggleBtn]
+    : [copyPrivateBtn, mlToggleBtn];
 
   const bars = make('ol', 'rank-list');
   bars.setAttribute('aria-label', `Guessed name breakdown for ${item.name}`);
@@ -195,7 +228,7 @@ function renderResults(item) {
     make('div', 'eval-card-head',
       thumb,
       make('div', 'eval-card-meta',
-        make('div', 'eval-chips', make('span', `status-chip ${stage.tone}`, stage.label), make('span', 'status-chip skip', planText)),
+        make('div', 'eval-chips', make('span', `status-chip ${stage.tone}`, stage.label), make('span', 'status-chip skip', planText), mlBadge),
         make('h1', 'eval-headline', item.headline),
         item.status === 'active' || item.voters ? statsLine : '',
         item.alsoRight.length ? make('p', 'muted-copy', `Also accepted: ${item.alsoRight.join(', ')}`) : ''

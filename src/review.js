@@ -1,5 +1,6 @@
 // Checking submitted photos: players see none before a person has approved it. This also keeps what each owner agreed to, and what stays once a photo is gone.
 // src/votes.js and src/worker.js both build on this, so the local and the live database behave the same.
+import { sha256Hex } from './evaluation.js';
 
 /** Why a photo was not approved. Each ends the sentence "It wasn't approved because …". */
 export const REASONS = {
@@ -9,6 +10,59 @@ export const REASONS = {
   'under-18': 'it may show someone under 18',
   unsuitable: "the photo or the name isn't suitable for this game"
 };
+
+/** Salted SHA-256 revocation tombstones outlive deleted profiles without storing raw owner or Stripe keys. */
+export const ML_TOMBSTONE_SETUP = [
+  `CREATE TABLE IF NOT EXISTS tombstone_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS ml_revoked_tombstones (
+    key_hash TEXT PRIMARY KEY,
+    namespace TEXT NOT NULL,
+    revoked_at TEXT NOT NULL
+  )`
+];
+
+function randomSaltHex() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+export function recordMlTombstones({ all, row, revokedAt }) {
+  if (!row) return;
+  const hadMlConsent = Number(row.ml_consent) === 1 || row.ml_consented_at != null || row.ml_consent_revoked_at != null;
+  if (!hadMlConsent) return;
+  const saltRow = all("SELECT value FROM tombstone_meta WHERE key = 'ml_tombstone_salt' LIMIT 1")[0] ?? null;
+  const salt = saltRow?.value;
+  if (typeof salt !== 'string' || !salt.trim()) {
+    throw new Error('Cannot record ML revocation tombstone: ml_tombstone_salt is missing.');
+  }
+  const pairs = [
+    ['owner_token', row.owner_token],
+    ['stripe_customer_id', row.stripe_customer_id],
+    ['stripe_subscription_id', row.stripe_subscription_id]
+  ];
+  for (const [namespace, value] of pairs) {
+    if (typeof value !== 'string' || !value) continue;
+    const keyHash = sha256Hex(`${salt}:${namespace}:${value}`);
+    all('INSERT OR IGNORE INTO ml_revoked_tombstones (key_hash, namespace, revoked_at) VALUES (?, ?, ?)', keyHash, namespace, revokedAt);
+  }
+}
+
+export function initMlTombstones({ all }) {
+  all("INSERT OR IGNORE INTO tombstone_meta (key, value) VALUES ('ml_tombstone_salt', ?)", randomSaltHex());
+  const legacyRemoved = all(
+    `SELECT owner_token, stripe_customer_id, stripe_subscription_id, ml_consent, ml_consented_at, ml_consent_revoked_at
+     FROM profiles
+     WHERE status = 'removed'
+       AND (ml_consent = 1 OR ml_consented_at IS NOT NULL OR ml_consent_revoked_at IS NOT NULL)`
+  );
+  const now = new Date().toISOString();
+  for (const row of legacyRemoved) {
+    recordMlTombstones({ all, row, revokedAt: row.ml_consent_revoked_at ?? now });
+  }
+}
 
 /** Run one at a time, in this order, whenever the database is opened. Each is safe to repeat. */
 export const REVIEW_SETUP = [
@@ -37,13 +91,19 @@ export function reviewStore({ all, transaction, erased = () => {} }) {
   const first = (query, ...values) => all(query, ...values)[0] ?? null;
   const now = () => new Date().toISOString();
 
-  /** Deletes the photo, the name and every guess about it. Only the row in `photo_records` stays. */
+  /** Deletes the photo, the name and every guess about it. Only the row in `photo_records` stays (plus salted SHA-256 ML revocation tombstones when applicable). */
   function erase({ id, endedAs, reason = null, tell = null, replacementDue = false }) {
+    const time = now();
+    const profile = first(
+      'SELECT owner_token, stripe_customer_id, stripe_subscription_id, ml_consent, ml_consented_at, ml_consent_revoked_at FROM profiles WHERE id = ?',
+      id
+    );
+    if (profile) recordMlTombstones({ all, row: profile, revokedAt: time });
     all('DELETE FROM guesses WHERE person = ?', id);
     all('DELETE FROM profiles WHERE id = ?', id);
     all('INSERT OR IGNORE INTO photo_records (id) VALUES (?)', id);
     all('UPDATE photo_records SET ended_at = ?, ended_as = ?, reason = ?, owner_token = ?, replacement_due = ? WHERE id = ?',
-      now(), endedAs, reason, tell, Number(replacementDue), id);
+      time, endedAs, reason, tell, Number(replacementDue), id);
   }
   function eraseIf(work) {
     const done = transaction(work);

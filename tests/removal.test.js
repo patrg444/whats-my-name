@@ -1,9 +1,14 @@
 // Removing a photo really deletes it, and a monthly pass outlives its photos until it is cancelled. Everything runs on the local storage and on the live server's code.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { madeUp } from '../src/people.js';
 import { startServer } from '../src/server.js';
+import { openVotes } from '../src/votes.js';
+import { openDurableVotes } from '../src/worker.js';
 import { openChrome } from './chrome.js';
 import { colours } from './measure.js';
 import { AGREED, PORTAL, REVIEW_KEY, backends, openSite, photo as pictureOf } from './sites.js';
@@ -18,8 +23,11 @@ const both = (name, run) => {
   for (const backend of backends) test(`${name} (${backend})`, () => run(backend));
 };
 
-async function submit(site, { plan = 'single', name = 'Zebulon', ownerToken = OWNER, mark, aiConsent } = {}) {
-  const { status, body } = await site.call('/api/profile/draft', { ownerToken, name, alsoRight: 'Zeb', plan, imageBase64: photo(mark), ...AGREED, aiConsent });
+async function submit(site, { plan = 'single', name = 'Zebulon', ownerToken = OWNER, mark, aiConsent, mlConsent } = {}) {
+  const { status, body } = await site.call('/api/profile/draft', {
+    ownerToken, name, alsoRight: 'Zeb', plan, imageBase64: photo(mark), ...AGREED, aiConsent,
+    ...(mlConsent !== undefined ? { mlConsent } : {})
+  });
   assert.equal(status, 201, JSON.stringify(body));
   return body.id;
 }
@@ -328,5 +336,204 @@ test('the evaluation page offers, cancels and removes only what it really can', 
     });
   } finally {
     await chrome.close();
+  }
+});
+
+both('deleting or rejecting an ML-consented photo scrubs disk, records salted tombstones, and excludes the cluster including swapped stripe_customer_id', async backend => {
+  const site = openSite(backend);
+  try {
+    // 1. Submit two ML-consented portraits under the same monthly subscription (swap copies stripe_customer_id)
+    const first = await submit(site, { plan: 'monthly', name: 'Zebulon', mlConsent: true });
+    await goLive(site, first, 'sub_ml_1');
+    const { status: swapStatus, body: swapped } = await swap(site, { mlConsent: true });
+    assert.equal(swapStatus, 200);
+    assert.equal(swapped.status, 'review');
+
+    // Swapped photo in review copies stripe_customer_id from first before first is deleted
+    assert.equal(site.rows('SELECT stripe_customer_id FROM profiles WHERE id = ?', swapped.id)[0].stripe_customer_id, 'cus_test');
+
+    // Approve swapped photo (pausing first), then remove first -> tombstones for OWNER, cus_test, sub_ml_1
+    assert.equal((await site.approve(swapped.id)).status, 200);
+    assert.equal((await remove(site, first)).status, 200);
+
+    const tombstones = site.rows('SELECT key_hash, namespace FROM ml_revoked_tombstones');
+    assert.deepEqual(tombstones.map(t => t.namespace).sort(), ['owner_token', 'stripe_customer_id', 'stripe_subscription_id']);
+    const tombJson = JSON.stringify(tombstones);
+    for (const secret of [OWNER, 'cus_test', 'sub_ml_1', 'Zebulon']) {
+      assert.equal(tombJson.includes(secret), false, `tombstones must never store raw ${secret}`);
+    }
+
+    // Even a new portrait under a different owner_token sharing the same stripe_customer_id is excluded via tombstone
+    const thirdOwner = 'f'.repeat(32);
+    const otherBrowserSameCustomer = await submit(site, { plan: 'single', name: 'Quillon', ownerToken: thirdOwner, mlConsent: true });
+    await goLive(site, otherBrowserSameCustomer);
+    // Open a read handle via openVotes on the same DB file to check consentedCalibrationDataset
+    const checker = openVotes(site.file);
+    try {
+      const ds = checker.consentedCalibrationDataset({ minVotes: 0 });
+      assert.equal(ds.totalConsentedPortraits, 0, 'cluster-wide tombstone excludes swapped photo and sibling customer');
+      assert.equal(ds.revokedTombstoneCount, 3);
+    } finally {
+      checker.close();
+    }
+
+    // Rejecting a free ML-consented portrait also records tombstones and leaves 0 rows in profiles/guesses
+    const rejectedId = await submit(site, { plan: 'free', name: 'Wren', ownerToken: SOMEBODY_ELSE, mlConsent: true });
+    assert.equal((await site.reject(rejectedId, 'unclear')).status, 200);
+    assert.equal(site.rows('SELECT COUNT(*) AS n FROM profiles WHERE id = ?', rejectedId)[0].n, 0);
+    assert.equal(site.rows('SELECT COUNT(*) AS n FROM ml_revoked_tombstones WHERE namespace = ?', 'owner_token')[0].n, 2);
+  } finally {
+    site.close();
+  }
+});
+
+test('removing an ML-consented photo scrubs WAL bytes on disk while preserving salted tombstones', async () => {
+  const site = openSite('local');
+  const onDisk = text => [site.file, `${site.file}-wal`].some(file => existsSync(file) && readFileSync(file).includes(text));
+  try {
+    const id = await submit(site, { name: 'Zebulon', mlConsent: true });
+    await goLive(site, id);
+    await guess(site, id, 1, 'Wrenlock');
+    for (const text of [MARK, 'Zebulon', 'Wrenlock', OWNER]) assert.equal(onDisk(text), true);
+    await remove(site, id);
+    for (const text of [MARK, 'Zebulon', 'Wrenlock', OWNER]) assert.equal(onDisk(text), false, `${text} must not remain on disk`);
+    assert.equal(site.rows('SELECT COUNT(*) AS n FROM ml_revoked_tombstones').length, 1);
+    assert.equal(site.rows('SELECT COUNT(*) AS n FROM ml_revoked_tombstones')[0].n, 2);
+  } finally {
+    site.close();
+  }
+});
+
+both('cancelled-before-review monthly photo stays excluded from consentedCalibrationDataset even after becoming paused', async backend => {
+  const site = openSite(backend);
+  try {
+    const first = await submit(site, { plan: 'monthly', name: 'Zebulon', mlConsent: false });
+    await goLive(site, first, 'sub_cancel_review');
+    const { body: swapped } = await swap(site, { mlConsent: true });
+    assert.equal(swapped.status, 'review');
+
+    // Cancel subscription BEFORE swapped photo is approved: swapped transitions review -> paused with approved_at IS NULL
+    await site.endSubscription('sub_cancel_review');
+    assert.equal(site.rows('SELECT status FROM profiles WHERE id = ?', swapped.id)[0].status, 'paused');
+    assert.equal(site.rows('SELECT approved_at FROM photo_records WHERE id = ?', swapped.id)[0]?.approved_at ?? null, null);
+
+    const checker = openVotes(site.file);
+    try {
+      assert.equal(checker.consentedCalibrationDataset({ minVotes: 0 }).totalConsentedPortraits, 0);
+    } finally {
+      checker.close();
+    }
+  } finally {
+    site.close();
+  }
+});
+
+test('erase fails closed when ml_tombstone_salt is missing from tombstone_meta (local and DO)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'missing-salt-'));
+  const file = join(dir, 'guesses.db');
+  try {
+    const votes = openVotes(file);
+    votes.saveConsent({ id: 'u_aaaaaaaaaaaaaaa1', version: AGREED.consentVersion, ai: false });
+    votes.createProfileDraft({
+      id: 'u_aaaaaaaaaaaaaaa1',
+      ownerToken: OWNER,
+      name: 'Zebulon',
+      alsoRight: [],
+      plan: 'free',
+      imageBytes: Buffer.from(photo(), 'base64'),
+      status: 'review',
+      mlConsent: true
+    });
+    votes.close();
+
+    // Corrupt tombstone_meta by removing ml_tombstone_salt
+    const raw = new DatabaseSync(file);
+    raw.exec("DELETE FROM tombstone_meta WHERE key = 'ml_tombstone_salt'");
+    raw.close();
+
+    // Re-open raw DB with a minimal check: simulate missing salt after open by deleting salt while open
+    const db2 = new DatabaseSync(file);
+    db2.exec("DELETE FROM tombstone_meta WHERE key = 'ml_tombstone_salt'");
+    const votesLive = openVotes(file);
+    // openVotes re-seeds missing salt on open; delete it directly via second handle to test runtime fail-closed guard
+    const mutator = new DatabaseSync(file);
+    mutator.exec("DELETE FROM tombstone_meta WHERE key = 'ml_tombstone_salt'");
+    mutator.close();
+    assert.throws(() => votesLive.removeProfile({ id: 'u_aaaaaaaaaaaaaaa1', ownerToken: OWNER }), /ml_tombstone_salt is missing/);
+    assert.equal(votesLive.profileStatus('u_aaaaaaaaaaaaaaa1'), 'review', 'failed erase must roll back without deleting profile');
+    votesLive.close();
+    db2.close();
+
+    // Durable Object fail-closed guard
+    const doDb = new DatabaseSync(':memory:');
+    const doStorage = {
+      sql: {
+        exec(query, ...values) {
+          const rows = doDb.prepare(query).all(...values);
+          return { toArray: () => rows };
+        }
+      },
+      transactionSync(work) {
+        doDb.exec('BEGIN IMMEDIATE');
+        try { const r = work(); doDb.exec('COMMIT'); return r; } catch (e) { doDb.exec('ROLLBACK'); throw e; }
+      }
+    };
+    const doVotes = openDurableVotes(doStorage);
+    doVotes.saveConsent({ id: 'u_bbbbbbbbbbbbbbb1', version: AGREED.consentVersion, ai: false });
+    doVotes.createProfileDraft({
+      id: 'u_bbbbbbbbbbbbbbb1',
+      ownerToken: OWNER,
+      name: 'Zebulon',
+      alsoRight: [],
+      plan: 'free',
+      imageBytes: new Uint8Array(Buffer.from(photo(), 'base64')),
+      status: 'review',
+      mlConsent: true
+    });
+    doDb.exec("DELETE FROM tombstone_meta WHERE key = 'ml_tombstone_salt'");
+    assert.throws(() => doVotes.removeProfile({ id: 'u_bbbbbbbbbbbbbbb1', ownerToken: OWNER }), /ml_tombstone_salt is missing/);
+    assert.equal(doVotes.profileStatus('u_bbbbbbbbbbbbbbb1'), 'review');
+    doDb.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+both('opening a legacy database backfills ml_revoked_tombstones for removed ML-consented rows before PASS_SETUP deletes them', async backend => {
+  const site = openSite(backend, {
+    prepare(db) {
+      db.exec(`
+        CREATE TABLE guesses (number INTEGER PRIMARY KEY AUTOINCREMENT, time TEXT NOT NULL, person TEXT NOT NULL, player TEXT NOT NULL, guessed_by TEXT NOT NULL,
+          typed TEXT NOT NULL, exact TEXT NOT NULL, loose TEXT NOT NULL, vote INTEGER NOT NULL, is_right INTEGER NOT NULL, score REAL);
+        CREATE UNIQUE INDEX one_vote_each ON guesses (person, player) WHERE vote = 1;
+        CREATE TABLE profiles (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, owner_token TEXT NOT NULL, name TEXT NOT NULL, also_right TEXT NOT NULL DEFAULT '[]',
+          plan TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', image_jpeg BLOB NOT NULL, stripe_session_id TEXT, stripe_customer_id TEXT, stripe_subscription_id TEXT, ai_priors TEXT,
+          ml_consent INTEGER NOT NULL DEFAULT 0, ml_consent_version TEXT, ml_consented_at TEXT, ml_consent_revoked_at TEXT);
+      `);
+      db.prepare(`INSERT INTO profiles
+        (id, created_at, updated_at, owner_token, name, plan, status, image_jpeg, stripe_customer_id, stripe_subscription_id, ml_consent, ml_consent_version, ml_consented_at, ml_consent_revoked_at)
+        VALUES ('u_9999999999999991', '2026-12-01', '2026-12-02', ?, 'Zebulon', 'monthly', 'removed', ?, 'cus_legacy', 'sub_legacy', 0, 'wmn-ml-optin-v1', '2026-12-01', '2026-12-02')`)
+        .run(OWNER, Buffer.from(photo(), 'base64'));
+    }
+  });
+  try {
+    assert.deepEqual(site.rows('SELECT id FROM profiles'), [], 'PASS_SETUP deleted legacy removed row');
+    assert.deepEqual(
+      site.rows('SELECT namespace FROM ml_revoked_tombstones ORDER BY namespace').map(r => r.namespace),
+      ['owner_token', 'stripe_customer_id', 'stripe_subscription_id'],
+      'tombstones were backfilled before PASS_SETUP deleted the row'
+    );
+
+    // A newly uploaded approved ML-consented portrait by OWNER stays excluded by the backfilled tombstone
+    const newId = await submit(site, { plan: 'free', name: 'Quillon', mlConsent: true });
+    assert.equal((await site.approve(newId)).status, 200);
+    const checker = openVotes(site.file);
+    try {
+      assert.equal(checker.consentedCalibrationDataset({ minVotes: 0 }).totalConsentedPortraits, 0);
+    } finally {
+      checker.close();
+    }
+  } finally {
+    site.close();
   }
 });
