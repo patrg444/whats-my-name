@@ -1,7 +1,7 @@
 // The release check passes on the live Wiki portrait deck and stops anything made up, missing or leaking a name.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { check } from '../tools/release-check.js';
 
@@ -52,4 +52,18 @@ test('each thing that is made up, missing or gives a name away is enough to stop
     { ...cleanInfra, workerJs: "if (url.hostname.endsWith('.workers.dev')) return Response.redirect('https://namemyface.com');" },
     { ...cleanInfra, gameJs: "if (location.hostname.endsWith('.workers.dev')) location.replace('https://namemyface.com');" }
   ]) assert.equal(check({ ...fine, ...change }).wrong.length, 1, JSON.stringify(change));
+});
+
+test('no public/*.html, public/*.js, or src/*.js file contains an em dash (\\u2014)', () => {
+  const rootDir = new URL('../', import.meta.url);
+  const targets = [
+    ...readdirSync(new URL('public/', rootDir)).filter(f => /\.(html|js)$/.test(f)).map(f => `public/${f}`),
+    ...readdirSync(new URL('src/', rootDir)).filter(f => /\.js$/.test(f)).map(f => `src/${f}`)
+  ];
+  assert.ok(targets.some(f => f.startsWith('public/') && f.endsWith('.html')));
+  assert.ok(targets.some(f => f.startsWith('public/') && f.endsWith('.js')));
+  assert.ok(targets.some(f => f.startsWith('src/') && f.endsWith('.js')));
+
+  const offenders = targets.filter(rel => readFileSync(new URL(rel, rootDir), 'utf8').includes('\u2014'));
+  assert.deepEqual(offenders, [], `files still containing em dash (\\u2014): ${offenders.join(', ')}`);
 });

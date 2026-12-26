@@ -196,7 +196,7 @@ async function submitOrAdvance() {
     leaveOut(person);
   } else {
     phase = 'guessing';
-    const err = "That didn't send — press Enter to retry.";
+    const err = "That didn't send. Press Enter to retry.";
     setNote(err);
     news.textContent = err;
     syncControls();
@@ -569,7 +569,7 @@ function summaryCard(entry) {
       thumb,
       make('div', 'card-body',
         make('div', 'card-top', make('span', 'status-chip skip', 'Skipped')),
-        make('p', 'card-detail', 'Skipped this turn — play again to guess')
+        make('p', 'card-detail', 'Skipped this turn. Play again to guess')
       )
     );
   }
