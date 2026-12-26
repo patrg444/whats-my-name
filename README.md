@@ -1,5 +1,7 @@
 # What's My Name?
 
+**Live App:** https://whats-my-name.patrickrgloria.workers.dev
+
 A fast, tactile portrait-guessing game: see a real portrait, write the first name you think fits, and immediately see their real name, your running score, and how many earlier players guessed the same name.
 
 ## Local Quickstart
@@ -11,18 +13,16 @@ npm start     # starts http://127.0.0.1:4200 (owner mode: local test guesses don
 npm test      # runs unit, server, release-check, 24-viewport layout/contrast, and browser tests
 ```
 
-## Production / Container Configuration
+## Deploying (Cloudflare Workers + SQLite Durable Object)
 
-The included `Dockerfile` runs `node src/server.js` directly on Node 22 with persistent SQLite WAL storage:
+Production runs on Cloudflare Workers (`src/worker.js` + `wrangler.jsonc`) with static assets served from `public/` and guesses scored/persisted atomically inside a SQLite-backed Durable Object (`Game`):
 
-| Environment Variable | Production Value | Purpose |
-| --- | --- | --- |
-| `HOST` | `0.0.0.0` | Listen address (`127.0.0.1` locally, `0.0.0.0` in containers) |
-| `PORT` | `4200` (or platform `$PORT`) | HTTP port |
-| `GUESSES_BY` | `player` | Records each browser's first guess per portrait as a crowd vote |
-| `GUESSES_FILE` | `/data/guesses.db` | Path on persistent volume for SQLite WAL database |
-| `MIN_VOTES` | `20` | Minimum distinct voters on a portrait before wrong-guess crowd `%` displays |
-| `GROUP_ACCENTS` | `yes` | Groups accented and unaccented spellings together in vote tallies |
+```bash
+npx wrangler deploy --dry-run
+npx wrangler deploy
+```
+
+A `Dockerfile` is also included for running `node src/server.js` directly in any Node 22+ container environment (`HOST=0.0.0.0`, `GUESSES_BY=player`, `GUESSES_FILE=/data/guesses.db`).
 
 ## Portrait Attribution & Photo Removal
 
