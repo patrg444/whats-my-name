@@ -6,8 +6,8 @@ import {
   renderStreakCard,
   utcToday
 } from './daily-ui.js';
-import { askName, fitResult, fitText, hasScore, isName, make, nameHint, showResult } from './board.js';
-import { copyText, followScreen, touch } from './screen.js';
+import { askName, fitResult, fitText, hasEstimate, hasScore, isName, make, nameHint, percentOf, showResult } from './board.js';
+import { copyText, followScreen, touch, typeInto } from './screen.js';
 
 const $ = id => document.getElementById(id);
 const play = $('play'), photo = $('photo'), tag = $('tag');
@@ -79,13 +79,19 @@ function syncControls() {
   }
 }
 
+/** The average over the faces that have a score, and whether part of it is an estimate. */
+function average(items) {
+  const results = items.map(item => item.result).filter(result => hasScore(result) || hasEstimate(result));
+  if (!results.length) return null;
+  return { percent: Math.round(results.reduce((sum, { score }) => sum + score, 0) / results.length), estimated: results.some(hasEstimate) };
+}
+
 function syncProgress() {
-  const voteScored = history.filter(item => !item.skipped && hasScore(item.result));
+  const score = average(history);
   const shownTurn = Math.min(turn + 1, Math.max(1, round.length));
   stepEl.textContent = round.length ? `${shownTurn} / ${round.length}` : '0 / 0';
-  if (voteScored.length) {
-    const avg = Math.round(voteScored.reduce((sum, item) => sum + item.result.score, 0) / voteScored.length);
-    tallyEl.textContent = `Score ${avg}%`;
+  if (score) {
+    tallyEl.textContent = `Score ${score.percent}%`;
     tallyEl.hidden = false;
   } else {
     tallyEl.textContent = '';
@@ -401,7 +407,7 @@ function summaryCard(entry) {
       make('p', 'card-name', make('span', 'unseen', 'Real name: '), name),
       make('p', 'card-detail', `Your guess: ${guess}`),
       isRight ? make('p', 'status-chip right', 'Name match') : '',
-      hasScore(result) ? make('p', 'card-agree', `${score}% agreed`) : '',
+      hasScore(result) ? make('p', 'card-agree', `${score}% agreed`) : hasEstimate(result) ? make('p', 'card-agree', `${percentOf(result)} would agree`) : '',
       creditNode(credit)
     )
   );
@@ -519,7 +525,7 @@ async function finish() {
 
   const total = history.length;
   const guessed = history.filter(item => !item.skipped);
-  const voteScored = guessed.filter(item => hasScore(item.result));
+  const score = average(guessed);
   const skippedCount = total - guessed.length;
   const rightCount = guessed.filter(item => item.result?.right === true).length;
 
@@ -527,10 +533,8 @@ async function finish() {
 
   const matches = countMatches(rightCount), skips = skippedCount ? ` · ${skippedCount} skipped` : '';
   if (!guessed.length) showScore('', `You skipped all ${total} portraits.`, 'Play again whenever you want to take a guess.');
-  else if (voteScored.length) {
-    const avg = Math.round(voteScored.reduce((sum, item) => sum + item.result.score, 0) / voteScored.length);
-    showScore(`${avg}%`, 'of players agreed with you', `${matches} · ${guessed.length} guessed${skips}`);
-  } else showScore('', `You guessed ${guessed.length} of ${total} portraits.`, `${matches}${skips}`);
+  else if (score) showScore(`${score.percent}%`, score.estimated ? 'of players would agree with you' : 'of players agreed with you', `${score.estimated ? 'Estimated · ' : ''}${matches} · ${guessed.length} guessed${skips}`);
+  else showScore('', `You guessed ${guessed.length} of ${total} portraits.`, `${matches}${skips}`);
 
   showTiles(history.map(summaryCard));
 
@@ -652,6 +656,8 @@ document.addEventListener('keydown', event => {
     submitOrAdvance();
   }
 }, true);
+
+typeInto(field, () => phase === 'guessing' && zoomModal.hidden);
 
 // Ensures iOS Safari clears :active highlight promptly after touch release.
 document.addEventListener('touchstart', () => {}, { passive: true });

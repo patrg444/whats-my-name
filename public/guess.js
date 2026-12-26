@@ -1,6 +1,6 @@
 // The page behind a link that somebody sent to a friend: one photo, one guess (/guess/:id).
 import { askName, fitResult, fitText, isName, nameHint, showResult } from './board.js';
-import { copyText, followScreen, touch } from './screen.js';
+import { copyText, followScreen, touch, typeInto } from './screen.js';
 
 const $ = id => document.getElementById(id);
 const PANELS = { loading: 'guess-loading', missing: 'guess-missing', owner: 'owner-notice', stage: 'guess-stage' };
@@ -107,6 +107,7 @@ field.addEventListener('input', () => {
   fit();
 });
 next.addEventListener('mousedown', event => event.preventDefault());   // leaves an on-screen keyboard open
+typeInto(field, () => phase === 'guessing');
 
 async function init() {
   followScreen(fit);
