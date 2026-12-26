@@ -448,7 +448,8 @@ test('/evaluate.html, /guess/:id, /results/:id, /privacy.html, and /attribution.
     }
 
     await ownerPage.go(`${server.url}/attribution.html`);
-    await ownerPage.until(() => document.querySelectorAll('.attr-item').length >= 29);
+    await ownerPage.until(() => document.querySelectorAll('.attr-table tbody tr').length >= 3);
+    assert.equal(await ownerPage.run(() => document.querySelectorAll('.attr-item, main img').length), 0, 'the credits page pairs no face or name with a credit');
     await assertPrivacyFooter(ownerPage, '/attribution.html');
     for (const vp of VIEWPORTS) {
       for (const dark of [false, true]) {

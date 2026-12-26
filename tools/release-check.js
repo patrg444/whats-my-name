@@ -10,7 +10,7 @@ function parseJsonc(raw) {
 }
 
 /** People are named by their id only, so that no real name ends up in a log. */
-export function check({ sample, people, files, privacy, wrangler, workerJs, gameJs }) {
+export function check({ sample, people, files, privacy, wrangler, workerJs, gameJs, pages = {} }) {
   const wrong = [], look = [], dealt = people.filter(({ cleared }) => cleared === true);
   if (sample) wrong.push('The people are made up.');
   if (files.some(file => /(^|\/)sample-/.test(file))) wrong.push('There are made-up faces in public/.');
@@ -22,6 +22,13 @@ export function check({ sample, people, files, privacy, wrangler, workerJs, game
     const keys = [name, ...(alsoRight ?? [])].map(exactKey);
     if (keys.some(key => looseKey(`${id} ${face} ${alt}`).includes(looseKey(key)))) wrong.push(`${id}: the id, the picture's file name or its description gives the name away.`);
     if (keys.some(key => !keys.includes(looseKey(key)))) look.push(`${id}: typed without its accents, the name counts as wrong. List that spelling too if it should be right.`);
+  }
+  // A picture's source page says who is in it, so the site may only send that link once the picture has been guessed.
+  for (const { id, credit } of dealt) {
+    if (!credit?.sourceUrl) continue;
+    for (const [file, text] of Object.entries(pages)) {
+      if (text.includes(credit.sourceUrl)) wrong.push(`${id}: ${file} links to the picture's source, which says who is in it.`);
+    }
   }
   if (wrangler !== undefined) {
     try {
@@ -50,6 +57,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { wrong, look } = check({
     ...madeUp,
     files: readdirSync(site, { recursive: true }),
+    pages: Object.fromEntries(readdirSync(site)
+      .filter(file => /\.(html|js|css|txt|xml|json|svg)$/.test(file))
+      .map(file => [file, readFileSync(new URL(file, site), 'utf8')])),
     privacy: readFileSync(new URL('privacy.html', site), 'utf8'),
     wrangler: readFileSync(new URL('wrangler.jsonc', root), 'utf8'),
     workerJs: readFileSync(new URL('src/worker.js', root), 'utf8'),
