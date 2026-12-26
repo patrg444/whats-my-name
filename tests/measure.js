@@ -149,7 +149,8 @@ export function misfits() {
   const covered = (element, place) => {
     const x = (Math.max(0, place.left) + Math.min(width, place.right)) / 2, y = (place.top + place.bottom) / 2, inPanel = panel(element);
     if (inPanel) { const shown = box(inPanel); if (y < shown.top + 2 || y > shown.bottom - 2 || x < shown.left || x > shown.right) return null; }
-    const top = document.elementFromPoint(x, y);
+    const top = document.elementFromPoint(x, y), bar = top?.closest('.dock');
+    if (bar && inPanel?.contains(bar) && !bar.contains(element) && getComputedStyle(bar).position === 'sticky') return null;   // the rest of the panel passes under its own row of buttons
     return !top || element.contains(top) || top.contains(element) || top.closest('label')?.contains(element) ? null : top;
   };
 
@@ -173,7 +174,7 @@ export function misfits() {
     say(place.left < -1 || place.right > width + 1, `"${said}" sticks out of the screen (${at(place)})`);
     for (let around = element; around && !scrolls(around); around = around.parentElement) {
       const frame = box(around), holds = /hidden|clip/.test(getComputedStyle(around).overflowX) || around.matches('button, .btn, .dock > *, .tabs a, .bar, .top-item, .status-chip, .strip, .stage, .side');
-      if (!holds) continue;
+      if (!holds || getComputedStyle(around).display === 'contents') continue;
       if (getComputedStyle(around).textOverflow === 'ellipsis') break;   // too long even in the smallest size, and shortened on purpose
       const out = place.left < frame.left - 1.5 || place.right > frame.right + 1.5 || (!panel(around) && (place.top < frame.top - 3 || place.bottom > frame.bottom + 3));
       say(out && !around.closest('.sticker'), `"${said}" (${at(place)}) sticks out of ${words(around)} (${at(frame)})`);

@@ -47,7 +47,7 @@ async function inspect(page, state) {
   const resize = async look => {
     await page.look({ dark: false, ...look });
     await page.until((width, height) => innerWidth === width && Math.abs(document.body.getBoundingClientRect().height - height) < 1.5, look.width, look.height);
-    await page.run(() => Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {}))).then(() => true));
+    await page.run(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))).then(() => page.run(() => Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {}))).then(() => true)));
   };
   for (const screen of SCREENS) {
     await resize(screen);
@@ -125,6 +125,81 @@ test('the page behind a link for friends: guessing, the answer, your own photo a
     await page.until(() => document.getElementById('guess-missing').checkVisibility());
     wrong.push(...await inspect(page, 'a photo that is gone'));
     assert.deepEqual(wrong, []);
+  } finally {
+    await page.close();
+    await server.close();
+  }
+});
+
+test('your private results: asking for the link, a wrong one, the guesses, a photo that waits and one that is gone', { timeout: 90_000 }, async () => {
+  const { server } = await filledSite();
+  const page = await chrome.open(`${server.url}/results/${LIVE}`, { width: 1280, height: 800 });
+  try {
+    await page.until(() => document.getElementById('token-section').checkVisibility());
+    const wrong = await inspect(page, 'asking for the link');
+    await page.run(() => { document.getElementById('owner-key-input').value = 'not a link'; });
+    await press(page, '#token-submit');
+    await page.until(() => document.getElementById('token-error').checkVisibility());
+    wrong.push(...await inspect(page, 'with a wrong link'));
+
+    await page.go(`${server.url}/results/${LIVE}?mine#key=${OWNER}`);
+    await page.until(() => document.querySelector('#results-panel img')?.naturalWidth && document.querySelectorAll('#results-panel .top-item').length === 5);
+    wrong.push(...await inspect(page, 'the guesses'));
+    await page.run(() => { const wait = window.setTimeout; window.setTimeout = (run, time, ...more) => time === 3500 ? 0 : wait(run, time, ...more); });   // the question stays while it is measured
+    await press(page, '#results-panel .danger-btn');
+    await page.until(() => /again/.test(document.querySelector('#results-panel .danger-btn').textContent));
+    wrong.push(...await inspect(page, 'asking whether to remove it'));
+
+    await page.go(`${server.url}/results/${WAITING}?mine#key=${OWNER}`);
+    await page.until(() => document.querySelector('#results-panel img')?.naturalWidth);
+    wrong.push(...await inspect(page, 'a photo that waits'));
+    await page.go(`${server.url}/results/u_00000000000000ff?mine#key=${OWNER}`);
+    await page.until(() => document.getElementById('results-not-found').checkVisibility());
+    wrong.push(...await inspect(page, 'results of a photo that is gone'));
+    assert.deepEqual(wrong, []);
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+    await server.close();
+  }
+});
+
+test('photo review: the key, a wrong one, both lists and turning a photo down', { timeout: 90_000 }, async () => {
+  const { server } = await filledSite();
+  const page = await chrome.open(`${server.url}/review.html`, { width: 1280, height: 800 });
+  const open = async key => { await page.run(typed => { document.getElementById('review-key').value = typed; }, key); await press(page, '#key-form [type="submit"]'); };
+  try {
+    await page.until(() => document.getElementById('key-section').checkVisibility());
+    const wrong = await inspect(page, 'asking for the key');
+    await open('wrong');
+    await page.until(() => document.getElementById('key-error').checkVisibility());
+    wrong.push(...await inspect(page, 'with a wrong key'));
+    await open('only-for-this-test-of-the-pages');
+    await page.until(() => document.querySelector('#waiting-list img')?.naturalWidth && document.querySelector('#live-list article'));
+    wrong.push(...await inspect(page, 'both lists'));
+    await page.run(() => [...document.querySelectorAll('#waiting-list button')].find(button => button.textContent === "Don't approve").click());
+    await page.until(() => document.querySelector('#waiting-list select').checkVisibility());
+    await page.run(() => [...document.querySelectorAll('#waiting-list button')].find(button => button.textContent === 'Delete photo').click());
+    wrong.push(...await inspect(page, 'turning a photo down'));
+    assert.deepEqual(wrong, []);
+    assert.deepEqual(page.errors.filter(error => !/401/.test(error)), []);
+  } finally {
+    await page.close();
+    await server.close();
+  }
+});
+
+test('privacy and photo credits, also with everything opened', { timeout: 90_000 }, async () => {
+  const server = await startServer();
+  const page = await chrome.open(`${server.url}/privacy.html`, { width: 1280, height: 800 });
+  try {
+    const wrong = await inspect(page, 'privacy');
+    await page.run(() => { for (const part of document.querySelectorAll('details')) part.open = true; });
+    wrong.push(...await inspect(page, 'privacy, opened'));
+    await page.go(`${server.url}/attribution.html`);
+    wrong.push(...await inspect(page, 'credits'));
+    assert.deepEqual(wrong, []);
+    assert.deepEqual(page.errors, []);
   } finally {
     await page.close();
     await server.close();
