@@ -92,6 +92,11 @@ function remote(ask, listen) {
       await ask('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: touch ? 2 : 1, mobile: touch });
       await ask('Emulation.setTouchEmulationEnabled', { enabled: touch, maxTouchPoints: touch ? 5 : 1 });
       await ask('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }, { name: 'forced-colors', value: forced ? 'active' : 'none' }, { name: 'prefers-reduced-motion', value: calm ? 'reduce' : 'no-preference' }] });
+      // A page of the site follows its window in the next moment. Nothing is pressed or measured before that.
+      await until((wide, high) => {
+        const height = document.documentElement.style.getPropertyValue('--h');
+        return !height || (innerWidth === wide && Math.abs(parseFloat(height) - high) < 1.5);
+      }, width, height);
     },
     async go(url) {
       await Promise.all(['Page', 'Runtime', 'Network', 'Log'].map(part => ask(`${part}.enable`)));
