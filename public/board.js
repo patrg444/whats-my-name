@@ -10,9 +10,12 @@ export function make(tagName, className = '', ...content) {
   return element;
 }
 
-/** Whether enough people have guessed this face for a score. Nothing is shown in place of a missing one. */
+/** Whether enough people have guessed this face for a real score. */
 export const hasScore = result =>
   result?.source === 'votes' && Number.isFinite(result.score) && Number.isFinite(result.same) && result.voters > 0;
+/** Until then there can be an estimate. It is always called one, and it never counts as anybody's guess. */
+export const hasEstimate = result => result?.source === 'estimate' && Number.isFinite(result.score);
+export const percentOf = result => hasEstimate(result) && result.score < 1 ? '<1%' : `${result.score}%`;
 
 /** Makes a long name smaller until it fits on one line, never below the given size. */
 export function fitText(element, smallest = 16) {
@@ -26,7 +29,7 @@ export function fitText(element, smallest = 16) {
 
 /** One guessed name with its bar. The name a player typed and the real name stand out. */
 export function guessRow(item, place, { yours = false, theirs = false } = {}) {
-  const count = Number.isFinite(item.count) ? item.count : 0, percent = Math.max(0, Math.min(100, Number(item.percent) || 0));
+  const counted = Number.isFinite(item.count), percent = Math.max(0, Math.min(100, Number(item.percent) || 0));
   const bar = make('span', 'top-bar');
   bar.style.setProperty('--bar-w', `${percent}%`);
   const who = yours && theirs ? 'You got it' : yours ? 'You' : theirs ? 'Real name' : '';
@@ -35,9 +38,9 @@ export function guessRow(item, place, { yours = false, theirs = false } = {}) {
     make('span', 'top-rank', `${place}.`), ' ',
     make('span', 'top-name', item.name), ' ',
     ...(who ? [make('span', 'top-who', who), ' '] : []),
-    make('span', 'top-percent', `${percent}%`), ' ',
-    make('span', 'top-meta', `(${count})`));
-  line.setAttribute('aria-label', `${place}. ${item.name}, ${count} ${count === 1 ? 'guess' : 'guesses'}, ${percent}%`);
+    make('span', 'top-percent', `${percent}%`),
+    ...(counted ? [' ', make('span', 'top-meta', `(${item.count})`)] : []));
+  line.setAttribute('aria-label', `${place}. ${item.name}, ${counted ? `${item.count} ${item.count === 1 ? 'guess' : 'guesses'}, ` : ''}${percent}%`);
   return line;
 }
 
@@ -60,9 +63,9 @@ export function fitResult() {
 
 /** Shows what came back for a guess, and returns the same in words for screen readers. */
 export function showResult(result) {
-  const guess = result?.guess ?? '', name = result?.name ?? '', scored = hasScore(result), right = result?.right === true;
+  const guess = result?.guess ?? '', name = result?.name ?? '', scored = hasScore(result), estimated = hasEstimate(result), right = result?.right === true;
   const counting = result?.voters >= 0 && result?.minVotes > 0;
-  const list = scored && result.topGuessesSource === 'votes' && Array.isArray(result.topGuesses) ? result.topGuesses.slice(0, 5) : [];
+  const list = (scored || estimated) && result.topGuessesSource === result.source && Array.isArray(result.topGuesses) ? result.topGuesses.slice(0, 5) : [];
 
   $('tag').dataset.mode = 'reveal';
   $('hello-band').hidden = $('note').hidden = $('guess-wrap').hidden = true;
@@ -71,12 +74,13 @@ export function showResult(result) {
   $('reveal-name').textContent = guess;
   $('reveal-match').hidden = !right;
   $('reveal-sub').replaceChildren(make('span', 'unseen', 'Real name: '), name);
-  $('verdict-band').hidden = !scored;
-  $('verdict-pill').replaceChildren(...(scored ? [make('b', '', `${result.score}%`), make('span', 'verdict-words', ` guessed ${guess}`)] : []));
+  $('verdict-band').hidden = !scored && !estimated;
+  $('verdict-pill').replaceChildren(...(scored || estimated ? [make('b', '', percentOf(result)), make('span', 'verdict-words', ` ${scored ? 'guessed' : 'would guess'} ${guess}`)] : []));
   $('verdict-extra').textContent = scored ? `${result.same} of ${result.voters} votes` : '';
 
   let title;
-  if (list.length) title = `Top 5 community guesses (${result.voters} votes)`;
+  const until = counting ? `, estimated until ${result.minVotes} players have guessed` : ', an estimate for now';
+  if (list.length) title = scored ? `Top 5 community guesses (${result.voters} votes)` : `Most likely guesses${until}`;
   else if (!counting) title = 'The top guesses show up here once enough people have guessed.';
   else {
     const more = Math.max(1, result.minVotes - result.voters), others = result.voters;
@@ -94,8 +98,8 @@ export function showResult(result) {
   $('vote-meter').hidden = !ticks;
   fitResult();
 
-  const votes = scored ? ` ${result.score}% of ${result.voters} community votes (${result.same} of ${result.voters}).` : '';
-  const spoken = list.length ? `${title}: ${list.map((item, index) => `${index + 1}. ${item.name} (${item.count ?? 0})`).join(', ')}.` : title;
+  const votes = scored ? ` ${result.score}% of ${result.voters} community votes (${result.same} of ${result.voters}).` : estimated ? ` An estimated ${percentOf(result)} would guess it.` : '';
+  const spoken = list.length ? `${title}: ${list.map((item, index) => `${index + 1}. ${item.name} (${scored ? item.count ?? 0 : `${item.percent}%`})`).join(', ')}.` : title;
   return `${right ? 'Name match! ' : ''}Your guess: ${guess}.${votes} Real name: ${name}. ${spoken}`;
 }
 

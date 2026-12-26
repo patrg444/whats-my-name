@@ -536,4 +536,72 @@ game('a browser keeps one persistent anonymous player id in localStorage only', 
   assert.deepEqual(server.votes.all().map(({ vote }) => vote), [1, 0]);
   assert.deepEqual(await page.run(() => [Object.keys(localStorage), sessionStorage.length, document.cookie]), [['player'], 0, '']);
 });
+
+/** One key, as somebody presses it. The browser itself decides where its letter goes. */
+async function press(page, letter, modifiers = 0) {
+  await page.ask('Input.dispatchKeyEvent', { type: 'keyDown', key: letter, text: modifiers ? '' : letter, windowsVirtualKeyCode: letter.toUpperCase().charCodeAt(0), modifiers });
+  await page.ask('Input.dispatchKeyEvent', { type: 'keyUp', key: letter, windowsVirtualKeyCode: letter.toUpperCase().charCodeAt(0), modifiers });
+}
+
+game('typing lands in the name box wherever the cursor is', COMPUTER, async (page, server) => {
+  const typed = () => page.run(() => document.getElementById('guess').value);
+  await page.click('#photo');
+  assert.equal(await page.focused(), 'BODY');
+  for (const letter of 'Osm') await press(page, letter);
+  assert.deepEqual([await typed(), await page.focused()], ['Osm', 'guess'], 'the first letter counts too');
+
+  await page.run(() => { document.getElementById('guess').setSelectionRange(0, 0); document.getElementById('skip').focus(); });
+  for (const letter of 'ira') await press(page, letter);
+  assert.equal(await typed(), 'Osmira', 'it goes on at the end, also from a button');
+
+  await page.click('#photo');
+  for (const modifier of [2, 4]) await press(page, 'k', modifier);   // Ctrl and Cmd belong to the browser
+  assert.deepEqual([await typed(), await page.focused()], ['Osmira', 'BODY']);
+
+  await page.click('#zoom-btn');
+  await page.until(() => !document.getElementById('zoom-modal').hidden);
+  await press(page, 'x');
+  await page.click('#zoom-close');
+  assert.equal(await typed(), 'Osmira', 'nothing is typed behind the large photo');
+
+  await page.click('#photo');
+  await page.enter();
+  await revealed(page, 'reveal');
+  await press(page, 'x');
+  assert.deepEqual([(await now(page)).mode, server.votes.all().length], ['reveal', 1], 'after a guess there is nothing to type');
+});
+
+game('until enough people have guessed, an estimate shows and is called one', COMPUTER, async (page, server) => {
+  await page.run(() => {
+    const send = window.fetch;
+    window.fetch = async (address, options) => {
+      const answer = await send(address, options);
+      if (address !== '/api/guess') return answer;
+      const result = await answer.json(), topGuesses = [['Claire', 31], [result.name, 18], ['Osmira', 12]].map(([name, percent]) => ({ name, percent, count: null }));
+      return new Response(JSON.stringify({ ...result, source: 'estimate', score: 12, same: null, voters: 2, minVotes: 20, topGuesses, topGuessesSource: 'estimate' }), { status: 200 });
+    };
+  });
+  await write(page, WRONG);
+  await page.enter();
+  await revealed(page, 'reveal');
+  const shown = await now(page);
+  assert.deepEqual([shown.verdictPill, shown.verdictExtra], ['12% would guess Osmira', '']);
+  assert.equal(shown.revealTopTitle, 'Most likely guesses, estimated until 20 players have guessed');
+  assert.deepEqual(shown.revealTopItems, [
+    { text: '1. Claire 31%', ariaLabel: '1. Claire, 31%' },
+    { text: `2. ${first.name} Real name 18%`, ariaLabel: `2. ${first.name}, 18%` },
+    { text: '3. Osmira You 12%', ariaLabel: '3. Osmira, 12%' }
+  ]);
+  assert.deepEqual([shown.tally, shown.tallyHidden], ['Score 12%', false]);
+  const said = await page.run(() => `${document.body.innerText} ${document.getElementById('news').textContent}`);
+  assert.ok(said.includes('An estimated 12% would guess it.'));
+  assert.equal(/votes|12% guessed|agreed|\bAI\b/.test(said), false, said);
+
+  while (!await page.run(() => document.getElementById('end').checkVisibility())) {
+    if ((await now(page)).mode === 'reveal') await page.click('#next'); else await page.click('#skip');
+    await page.wait(170);
+  }
+  assert.deepEqual(await page.run(() => ['count', 'subcount'].map(id => document.getElementById(id).textContent.replace(/\s+/g, ' ').trim())), ['12% of players would agree with you', `Estimated · No name matches · 1 guessed · ${everybody.length - 1} skipped`]);
+  assert.equal(await page.run(() => document.querySelector('#list .card-agree').textContent), '12% would agree');
+});
 });
