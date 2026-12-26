@@ -215,30 +215,6 @@ button:focus-visible, a:focus-visible {
 }
 .top-cta:hover { background: var(--surface-muted); color: var(--text); }
 #meta { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 16px; font-weight: 600; white-space: nowrap; }
-#mode-bar { display: flex; flex-wrap: wrap; gap: 6px; }
-.mode-pill {
-  flex: 1 1 auto;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 9px;
-  border: 1.5px solid var(--border-strong);
-  border-radius: 10px;
-  background: var(--surface);
-  color: var(--text);
-  font: 600 15px/1.2 var(--font);
-}
-@media (hover: hover) {
-  .mode-pill:hover { background: var(--surface-muted); }
-}
-.mode-pill[aria-pressed="true"] {
-  border-color: var(--btn-bg);
-  background: var(--btn-bg);
-  color: var(--btn-fg);
-  box-shadow: var(--shadow);
-}
-@media (hover: hover) {
-  .mode-pill[aria-pressed="true"]:hover { background: var(--btn-hover); }
-}
 #pips { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 5px; height: 6px; }
 .pip { border-radius: 999px; background: var(--pip-track); transition: background-color 160ms ease, transform 160ms ease; }
 .pip.now { background: var(--text); transform: scaleY(1.25); }
@@ -560,7 +536,6 @@ button:focus-visible, a:focus-visible {
   .brand { font-size: 15px; }
   .top-cta { min-height: 28px; padding: 0 9px; font-size: 15px; }
   #meta { font-size: 15px; }
-  #mode-bar { display: none; }
   #pips { height: 4px; }
   #tag { padding: 0 6px 6px; border-radius: 15px; }
   #tag[data-mode="reveal"] .tag-head { min-height: 32px; }
@@ -635,25 +610,7 @@ button:focus-visible, a:focus-visible {
   #next { min-width: 96px; padding: 0 12px; }
 }
 
-/* Empty mode state & Zoom inspection modal */
-.screen.is-empty {
-  grid-template-rows: auto 1fr auto;
-}
-.empty-card {
-  align-self: center;
-  display: grid;
-  gap: 12px;
-  padding: 24px 20px;
-  border: 1.5px solid var(--border);
-  border-radius: 18px;
-  background: var(--surface);
-  box-shadow: var(--shadow);
-  text-align: center;
-}
-.empty-card h2 { font-size: 22px; font-weight: 800; line-height: 1.2; }
-.empty-copy { color: var(--muted); font-size: 16px; line-height: 1.45; }
-.empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
-.empty-actions .cta-btn,
+/* Promo CTA & Zoom inspection modal */
 .promo-cta {
   display: inline-flex;
   align-items: center;
@@ -669,7 +626,6 @@ button:focus-visible, a:focus-visible {
   box-shadow: var(--shadow);
 }
 @media (hover: hover) {
-  .empty-actions .cta-btn:hover,
   .promo-cta:hover { background: var(--btn-hover); color: var(--btn-fg); }
 }
 
@@ -860,40 +816,6 @@ button:focus-visible, a:focus-visible {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-
-.checklist-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.checklist-count { color: var(--muted); font-size: 15px; font-weight: 700; }
-.checklist-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
-  gap: 10px;
-}
-.checklist-btn {
-  display: grid;
-  justify-items: stretch;
-  gap: 4px;
-  width: 100%;
-  min-height: 60px;
-  padding: 10px 12px;
-  text-align: left;
-  font-size: 16px;
-}
-.checklist-btn.is-done { border-color: var(--right-border); }
-.checklist-btn-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.checklist-title { font-size: 16px; font-weight: 800; }
-.checklist-sub { color: var(--muted); font-size: 15px; font-weight: 500; }
 
 .promo-panel {
   margin-top: 20px;

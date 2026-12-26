@@ -221,7 +221,7 @@ function renderResults(item) {
   });
 
   const emptyNote = !item.breakdown.length && item.status === 'active'
-    ? make('p', 'muted-copy', '0 guesses recorded yet. Share your /guess/ link with friends or wait for Community Faces players to vote!')
+    ? make('p', 'muted-copy', '0 guesses recorded yet. Share your /guess/ link with friends or wait for players to vote!')
     : '';
 
   panelEl.replaceChildren(

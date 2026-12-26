@@ -1,19 +1,16 @@
 // The game. Only the server knows the names; this page learns one after a guess at it has been sent.
 import {
   buildShareText,
-  formatCountdown,
-  readStreak,
   recordDailyCompletion,
   renderDailyStats,
-  renderModeChecklist,
   renderStreakCard,
   utcToday
 } from './daily-ui.js';
 import { isName } from './names.js';
 
 const $ = id => document.getElementById(id);
-const play = $('play'), screenEl = play.querySelector('.screen'), photo = $('photo'), tag = $('tag');
-const field = $('guess'), guessWrap = $('guess-wrap'), communityEmpty = $('community-empty');
+const play = $('play'), photo = $('photo'), tag = $('tag');
+const field = $('guess'), guessWrap = $('guess-wrap');
 const note = $('note'), helloBand = $('hello-band'), verdictBand = $('verdict-band');
 const verdictPill = $('verdict-pill'), verdictExtra = $('verdict-extra');
 const reveal = $('reveal'), revealMatch = $('reveal-match'), revealName = $('reveal-name');
@@ -22,36 +19,26 @@ const revealTopTitle = $('reveal-top-title'), revealTopList = $('reveal-top-list
 const next = $('next'), nextWords = $('next-words'), skip = $('skip'), zoomBtn = $('zoom-btn');
 const playBlurb = play.querySelector('.play-blurb'), news = $('news');
 const stepEl = $('step'), tallyDotEl = $('tally-dot'), tallyEl = $('tally'), pipsEl = $('pips');
-const modeButtons = [...document.querySelectorAll('#mode-bar .mode-pill')];
 const zoomModal = $('zoom-modal'), zoomImg = $('zoom-img'), zoomClose = $('zoom-close');
 const againBtn = $('again'), againWords = $('again-words'), shareBtn = $('share-result'), shareX = $('share-x'), shareToast = $('share-toast');
 const streakCard = $('streak-card'), streakSummary = $('streak-summary'), streakDots = $('streak-dots');
 const dailyStatsEl = $('daily-stats'), statsHeadline = $('stats-headline'), statsSub = $('stats-sub');
 const histogramDetails = $('histogram-details'), histogramBars = $('histogram-bars');
-const checklistCount = $('checklist-count'), checklistGrid = $('checklist-grid');
 const touch = matchMedia('(pointer: coarse)');
 
 const BOUNCE_GUARD_MS = 140;
 const ROUND_SIZE = 8;
 const HEX_32 = /^[0-9a-f]{32}$/;
 
-const MODE_BLURBS = {
-  daily: "Guess each person's first name in today's 8-portrait Daily Classic.",
-  vintage: "Guess each person's first name in today's 8-portrait 1940s Archive.",
-  community: 'Guess first names for real portraits submitted by players.',
-  free: "Guess each person's first name in an 8-portrait round."
-};
-
-let mode = 'daily';
+let isDailyRound = true;
 let currentDate = utcToday();
 let currentResetsAt = null;
-let modesMeta = null;
-let people = [];                                           // everybody cleared in the active mode
+let people = [];                                           // everybody cleared in the active pool
 let round = [];                                            // portraits dealt in this round (up to ROUND_SIZE)
 let seen = new Set();                                      // portrait ids already dealt across rounds in this session
 let turn = 0;                                              // whose face is up
 let history = [];                                          // { person, skipped, result? } for each completed turn
-let phase = 'loading';                                     // loading | guessing | sending | revealing | ended | empty | failed
+let phase = 'loading';                                     // loading | guessing | sending | revealing | ended | failed
 let slowTimer = null;
 let countdownTimer = null;
 let toastTimer = null;
@@ -88,21 +75,12 @@ function setNote(message = '') {
   helloBand.hidden = Boolean(message) || phase === 'revealing';
 }
 
-function syncModeBar() {
-  for (const btn of modeButtons) {
-    btn.setAttribute('aria-pressed', String(btn.dataset.mode === mode));
-  }
-}
-
 function syncControls() {
   if (phase === 'revealing') {
     nextWords.textContent = turn + 1 >= round.length ? 'See results' : 'Next';
     next.setAttribute('aria-disabled', 'false');
     skip.hidden = true;
     zoomBtn.hidden = false;
-  } else if (phase === 'empty') {
-    skip.hidden = true;
-    zoomBtn.hidden = true;
   } else {
     if (phase !== 'sending') nextWords.textContent = 'Guess';
     next.setAttribute('aria-disabled', String(!canSend()));
@@ -350,80 +328,40 @@ function closeZoom() {
 
 /* Round lifecycle */
 
-function showEmptyMode(title, copy) {
+async function load({ daily = true, skipReturningCheck = false } = {}) {
   clearTimers();
   closeZoom();
-  phase = 'empty';
-  round = [];
-  history = [];
-  screenEl.classList.add('is-empty');
-  photo.hidden = true;
-  tag.hidden = true;
-  play.querySelector('.row').hidden = true;
-  communityEmpty.querySelector('#community-empty-title').textContent = title;
-  communityEmpty.querySelector('.empty-copy').textContent = copy;
-  communityEmpty.hidden = false;
-  syncProgress();
-  syncControls();
-  show('play');
-}
-
-function clearEmptyMode() {
-  screenEl.classList.remove('is-empty');
-  communityEmpty.hidden = true;
-  photo.hidden = false;
-  tag.hidden = false;
-  play.querySelector('.row').hidden = false;
-}
-
-async function load(nextMode = mode, { skipReturningCheck = false } = {}) {
-  clearTimers();
-  closeZoom();
-  mode = nextMode;
-  syncModeBar();
-  clearEmptyMode();
+  isDailyRound = daily;
   phase = 'loading';
   syncControls();
   show('play');
 
-  const sent = await ask(`/api/people?mode=${encodeURIComponent(mode)}`).catch(() => null);
+  const endpoint = daily ? '/api/people?mode=daily' : '/api/people';
+  const sent = await ask(endpoint).catch(() => null);
   if (!sent || !Array.isArray(sent.people)) {
     fail("The portraits didn't load.");
     return;
   }
 
-  currentDate = sent.date ?? utcToday();
-  currentResetsAt = sent.resetsAt ?? null;
-  modesMeta = sent.modes ?? null;
-  playBlurb.textContent = MODE_BLURBS[mode] ?? MODE_BLURBS.free;
+  if (daily) {
+    currentDate = sent.date ?? utcToday();
+    currentResetsAt = sent.resetsAt ?? null;
+  }
+  playBlurb.textContent = "Guess each person's first name in an 8-portrait round.";
 
   if (!sent.people.length) {
-    if (mode === 'community') {
-      showEmptyMode(
-        'No community portraits live yet',
-        "Upload a portrait for free friend sharing and Community Faces rotation, or jump into today's 8-face Daily Classic."
-      );
-      return;
-    }
-    if ((sent.modes?.free?.count ?? 0) === 0) {
-      fail('No portraits yet.', false);
-      return;
-    }
-    showEmptyMode(
-      'No 1940s Archive portraits available',
-      "Switch to today's Daily Classic or Free Play to keep guessing."
-    );
+    fail('No portraits yet.', false);
     return;
   }
 
   const existingPlayer = readExistingPlayer();
-  if (!skipReturningCheck && (mode === 'daily' || mode === 'vintage') && existingPlayer) {
+  if (daily && !skipReturningCheck && existingPlayer) {
     const stats = await ask(
-      `/api/daily/stats?date=${encodeURIComponent(currentDate)}&mode=${encodeURIComponent(mode)}&player=${existingPlayer}`
+      `/api/daily/stats?date=${encodeURIComponent(currentDate)}&mode=daily&player=${existingPlayer}`
     ).catch(() => null);
     if (stats && stats.run !== null && stats.run !== undefined) {
       people = sent.people;
-      seen = new Set();
+      seen = new Set(sent.people.map(p => p.id));
       round = [];
       history = [];
       showReturningDailyEnd(stats);
@@ -432,8 +370,12 @@ async function load(nextMode = mode, { skipReturningCheck = false } = {}) {
   }
 
   people = sent.people;
-  seen = new Set();
-  begin(dealNextDeck(people, mode === 'free' || mode === 'community'));
+  if (daily) {
+    seen = new Set(sent.people.map(p => p.id));
+    begin(dealNextDeck(people, false));
+  } else {
+    begin(dealNextDeck(people, true));
+  }
 }
 
 function dealNextDeck(pool, randomize = true) {
@@ -459,7 +401,6 @@ function dealNextDeck(pool, randomize = true) {
 function begin(list) {
   clearTimers();
   closeZoom();
-  clearEmptyMode();
   for (const person of list) {
     delete person.broken;
     if (person.picture?.complete && !person.picture.naturalWidth) delete person.picture;
@@ -590,24 +531,19 @@ function summaryCard(entry) {
 }
 
 function applyEndHeadingAndCta() {
-  if (mode === 'daily') $('over').textContent = 'Daily Challenge complete';
-  else if (mode === 'vintage') $('over').textContent = '1940s Archive complete';
-  else $('over').textContent = 'Round complete';
-
-  againWords.textContent = (mode === 'daily' || mode === 'vintage') ? 'Play Free Play' : 'Play again';
+  $('over').textContent = isDailyRound ? 'Daily round complete' : 'Round complete';
+  againWords.textContent = 'Play again';
 }
 
 function updateShareControls(stats) {
-  const isDaily = mode === 'daily' || mode === 'vintage';
-  shareBtn.hidden = !isDaily;
-  shareX.hidden = !isDaily;
+  shareBtn.hidden = !isDailyRound;
+  shareX.hidden = !isDailyRound;
   shareToast.hidden = true;
-  if (!isDaily) {
+  if (!isDailyRound) {
     lastShareText = '';
     return;
   }
   lastShareText = buildShareText({
-    mode,
     date: currentDate,
     history,
     stats,
@@ -621,7 +557,7 @@ function startCountdownLoop(statsRun) {
     clearInterval(countdownTimer);
     countdownTimer = null;
   }
-  if (mode !== 'daily' && mode !== 'vintage') return;
+  if (!isDailyRound) return;
   countdownTimer = setInterval(() => {
     if ($('end').hidden) return;
     renderStreakCard({
@@ -636,10 +572,9 @@ function startCountdownLoop(statsRun) {
 }
 
 function renderEndSuites(stats) {
-  const isDaily = mode === 'daily' || mode === 'vintage';
   updateShareControls(stats);
 
-  if (isDaily) {
+  if (isDailyRound) {
     renderStreakCard({
       streakCard,
       streakSummary,
@@ -661,15 +596,6 @@ function renderEndSuites(stats) {
     streakCard.hidden = true;
     dailyStatsEl.hidden = true;
   }
-
-  renderModeChecklist({
-    checklistCount,
-    checklistGrid,
-    date: currentDate,
-    activeMode: mode,
-    modesMeta,
-    onSwitchMode: targetMode => load(targetMode)
-  });
 }
 
 function showReturningDailyEnd(stats) {
@@ -687,10 +613,10 @@ function showReturningDailyEnd(stats) {
     $('subcount').textContent = `${run.rightCount} of ${total} name ${run.rightCount === 1 ? 'match' : 'matches'} · ${run.guessedCount} guessed`;
   } else if (run.guessedCount === 0) {
     $('count').textContent = `You skipped all ${total} portraits.`;
-    $('subcount').textContent = 'Try Free Play or 1940s Archive while waiting for tomorrow.';
+    $('subcount').textContent = 'Press Play again for another round while waiting for tomorrow.';
   } else {
     $('count').textContent = `You guessed ${run.guessedCount} of ${total} portraits.`;
-    $('subcount').textContent = `${run.rightCount} of ${total} name ${run.rightCount === 1 ? 'match' : 'matches'} today · Play Free Play for more faces.`;
+    $('subcount').textContent = `${run.rightCount} of ${total} name ${run.rightCount === 1 ? 'match' : 'matches'} today · Press Play again for more faces.`;
   }
 
   $('list').replaceChildren();
@@ -716,9 +642,7 @@ async function finish() {
 
   if (!guessed.length) {
     $('count').textContent = `You skipped all ${total} portraits.`;
-    $('subcount').textContent = mode === 'daily' || mode === 'vintage'
-      ? 'Play Free Play whenever you are ready to take a guess.'
-      : 'Press Play again whenever you are ready to take a guess.';
+    $('subcount').textContent = 'Press Play again whenever you are ready to take a guess.';
   } else if (voteScored.length) {
     const avg = Math.round(voteScored.reduce((sum, item) => sum + item.result.score, 0) / voteScored.length);
     const matchWord = rightCount === 1 ? 'match' : 'matches';
@@ -732,18 +656,12 @@ async function finish() {
 
   $('list').replaceChildren(...history.map(summaryCard));
 
-  // Only write wmn_streak and wmn_daily_progress on round completion.
-  recordDailyCompletion({
-    date: currentDate,
-    mode,
-    summary: { guessedCount: guessed.length, skippedCount, rightCount }
-  });
-
   let stats = null;
-  if (mode === 'daily' || mode === 'vintage') {
+  if (isDailyRound) {
+    recordDailyCompletion({ date: currentDate });
     stats = await ask('/api/daily/complete', {
       date: currentDate,
-      mode,
+      mode: 'daily',
       player: player()
     }).catch(() => null);
   }
@@ -755,8 +673,8 @@ async function finish() {
 }
 
 function handleAgain() {
-  if (mode === 'daily' || mode === 'vintage') {
-    load('free');
+  if (isDailyRound) {
+    load({ daily: false });
   } else {
     begin(dealNextDeck(people, true));
   }
@@ -811,18 +729,9 @@ zoomModal.addEventListener('click', event => {
   if (event.target === zoomModal) closeZoom();
 });
 
-for (const btn of modeButtons) {
-  btn.addEventListener('click', () => {
-    const nextMode = btn.dataset.mode;
-    if (nextMode && nextMode !== mode) load(nextMode);
-  });
-}
-
-$('empty-daily').addEventListener('click', () => load('daily'));
-$('empty-free').addEventListener('click', () => load('free'));
 againBtn.addEventListener('click', handleAgain);
 shareBtn.addEventListener('click', copyShareResult);
-$('retry').addEventListener('click', () => load(mode));
+$('retry').addEventListener('click', () => load({ daily: isDailyRound }));
 
 // Keep focus in the field on mousedown so tapping Guess or Skip on mobile leaves the virtual keyboard open.
 for (const control of [next, skip]) control.addEventListener('mousedown', event => event.preventDefault());
@@ -905,4 +814,4 @@ function fill() {
 visualViewport.addEventListener('resize', fill);
 visualViewport.addEventListener('scroll', fill);
 fill();
-load('daily');
+load({ daily: true });
