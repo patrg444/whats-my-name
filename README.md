@@ -1,6 +1,6 @@
 # What's My Name?
 
-**Live App:** https://whats-my-name.patrickrgloria.workers.dev
+**Live App:** https://namemyface.com
 
 A fast, tactile portrait-guessing game: see a real portrait, write the first name you think fits, and immediately see their real name, your running score, and how many earlier players guessed the same name.
 

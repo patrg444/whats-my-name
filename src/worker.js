@@ -200,10 +200,15 @@ export class Game {
 
 export default {
   async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.hostname === 'www.namemyface.com') {
+      url.hostname = 'namemyface.com';
+      return Response.redirect(url.toString(), 301);
+    }
     if (!['GET', 'HEAD', 'POST'].includes(request.method)) {
       return new Response(null, { status: 405, headers: { ...SECURITY_HEADERS, Allow: 'GET, HEAD, POST' } });
     }
-    const { pathname } = new URL(request.url);
+    const { pathname } = url;
     if (pathname.startsWith('/api/')) {
       const maxLen = pathname.startsWith('/api/profile/') ? 600_000 : (pathname === '/api/stripe/webhook' ? 65_536 : 10_000);
       const length = Number(request.headers.get('content-length') ?? 0);
