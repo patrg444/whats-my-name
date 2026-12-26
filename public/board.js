@@ -24,9 +24,9 @@ export function fitText(element, smallest = 16) {
   }
 }
 
-function row(item, place, result) {
+/** One guessed name with its bar. The name a player typed and the real name stand out. */
+export function guessRow(item, place, { yours = false, theirs = false } = {}) {
   const count = Number.isFinite(item.count) ? item.count : 0, percent = Math.max(0, Math.min(100, Number(item.percent) || 0));
-  const yours = looseKey(item.name) === looseKey(result.guess ?? ''), theirs = looseKey(item.name) === looseKey(result.name ?? '');
   const bar = make('span', 'top-bar');
   bar.style.setProperty('--bar-w', `${percent}%`);
   const who = yours && theirs ? 'You got it' : yours ? 'You' : theirs ? 'Real name' : '';
@@ -54,7 +54,7 @@ export function askName() {
 /** Keeps both names on one line, also after the window changed its size. */
 export function fitResult() {
   if ($('reveal').hidden) return;
-  fitText($('reveal-name'), 20);
+  fitText($('reveal-name'), 15);
   fitText($('reveal-sub'), 18);
 }
 
@@ -84,7 +84,10 @@ export function showResult(result) {
     title = `${who} The top guesses show up here after ${more} more ${more === 1 ? 'vote' : 'votes'}.`;
   }
   $('reveal-top-title').textContent = title;
-  $('reveal-top-list').replaceChildren(...list.map((item, index) => row(item, index + 1, result)));
+  $('reveal-top-list').replaceChildren(...list.map((item, index) => guessRow(item, index + 1, {
+    yours: looseKey(item.name) === looseKey(guess),
+    theirs: looseKey(item.name) === looseKey(name)
+  })));
   $('reveal-top-list').hidden = !list.length;
   const ticks = !list.length && counting && result.minVotes <= 40 ? result.minVotes : 0;
   $('vote-meter').replaceChildren(...Array.from({ length: ticks }, (_, index) => make('span', index < result.voters ? 'is-in' : '')));

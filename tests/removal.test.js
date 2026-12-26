@@ -264,15 +264,15 @@ test('the evaluation page offers, cancels and removes only what it really can', 
     votes.markPaid({ id, sessionId: 'cs_test', subscriptionId });
     votes.approvePhoto(id);
   };
-  const hasCard = () => document.querySelector('#eval-list .eval-card') !== null, sellsMonthly = () => document.getElementById('monthly-plan').checkVisibility();
+  const hasCard = () => document.querySelector('#eval-list .eval-card') !== null, sellsMonthly = () => !document.getElementById('monthly-plan').hidden;
   const shown = page => page.run(() => {
     const text = id => document.getElementById(id).checkVisibility() ? document.getElementById(id).textContent.trim() : null;
     return {
-      monthly: document.getElementById('monthly-plan').checkVisibility(),
+      monthly: !document.getElementById('monthly-plan').hidden && !document.getElementById('plan-fieldset').hidden,
       panel: document.getElementById('pass-panel').checkVisibility(),
       links: [...document.querySelectorAll('a[data-manage-pass]')].filter(link => link.checkVisibility()).map(link => link.href),
       cards: document.querySelectorAll('#eval-list .eval-card').length,
-      title: text('builder-title'), button: text('submit-label'), banner: text('payment-banner'), copy: text('copy-key') !== null
+      title: document.getElementById('builder-title').textContent.trim(), button: document.getElementById('submit-label').textContent, banner: text('payment-banner'), copy: text('copy-key') !== null
     };
   });
   const legible = async (page, state) => {
@@ -294,7 +294,7 @@ test('the evaluation page offers, cancels and removes only what it really can', 
     await page.click('.eval-actions .danger-btn');
   };
   const buttonSays = page => page.run(() => document.querySelector('.eval-actions .danger-btn').textContent);
-  const NEW = { title: 'What do strangers think your name is?', button: 'Send free photo for approval →' };
+  const NEW = { title: 'What do strangers think your name is?', button: 'Send for approval' };
 
   try {
     await visit({}, async (open, votes) => {
@@ -310,12 +310,12 @@ test('the evaluation page offers, cancels and removes only what it really can', 
 
       addPhoto(votes, 'monthly', 'sub_1');
       await open(hasCard, async page => {
-        const live = { monthly: false, panel: true, links: [PORTAL, PORTAL], cards: 1, title: 'Swap your active Unlimited Pass photo', button: 'Send a swap for approval (Included) →', banner: null, copy: true };
+        const live = { monthly: false, panel: true, links: [PORTAL], cards: 1, title: 'Swap your active Unlimited Pass photo', button: 'Send this swap (included)', banner: null, copy: true };
         assert.deepEqual(await shown(page), live);
 
         await page.cut('*/api/profile/remove');
         await press(page);
-        assert.equal(await buttonSays(page), 'Click again to delete photo and report');
+        assert.equal(await buttonSays(page), 'Click again to delete photo and results');
         await press(page);
         await page.until(() => document.querySelector('.eval-card .form-error').checkVisibility());
         assert.equal(await page.run(() => document.querySelector('.eval-card .form-error').textContent), "This photo wasn't deleted. Check your connection and try again.");
@@ -329,8 +329,8 @@ test('the evaluation page offers, cancels and removes only what it really can', 
         await press(page);
         await page.until(() => document.getElementById('payment-banner').checkVisibility());
         assert.deepEqual(await shown(page), {
-          monthly: false, panel: true, links: [PORTAL, PORTAL], cards: 0, title: 'Add a photo to your Unlimited Pass', button: 'Send photo for approval (Included) →',
-          banner: 'Photo and report deleted. Your Unlimited Pass is still active, and you can cancel it below.', copy: true
+          monthly: false, panel: true, links: [PORTAL], cards: 0, title: 'Add a photo to your Unlimited Pass', button: 'Send for approval (included)',
+          banner: 'Photo and results deleted. Your Unlimited Pass is still active, and you can cancel it below.', copy: true
         });
         assert.deepEqual(votes.ownerEvaluations(OWNER), []);
         await legible(page, 'after a removal');

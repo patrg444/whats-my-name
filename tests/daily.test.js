@@ -138,7 +138,7 @@ test('player-paced reveal stays > 2.0s, shows Name match + vote-collection statu
     assert.equal(await page.run(() => document.getElementById('reveal-sub').textContent), `Real name: ${p1.name}`);
     assert.equal(await page.run(() => document.getElementById('reveal-match').hidden), false);
     assert.equal(await page.run(() => document.getElementById('reveal-match').textContent), 'Name match');
-    assert.equal(await page.run(() => document.getElementById('reveal-top-title').textContent), 'No community votes yet. Scores appear once 3 votes are collected.');
+    assert.equal(await page.run(() => document.getElementById('reveal-top-title').textContent), "You're the first to guess this face. The top guesses show up here after 3 more votes.");
     assert.equal(await page.run(() => document.getElementById('reveal-top-list').hidden), true);
     assert.equal(await page.run(() => document.querySelectorAll('#reveal-top-list .top-item').length), 0);
     assert.equal(await page.run(() => /AI est\.|AI model top 5 probabilities/i.test(document.body.innerText)), false);
@@ -200,7 +200,7 @@ test('player-paced reveal stays > 2.0s, shows Name match + vote-collection statu
     );
     assert.deepEqual(
       await page.run(() => [...document.querySelectorAll('#reveal-top-list .top-item')].map(el => el.textContent.trim())),
-      ['1. Mark (2)', '2. Chris (1)', '3. Simon (1)']
+      ['1. Mark 50% (2)', '2. Chris 25% (1)', '3. Simon 25% (1)']
     );
 
     assert.deepEqual(page.errors, []);
@@ -299,7 +299,7 @@ test('#end daily suite renders share/X, 14-day streak + countdown, percentile + 
     assert.equal(await page.run(() => document.getElementById('mode-checklist')), null);
     assert.equal(await page.run(() => document.getElementById('end-promo-card').checkVisibility()), true);
     assert.equal(await page.run(() => document.querySelector('#end-promo-card a[href="/evaluate.html"]').checkVisibility()), true);
-    assert.equal(await page.run(() => document.querySelector('#end-promo-card a[href="/evaluate.html"]').textContent), 'Upload your photo & get started →');
+    assert.equal(await page.run(() => document.querySelector('#end-promo-card a[href="/evaluate.html"]').textContent), 'Upload your photo');
 
     // Returning completed player lands straight on #end
     await page.go(server.url);

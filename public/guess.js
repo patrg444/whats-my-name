@@ -1,40 +1,38 @@
-// Dedicated friend-share guessing page (/guess/:id).
-import { isName } from '/names.js';
+// The page behind a link that somebody sent to a friend: one photo, one guess (/guess/:id).
+import { askName, fitResult, fitText, isName, nameHint, showResult } from './board.js';
+import { copyText, followScreen, touch } from './screen.js';
 
 const $ = id => document.getElementById(id);
-const loadingEl = $('guess-loading'), missingEl = $('guess-missing'), ownerEl = $('owner-notice');
-const stageEl = $('guess-stage'), imgEl = $('guess-img'), badgeEl = $('portrait-badge');
-const tag = $('tag'), field = $('guess'), guessWrap = $('guess-wrap');
-const note = $('note'), helloBand = $('hello-band'), verdictBand = $('verdict-band');
-const verdictPill = $('verdict-pill'), verdictExtra = $('verdict-extra');
-const reveal = $('reveal'), revealMatch = $('reveal-match'), revealName = $('reveal-name'), revealSub = $('reveal-sub'), revealTop = $('reveal-top');
-const revealTopTitle = $('reveal-top-title'), revealTopList = $('reveal-top-list');
-const guessRow = $('guess-row'), next = $('next'), nextWords = $('next-words'), ctas = $('guess-ctas'), news = $('news');
-
+const PANELS = { loading: 'guess-loading', missing: 'guess-missing', owner: 'owner-notice', stage: 'guess-stage' };
+const photo = $('guess-img'), tag = $('tag'), field = $('guess'), note = $('note'), news = $('news');
+const next = $('next'), nextWords = $('next-words');
 const HEX_32 = /^[0-9a-f]{32}$/;
-const touch = matchMedia('(pointer: coarse)');
+
 let personId = '';
 let phase = 'loading';
 let me = null;
 
-function extractPersonId() {
-  const pathMatch = location.pathname.match(/^\/guess\/([a-zA-Z0-9_-]{1,40})\/?$/);
-  if (pathMatch) return pathMatch[1];
-  return new URLSearchParams(location.search).get('id') ?? '';
+function showPanel(name) {
+  for (const [panel, id] of Object.entries(PANELS)) $(id).hidden = panel !== name;
 }
 
-function showPanel(target) {
-  loadingEl.hidden = target !== 'loading';
-  missingEl.hidden = target !== 'missing';
-  ownerEl.hidden = target !== 'owner';
-  stageEl.hidden = target !== 'stage';
+function showMissing(title, words) {
+  $('missing-title').textContent = title;
+  $('missing-copy').textContent = words;
+  showPanel('missing');
 }
 
+function idFromAddress() {
+  const inPath = location.pathname.match(/^\/guess\/([a-zA-Z0-9_-]{1,40})\/?$/);
+  return inPath ? inPath[1] : new URLSearchParams(location.search).get('id') ?? '';
+}
+
+/** A random identifier for this browser so it gets one vote per person without identifying who is playing. */
 function player() {
-  if (!me) try { me = localStorage.getItem('player'); } catch { /* ignore */ }
+  if (!me) try { me = localStorage.getItem('player'); } catch { /* storage is switched off */ }
   if (!HEX_32.test(me ?? '')) {
-    me = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
-    try { localStorage.setItem('player', me); } catch { /* ignore */ }
+    me = [...crypto.getRandomValues(new Uint8Array(16))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+    try { localStorage.setItem('player', me); } catch { /* lasts until the tab closes */ }
   }
   return me;
 }
@@ -42,151 +40,27 @@ function player() {
 function setNote(message = '') {
   note.textContent = message;
   note.hidden = !message;
-  helloBand.hidden = Boolean(message) || phase === 'revealing';
+  if (message) news.textContent = message;
 }
 
-function syncControls() {
-  const canSend = phase === 'guessing' && isName(field.value);
-  next.setAttribute('aria-disabled', String(!canSend));
+const syncControls = () => next.setAttribute('aria-disabled', String(phase !== 'guessing' || !isName(field.value)));
+
+/** The key of the person who sent this photo, if they sent it from this browser. */
+async function ownKey(id) {
+  let key = null;
+  try { key = localStorage.getItem('profile_owner'); } catch { /* storage is switched off */ }
+  if (!HEX_32.test(key ?? '')) return null;
+  const response = await fetch(`/api/profile?owner=${key}`).catch(() => null);
+  if (!response?.ok) return null;
+  const { profiles = [] } = await response.json();
+  return profiles.some(profile => profile.id === id) ? key : null;
 }
 
-function resolveResultSource(result) {
-  if (
-    result?.source === 'votes' &&
-    typeof result.score === 'number' &&
-    Number.isFinite(result.score) &&
-    Number.isFinite(result.voters) &&
-    result.voters > 0 &&
-    Number.isFinite(result.same)
-  ) return 'votes';
-  return 'unavailable';
-}
-
-function make(tagName, className = '', ...content) {
-  const element = document.createElement(tagName);
-  if (className) element.className = className;
-  element.append(...content);
-  return element;
-}
-
-function renderTopGuesses(result, hasProgress) {
-  const topList = Array.isArray(result?.topGuesses) ? result.topGuesses.slice(0, 5) : [];
-  const topSource = result?.topGuessesSource;
-  if (topList.length > 0 && topSource === 'votes') {
-    const titleText = `Top 5 community guesses (${result.voters} votes)`;
-    revealTopTitle.textContent = titleText;
-    const items = topList.map((item, idx) => {
-      const rank = make('span', 'top-rank', `${idx + 1}.`);
-      const topName = make('span', 'top-name', item.name);
-      const countVal = Number.isFinite(item.count) ? item.count : 0;
-      const meta = make('span', 'top-meta', `(${countVal})`);
-      const li = make('li', 'top-item', rank, ' ', topName, ' ', meta);
-      const guessWord = countVal === 1 ? 'guess' : 'guesses';
-      li.setAttribute('aria-label', `${idx + 1}. ${item.name}, ${countVal} ${guessWord}, ${item.percent}%`);
-      return li;
-    });
-    revealTopList.replaceChildren(...items);
-    revealTopList.hidden = false;
-    revealTop.hidden = false;
-
-    const spokenTop = topList.map((item, idx) => `${idx + 1}. ${item.name} (${item.count ?? 0})`).join(', ');
-    return `${titleText}: ${spokenTop}.`;
-  }
-
-  const statusText = hasProgress && result.voters === 0
-    ? `No community votes yet. Scores appear once ${result.minVotes} votes are collected.`
-    : (hasProgress
-      ? `Community guesses are still being collected (${result.voters}/${result.minVotes} community votes).`
-      : 'Community guesses are still being collected.');
-  revealTopTitle.textContent = statusText;
-  revealTopList.replaceChildren();
-  revealTopList.hidden = true;
-  revealTop.hidden = false;
-  return statusText;
-}
-
-async function checkOwnership(id) {
-  let storedOwner = null;
-  try { storedOwner = localStorage.getItem('profile_owner'); } catch { /* ignore */ }
-  if (!HEX_32.test(storedOwner ?? '')) return null;
-  try {
-    const res = await fetch(`/api/profile?owner=${storedOwner}`);
-    if (!res.ok) return null;
-    const data = await res.json();
-    const owned = (data.profiles ?? []).some(p => p.id === id);
-    return owned ? storedOwner : null;
-  } catch {
-    return null;
-  }
-}
-
-async function copyText(text) {
-  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch { /* fallback below */ }
-  }
-  try {
-    const helper = document.createElement('textarea');
-    helper.value = text;
-    helper.className = 'unseen';
-    helper.setAttribute('readonly', '');
-    document.body.append(helper);
-    helper.select();
-    const ok = document.execCommand('copy');
-    helper.remove();
-    return ok;
-  } catch {
-    return false;
-  }
-}
-
-function showReveal(result) {
-  phase = 'revealing';
-  tag.dataset.mode = 'reveal';
-  helloBand.hidden = true;
-  note.hidden = true;
-  verdictBand.hidden = false;
-
-  const source = resolveResultSource(result);
-  verdictBand.dataset.source = source;
-  const guess = result?.guess ?? '';
-  const name = result?.name ?? '';
-  const hasProgress = Number.isFinite(result?.voters) && result.voters >= 0 && Number.isFinite(result?.minVotes) && result.minVotes > 0;
-
-  if (source === 'votes') {
-    verdictPill.textContent = `${result.score}% guessed ${guess}`;
-    verdictExtra.textContent = `${result.same}/${result.voters} votes`;
-  } else {
-    verdictPill.textContent = result?.right ? 'Name match' : 'Real name revealed';
-    verdictExtra.textContent = hasProgress ? `${result.voters}/${result.minVotes} community votes` : '';
-  }
-
-  revealMatch.hidden = result?.right !== true;
-  revealName.textContent = guess;
-  revealSub.textContent = `Real name: ${name}`;
-  const topLine = renderTopGuesses(result, hasProgress);
-
-  guessWrap.hidden = true;
-  reveal.hidden = false;
-  guessRow.hidden = true;
-  ctas.hidden = false;
-
-  const baseNews = source === 'votes'
-    ? `Your guess: ${guess}. ${result.score}% of ${result.voters} community votes (${result.same} of ${result.voters}). Real name: ${name}.`
-    : `Your guess: ${guess}. Real name: ${name}.${hasProgress ? ` ${result.voters} of ${result.minVotes} community votes collected.` : ''}`;
-  news.textContent = `${result?.right ? 'Name match! ' : ''}${baseNews}${topLine ? ` ${topLine}` : ''}`;
-  $('play-daily-cta').focus({ preventScroll: true });
-}
-
-stageEl.addEventListener('submit', async event => {
+$('guess-stage').addEventListener('submit', async event => {
   event.preventDefault();
   if (phase !== 'guessing') return;
   if (!isName(field.value)) {
-    const hint = field.value.trim() ? 'Use letters for a first name.' : 'Type a first name to guess.';
-    setNote(hint);
-    news.textContent = hint;
+    setNote(nameHint(field.value, false));
     tag.classList.remove('nudge');
     void tag.offsetWidth;
     tag.classList.add('nudge');
@@ -196,88 +70,66 @@ stageEl.addEventListener('submit', async event => {
 
   phase = 'sending';
   field.readOnly = true;
-  setNote('');
+  setNote();
   syncControls();
   nextWords.textContent = 'Checking…';
+  const response = await fetch('/api/guess', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ person: personId, player: player(), guess: field.value })
+  }).catch(() => null);
+  const result = response?.ok ? await response.json().catch(() => null) : null;
+  field.readOnly = false;
 
-  try {
-    const res = await fetch('/api/guess', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ person: personId, player: player(), guess: field.value })
-    });
-    if (!res.ok) throw new Error(`${res.status}`);
-    const result = await res.json();
-    field.readOnly = false;
-    showReveal(result);
-  } catch {
+  if (!result) {
     phase = 'guessing';
-    field.readOnly = false;
     nextWords.textContent = 'Guess';
-    const err = "That didn't send. Press Enter to retry.";
-    setNote(err);
-    news.textContent = err;
+    setNote("That didn't send. Press Enter to retry.");
     syncControls();
     if (!touch.matches) field.focus({ preventScroll: true });
+    return;
   }
+  phase = 'revealing';
+  field.blur();
+  news.textContent = showResult(result);
+  $('guess-row').hidden = true;
+  $('guess-ctas').hidden = false;
+  fit();
+  $('play-daily-cta').focus({ preventScroll: true });
 });
+
+const fit = () => $('guess-wrap').hidden ? fitResult() : fitText(field);
 
 field.addEventListener('input', () => {
-  if (note.textContent) setNote('');
+  if (note.textContent) setNote();
   tag.classList.remove('nudge');
   syncControls();
+  fit();
 });
-
-next.addEventListener('mousedown', event => event.preventDefault());
+next.addEventListener('mousedown', event => event.preventDefault());   // leaves an on-screen keyboard open
 
 async function init() {
-  personId = extractPersonId();
-  if (!personId) {
-    showPanel('missing');
-    return;
-  }
+  followScreen(fit);
+  askName();
+  personId = idFromAddress();
+  const response = personId ? await fetch(`/api/person/${encodeURIComponent(personId)}`).catch(() => null) : undefined;
+  if (response === null) return showMissing("The photo didn't load", 'Check your connection and try again.');
+  if (response?.status === 410) return showMissing('Portrait removed', 'Its owner removed this photo, so nobody can guess it anymore.');
+  if (!response?.ok) return showPanel('missing');
 
-  const res = await fetch(`/api/person/${encodeURIComponent(personId)}`).catch(() => null);
-  if (!res) {
-    $('missing-title').textContent = 'Could not load portrait';
-    $('missing-copy').textContent = 'Please check your connection and try again.';
-    showPanel('missing');
-    return;
-  }
-  if (res.status === 410) {
-    $('missing-title').textContent = 'Portrait removed';
-    $('missing-copy').textContent = 'This portrait was removed by its owner and is no longer available for guessing.';
-    showPanel('missing');
-    return;
-  }
-  if (!res.ok) {
-    $('missing-title').textContent = 'Portrait not found';
-    $('missing-copy').textContent = 'This portrait link may be invalid or no longer active.';
-    showPanel('missing');
-    return;
-  }
-
-  const data = await res.json();
-  const person = data.person;
-  const ownerKey = await checkOwnership(personId);
-  if (ownerKey) {
-    const shareUrl = `${location.origin}/guess/${personId}`;
-    $('owner-results-link').href = `/results/${personId}#key=${ownerKey}`;
-    $('owner-copy-share').addEventListener('click', async () => {
-      const ok = await copyText(shareUrl);
-      $('owner-copy-share').textContent = ok ? '✓ Link copied' : shareUrl;
-      setTimeout(() => { $('owner-copy-share').textContent = 'Copy link for friends'; }, 2500);
+  const { person } = await response.json();
+  const key = await ownKey(personId);
+  if (key) {
+    const share = $('owner-copy-share'), address = `${location.origin}/guess/${personId}`;
+    $('owner-results-link').href = `/results/${personId}#key=${key}`;
+    share.addEventListener('click', async () => {
+      share.textContent = await copyText(address) ? '✓ Link copied' : address;
+      setTimeout(() => { share.textContent = 'Copy link for friends'; }, 2500);
     });
-    showPanel('owner');
-    return;
+    return showPanel('owner');
   }
 
-  imgEl.src = person.face;
-  imgEl.alt = person.alt;
-  imgEl.width = person.width;
-  imgEl.height = person.height;
-  badgeEl.hidden = !person.community;
-
+  Object.assign(photo, { src: person.face, alt: person.alt, width: person.width, height: person.height });
   phase = 'guessing';
   syncControls();
   showPanel('stage');
