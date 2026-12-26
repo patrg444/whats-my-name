@@ -60,7 +60,7 @@ async function auditPage(page, label) {
   const layout = await page.run(() => {
     const sideways = document.documentElement.scrollWidth > innerWidth + 1;
     const smallTargets = [];
-    for (const el of document.querySelectorAll('button, .btn, .tabs a, .dock a')) {
+    for (const el of document.querySelectorAll('button, .btn, .tabs a, .dock a, summary')) {
       if (!el.checkVisibility() || el.closest('.unseen')) continue;
       const box = el.getBoundingClientRect();
       if (box.width < 43.5 || box.height < 43.5) {
@@ -255,7 +255,8 @@ test('/guess/:id friend guessing, owner self-view guard, /results/:id key lookup
     const resultsText = await resultsPage.run(() => document.getElementById('results-panel').innerText);
     assert.ok(resultsText.includes('3 strangers guessed'), resultsText);
     assert.ok(resultsText.includes('Clara') && resultsText.includes('Maren'), resultsText);
-    assert.ok(await resultsPage.run(() => document.querySelectorAll('#results-panel .rank-row').length) >= 1);
+    assert.ok(await resultsPage.run(() => document.querySelectorAll('#results-panel .top-item').length) >= 1);
+    assert.equal(await resultsPage.run(() => document.querySelector('#results-panel .sticker-name').textContent), 'Claire');
 
     await clickVisible(resultsPage, '#results-panel .danger-btn');
     assert.equal(await resultsPage.run(() => document.querySelector('#results-panel .danger-btn').textContent), 'Click again to confirm removal');

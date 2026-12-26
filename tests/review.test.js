@@ -403,7 +403,7 @@ test("the owner's pages follow a photo from sending it to approval, or say why i
 
   const results = await open(`/results/${mine.id}#key=${OWNER}`);
   await results.until(() => document.querySelector('#results-panel img')?.naturalWidth === 800);
-  assert.deepEqual(await results.run(() => [...document.querySelectorAll('#results-panel .status-chip')].map(chip => chip.textContent)), ['Waiting for approval', 'Free Community']);
+  assert.deepEqual(await results.run(() => [...document.querySelectorAll('#results-panel .status-chip')].map(chip => chip.textContent)), ['Waiting for approval', 'Free']);
   await legible(results, 'results of one waiting');
 
   server.votes.approvePhoto(mine.id);

@@ -1,5 +1,6 @@
 // The private page where submitted photos are approved or turned down. The review key stays in this browser tab and is only ever sent in a header.
 import { dayOf, showPhoto } from './photo.js';
+import { followScreen } from './screen.js';
 
 const $ = id => document.getElementById(id);
 const keySection = $('key-section'), keyForm = $('key-form'), keyInput = $('review-key'), keyError = $('key-error');
@@ -126,7 +127,7 @@ async function load(message = '') {
   say(message);
   if (message) {
     $('waiting-title').focus({ preventScroll: true });
-    scrollTo({ top: 0 });
+    $('queue-scroll').scrollTo({ top: 0 });
   }
 }
 
@@ -141,3 +142,6 @@ refreshBtn.addEventListener('click', () => load());
 lockBtn.addEventListener('click', () => lock());
 
 if (key) load(); else lock();
+
+// The page stays inside the visible part of the window, also while a phone's keyboard is open.
+followScreen();
