@@ -2,7 +2,12 @@
 
 **Live App:** https://namemyface.com
 
-A fast, tactile portrait-guessing game: see a real portrait, write the first name you think fits, and immediately see their real name, your running score, and how many earlier players guessed the same name.
+A widescreen and mobile interactive portrait-guessing web app: see a real portrait, type the first name you think fits, and get a player-paced reveal showing the person's real name (`Real name: <Name>`), an exact-spelling match badge (`Name match`), and observed community vote shares once `MIN_VOTES` (default `20`) player votes are collected.
+
+## Modes & Portrait Studio
+
+- **Four game modes:** **Daily Classic** (`daily`), **1940s Archive** (`vintage`), **Community Faces** (`community`), and **Free Play** (`free`).
+- **Portrait Studio (`/evaluate.html`):** adults 18+ can frame a 4:5 portrait above the fold and submit via **Free Community Share**, **Single Photo Priority**, or **Unlimited Profile Pass**, go through human review at `/review.html`, share direct `/guess/:id` friend links, view live breakdowns at `/results/:id`, and delete their photo and guesses anytime.
 
 ## Local Quickstart
 

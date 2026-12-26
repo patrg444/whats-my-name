@@ -14,8 +14,9 @@
   --border-strong: #b8c1d1;
   --text: #0f172a;
   --muted: #475569;
-  --accent: #be123c;
-  --red: #d91b38;
+  --accent: #1d4ed8;
+  --red: #2563eb;
+  --console-head: #0f172a;
   --reveal-band: #0f172a;
   --ink: #0f172a;
   --ink-placeholder: #526075;
@@ -24,7 +25,7 @@
   --btn-hover: #1e293b;
   --btn-disabled-bg: #dfe4ee;
   --btn-disabled-fg: #4b5563;
-  --focus-ring: #be123c;
+  --focus-ring: #2563eb;
   --agree-bg: #eef2f8;
   --agree-fg: #0f172a;
   --agree-border: #cbd5e1;
@@ -71,15 +72,16 @@
     --border-strong: #3d4b66;
     --text: #f1f5f9;
     --muted: #a8b5c8;
-    --accent: #fb7185;
-    --red: #c8102e;
+    --accent: #60a5fa;
+    --red: #3b82f6;
+    --console-head: #1a2336;
     --reveal-band: #1a2336;
     --btn-bg: #f1f5f9;
     --btn-fg: #0a0d14;
     --btn-hover: #ffffff;
     --btn-disabled-bg: #1c2333;
     --btn-disabled-fg: #9fb0c7;
-    --focus-ring: #fb7185;
+    --focus-ring: #60a5fa;
     --agree-bg: #1e2738;
     --agree-fg: #f1f5f9;
     --agree-border: #36445e;
@@ -217,8 +219,13 @@ button:focus-visible, a:focus-visible, [tabindex="0"]:focus-visible {
   width: 22px;
   height: 18px;
   border-radius: 5px;
-  border: 2px solid var(--red);
-  background: linear-gradient(to bottom, var(--red) 0 48%, #ffffff 48% 100%);
+  border: 2px solid #0f172a;
+  background: linear-gradient(to bottom, #2563eb 0 46%, #ffffff 46% 100%);
+}
+@media (prefers-color-scheme: dark) {
+  .brand-mark {
+    border-color: #60a5fa;
+  }
 }
 
 .app-bar {
@@ -449,14 +456,15 @@ button:focus-visible, a:focus-visible, [tabindex="0"]:focus-visible {
   75% { transform: translateX(5px); }
 }
 
-/* Tactile Nametag & Live Reveal Console (#tag) */
+/* Tactile Guessing & Live Reveal Console (#tag) */
 #tag {
   position: relative;
   overflow: hidden;
   display: block;
-  padding: 0 8px 8px;
+  padding: 0 10px 10px;
   border-radius: var(--radius-xl);
-  background-color: var(--red);
+  border: 1px solid var(--border-strong);
+  background-color: var(--console-head);
   box-shadow: var(--shadow);
 }
 #tag[data-mode="guess"] { cursor: text; touch-action: manipulation; }
@@ -477,18 +485,25 @@ button:focus-visible, a:focus-visible, [tabindex="0"]:focus-visible {
 }
 .hello {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: center;
   gap: 8px;
   font-size: 15px;
   font-weight: 600;
   line-height: 1.1;
   white-space: nowrap;
+  color: #e2e8f0;
 }
 .hello b {
-  font-size: 23px;
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background-color: #2563eb;
+  color: #ffffff;
+  font-size: 15px;
   font-weight: 800;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
 }
 
 #note {
@@ -552,7 +567,7 @@ button:focus-visible, a:focus-visible, [tabindex="0"]:focus-visible {
 }
 #guess:focus {
   outline: none;
-  border-color: #0f172a;
+  border-color: #2563eb;
 }
 
 /* In-Place Reveal Console */
@@ -671,7 +686,7 @@ button:focus-visible, a:focus-visible, [tabindex="0"]:focus-visible {
   border-radius: 999px;
   background-color: #475569;
 }
-.top-item.is-leader .top-bar-fill { background-color: #d91b38; }
+.top-item.is-leader .top-bar-fill { background-color: #2563eb; }
 .top-item.is-real .top-bar-fill { background-color: #0f5c36; }
 
 .top-rank {
@@ -693,19 +708,18 @@ button:focus-visible, a:focus-visible, [tabindex="0"]:focus-visible {
 /* Action Controls Dock (.row) */
 .row {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
 }
-#next { grid-column: 2; grid-row: 1; min-width: 164px; scroll-margin: 6px; }
-#skip { grid-column: 3; grid-row: 1; justify-self: end; font-size: 15px; padding: 0 16px; }
+#next { grid-column: 2; grid-row: 1; width: 100%; min-width: 142px; scroll-margin: 6px; }
+#skip { grid-column: 3; grid-row: 1; font-size: 15px; padding: 0 16px; }
 .zoom-btn {
   grid-column: 1;
   grid-row: 1;
-  justify-self: start;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 11px;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0 12px;
 }
 .zoom-btn svg {
   display: block;
@@ -739,18 +753,18 @@ button:focus-visible, a:focus-visible, [tabindex="0"]:focus-visible {
 }
 
 /* ==========================================================================
-   WIDESCREEN DESKTOP SPLIT-STAGE WEB APP (>= 880px wide & >= 560px tall)
+   WIDESCREEN DESKTOP SPLIT-STAGE WEB APP (>= 880px wide & >= 620px tall)
    Transforms the centered phone stack into a real two-pane studio workspace!
    ========================================================================== */
-@container play (width >= 880px) and (height >= 560px) {
+@container play (width >= 880px) and (height >= 620px) {
   .screen {
     --band: 48px;
     --line: 74px;
     max-width: 1080px;
-    grid-template-columns: minmax(340px, 460px) minmax(380px, 470px);
+    grid-template-columns: minmax(340px, 448px) minmax(380px, 470px);
     grid-template-rows: auto 1fr auto auto auto 1fr;
     justify-content: center;
-    column-gap: 36px;
+    column-gap: 40px;
     row-gap: 14px;
     padding: 18px 28px 20px;
   }
@@ -781,18 +795,21 @@ button:focus-visible, a:focus-visible, [tabindex="0"]:focus-visible {
   #photo {
     grid-column: 1;
     grid-row: 2 / 7;
-    align-self: stretch;
-    padding: 18px;
+    align-self: center;
+    justify-self: center;
+    width: min(100%, (100cqh - 148px) * 0.8);
+    aspect-ratio: 4 / 5;
+    padding: 14px;
     background-color: var(--stage-bg);
     border: 1px solid var(--stage-border);
     border-radius: var(--radius-xl);
-    box-shadow: var(--shadow);
+    box-shadow: var(--shadow-stage);
   }
 
   #tag {
     grid-column: 2;
     grid-row: 3;
-    padding: 0 10px 10px;
+    padding: 0 12px 12px;
   }
 
   /* Full horizontal leaderboard bars on Widescreen Reveal Console */
@@ -822,6 +839,7 @@ button:focus-visible, a:focus-visible, [tabindex="0"]:focus-visible {
     grid-row: 4;
   }
   #next { min-width: 190px; min-height: 52px; font-size: 17px; }
+  .zoom-btn, #skip { min-height: 52px; }
 
   #bottom {
     grid-column: 2;
@@ -875,7 +893,7 @@ button:focus-visible, a:focus-visible, [tabindex="0"]:focus-visible {
   #pips { height: 4px; }
   #tag { padding: 0 5px 5px; border-radius: 14px; }
   #tag[data-mode="reveal"] .tag-head { min-height: 28px; padding: 2px 8px; }
-  .hello b { font-size: 20px; }
+  .hello b { font-size: 15px; padding: 2px 6px; }
   #guess::placeholder { font-size: 16px; }
   .reveal-body { padding: 4px 8px; gap: 2px; }
   .reveal-summary { gap: 1px; }
@@ -910,6 +928,7 @@ button:focus-visible, a:focus-visible, [tabindex="0"]:focus-visible {
     grid-row: 1;
     grid-column: 1;
     align-self: stretch;
+    aspect-ratio: auto;
     padding: 0;
     background: none;
     border: 0;
@@ -917,14 +936,17 @@ button:focus-visible, a:focus-visible, [tabindex="0"]:focus-visible {
     width: min(44cqw, (100cqh - 66px) * var(--shape, 0.8));
   }
   #tag { grid-row: 1; grid-column: 2; align-self: center; }
-  .row { grid-row: 2; grid-column: 1 / -1; }
+  .row { grid-row: 2; grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) auto; }
+  #next { grid-column: 1; }
+  #skip { grid-column: 2; }
 }
 
 @container play (height < 372px) and (width < 480px) {
-  .hello { gap: 5px; font-size: 15px; }
-  .hello b { font-size: 17px; letter-spacing: 0.02em; }
+  .tag-head { min-height: 28px; padding: 3px 2px; }
+  .hello { flex-wrap: wrap; white-space: normal; gap: 2px 4px; font-size: 15px; }
+  .hello b { font-size: 15px; padding: 1px 5px; letter-spacing: 0.02em; }
   #guess::placeholder { font-size: 15px; }
-  #tag[data-mode="reveal"] .tag-head { min-height: 28px; padding: 3px 6px; }
+  #tag[data-mode="reveal"] .tag-head { min-height: 28px; padding: 3px 4px; }
   .verdict { font-size: 15px; line-height: 1.15; gap: 2px 6px; padding: 0 2px; }
   #verdict-extra { display: none; }
   .reveal-body { padding: 4px 8px; gap: 2px; }
@@ -951,7 +973,7 @@ button:focus-visible, a:focus-visible, [tabindex="0"]:focus-visible {
   .reveal-summary { flex-direction: row; align-items: baseline; gap: 8px; }
   #reveal-name { font-size: 18px; }
   .row { grid-row: 1; grid-column: 3; align-self: center; display: flex; gap: 6px; }
-  #next { min-width: 96px; padding: 0 12px; }
+  #next { width: auto; min-width: 96px; padding: 0 12px; }
 }
 
 /* Status Chips & Footers */

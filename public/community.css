@@ -337,23 +337,30 @@ button.danger-btn:hover {
   gap: 16px;
 }
 .mini-tag {
-  padding: 0 8px 8px;
+  padding: 0 10px 10px;
   border-radius: var(--radius-lg);
-  background-color: var(--red);
+  border: 1px solid var(--border-strong);
+  background-color: var(--console-head);
   box-shadow: var(--shadow-sm);
 }
 .mini-tag .mini-hello {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 8px 8px 6px;
-  color: #ffffff;
+  padding: 9px 8px 7px;
+  color: #e2e8f0;
   font-size: 15px;
   font-weight: 600;
 }
 .mini-hello b {
-  font-size: 20px;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background-color: #2563eb;
+  color: #ffffff;
+  font-size: 15px;
   font-weight: 800;
   letter-spacing: 0.06em;
 }
@@ -381,7 +388,7 @@ button.danger-btn:hover {
 }
 #real-name:focus {
   outline: none;
-  border-color: #0f172a;
+  border-color: #2563eb;
 }
 
 .field-group {
