@@ -6,7 +6,6 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { predictAiAgreement, topAiGuesses } from '../src/ai.js';
 import { selectDailyDeck, utcPrevDay, utcToday } from '../src/daily.js';
 import { madeUp } from '../src/people.js';
 import { whole } from '../src/score.js';
@@ -65,42 +64,36 @@ served('a guess gets the name, explicit score provenance and denominator, Top-5 
   const { minVotes } = server.settings;
 
   const realTrial = JSON.parse((await guess(server, { person: first.id, player: player(1), guess: ` ${lower}` })).text);
-  const expectedRealAi = whole(predictAiAgreement({ person: first, guess: first.name }));
-  const expectedTopAi = topAiGuesses({ person: first, groupAccents: server.settings.groupAccents, limit: 5 });
-  assert.equal(expectedTopAi.length, 5, 'curated portrait should expose Top-5 AI probabilities');
   assert.deepEqual(realTrial, {
     guess: first.name,
     name: first.name,
     right: true,
-    score: expectedRealAi,
-    source: 'ai_estimate',
+    score: null,
+    source: 'unavailable',
     voters: 0,
     minVotes,
     same: null,
-    topGuesses: expectedTopAi,
-    topGuessesSource: 'ai_estimate',
-    calibrated: false,
+    topGuesses: [],
+    topGuessesSource: 'unavailable',
     ...extra
   });
-  assert.ok(Number.isInteger(realTrial.score) && realTrial.score >= 0 && realTrial.score < 100, `Trial 1 real name must not be fake 100 or null: ${realTrial.score}`);
+  assert.equal('calibrated' in realTrial, false);
 
   const novelTrial = JSON.parse((await guess(server, { person: first.id, player: player(2), guess: 'osmira' })).text);
-  const expectedNovelAi = whole(predictAiAgreement({ person: first, guess: 'Osmira' }));
   assert.deepEqual(novelTrial, {
     guess: 'Osmira',
     name: first.name,
     right: false,
-    score: expectedNovelAi,
-    source: 'ai_estimate',
+    score: null,
+    source: 'unavailable',
     voters: 1,
     minVotes,
     same: null,
-    topGuesses: expectedTopAi,
-    topGuessesSource: 'ai_estimate',
-    calibrated: false,
+    topGuesses: [],
+    topGuessesSource: 'unavailable',
     ...extra
   });
-  assert.ok(Number.isInteger(novelTrial.score) && novelTrial.score >= 0 && novelTrial.score <= 1);
+  assert.equal('calibrated' in novelTrial, false);
 
   for (let i = 3; i < minVotes + 1; i++) await guess(server, { person: first.id, player: player(i), guess: 'Osmira' });
   const zeroShare = JSON.parse((await guess(server, { person: first.id, player: player(999), guess: `${first.name}x` })).text);
@@ -157,12 +150,12 @@ served('POST /api/guess returns top 5 community guesses ranked by count DESC, na
 
 served('guesses that arrive at the same moment are each scored on the votes before them, and saved once', async server => {
   const { minVotes } = server.settings, count = minVotes * 3;
-  const trialScore = predictAiAgreement({ person: first, guess: 'Osmira' });
   await Promise.all(Array.from({ length: count }, (_, i) => guess(server, { person: first.id, player: player(i), guess: 'Osmira' })));
   await Promise.all(Array.from({ length: 10 }, () => guess(server, { person: first.id, player: player(5000), guess: 'Osmira' })));
   const rows = server.votes.all();
   assert.deepEqual(rows.map(row => row.number), Array.from({ length: count + 10 }, (_, i) => i + 1));
-  assert.deepEqual(rows.slice(0, count).map(row => row.score), Array.from({ length: count }, (_, i) => i < minVotes ? trialScore : 100));
+  assert.deepEqual(rows.slice(0, count).map(row => row.score), Array.from({ length: count }, (_, i) => i < minVotes ? null : 100));
+  assert.deepEqual(rows.slice(0, count).map(row => row.score_source), Array.from({ length: count }, (_, i) => i < minVotes ? 'unavailable' : 'votes'));
   assert.equal(rows.filter(row => row.vote).length, count + 1, 'ten guesses at once by one player are one vote');
 });
 
@@ -300,8 +293,11 @@ served('the settings reach the game', async server => {
 }, { env: { MIN_VOTES: '2', GROUP_ACCENTS: 'no' } });
 
 served('guesses made as a test are never votes', async server => {
-  const trialScore = whole(predictAiAgreement({ person: first, guess: 'Osmira' }));
-  for (let i = 0; i < 3; i++) assert.equal(JSON.parse((await guess(server, { person: first.id, player: player(i), guess: 'Osmira' })).text).score, trialScore);
+  for (let i = 0; i < 3; i++) {
+    const res = JSON.parse((await guess(server, { person: first.id, player: player(i), guess: 'Osmira' })).text);
+    assert.equal(res.score, null);
+    assert.equal(res.source, 'unavailable');
+  }
   assert.deepEqual(server.votes.all().map(row => row.vote), [0, 0, 0]);
 }, { env: { MIN_VOTES: '1', GUESSES_BY: 'test' } });
 
@@ -412,7 +408,7 @@ served('POST /api/daily/complete and GET /api/daily/stats enforce idempotency, U
     await guess(server, { person: p1.id, player: player(i), guess: p1.name });
   }
 
-  // Player 1 guesses p1 (votes-scored 100%, right) and p2 (ai_estimate, right)
+  // Player 1 guesses p1 (votes-scored 100%, right) and p2 (unavailable, right)
   await guess(server, { person: p1.id, player: player(1), guess: p1.name });
   await guess(server, { person: p2.id, player: player(1), guess: p2.name });
   // Player 2 guesses p1 wrong (0% vote share)

@@ -1,7 +1,7 @@
 // Black-box acceptance tests for the integrated ML calibration opt-in lifecycle (SPEC.md).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -473,14 +473,106 @@ test('zero U+2014 em dashes across SPEC-designated site files and pure-JS sha256
     assert.equal(content.includes('\u2014'), false, `${rel} must contain zero U+2014 em dashes`);
   }
 
+  // All src/*.js files must contain zero U+2014 em dashes
+  for (const file of readdirSync(new URL('src/', ROOT))) {
+    if (!file.endsWith('.js')) continue;
+    const content = readFileSync(new URL(`src/${file}`, ROOT), 'utf8');
+    assert.equal(content.includes('\u2014'), false, `src/${file} must contain zero U+2014 em dashes`);
+  }
+
   // Worker-imported modules must stay free of node:* built-ins (wrangler.jsonc has no nodejs_compat)
-  for (const rel of ['src/worker.js', 'src/app.js', 'src/evaluation.js', 'src/review.js']) {
+  for (const rel of ['src/worker.js', 'src/app.js', 'src/evaluation.js', 'src/review.js', 'src/score.js']) {
     const content = readFileSync(new URL(rel, ROOT), 'utf8');
     assert.equal(/['"]node:[^'"]+['"]/.test(content), false, `${rel} must not import node:* built-ins`);
   }
 
   // Verify sha256Hex matches standard test vector ("abc")
   assert.equal(sha256Hex('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+});
+
+both('community-votes-only scoring below and at minVotes with zero Workers AI invocation on draft, approve, or guess', async backend => {
+  let aiCalls = 0;
+  const ai = {
+    run: async () => {
+      aiCalls += 1;
+      return { response: JSON.stringify({ cohort: 'neutral', top: [{ name: 'Osmira', score: 35 }] }) };
+    }
+  };
+  const site = openSite(backend, { env: { MIN_VOTES: '20' }, ai });
+  try {
+    // 1. Curated portrait with stored aiPriors returns source: unavailable below minVotes (0/20 and 1/20)
+    const curated0 = await site.call('/api/guess', { person: 'c01', player: hexToken('4'), guess: 'Jonathan' });
+    assert.equal(curated0.status, 200);
+    assert.deepEqual(curated0.body, {
+      guess: 'Jonathan',
+      name: curated0.body.name,
+      right: curated0.body.right,
+      score: null,
+      source: 'unavailable',
+      voters: 0,
+      minVotes: 20,
+      same: null,
+      topGuesses: [],
+      topGuessesSource: 'unavailable',
+      ...(curated0.body.credit ? { credit: curated0.body.credit } : {})
+    });
+    assert.equal('calibrated' in curated0.body, false);
+
+    // 2. Submitted portrait with aiConsent: true still records ai_ok = 0, never invokes Workers AI on draft/approve/guess
+    const draft = await submitDraft(site, { ownerToken: OWNER_A, name: 'Rowan', aiConsent: true, mlConsent: true });
+    assert.equal(draft.status, 201);
+    assert.equal(site.rows('SELECT ai_ok FROM photo_records WHERE id = ?', draft.body.id)[0].ai_ok, 0);
+    assert.equal((await site.approve(draft.body.id)).status, 200);
+    assert.equal(aiCalls, 0);
+
+    // Collect 19 human guesses below minVotes=20: every response stays unavailable with empty topGuesses
+    const seededNames = [
+      'Clara', 'Clara', 'Clara', 'Clara', 'Clara',
+      'Liam', 'Liam', 'Liam', 'Liam',
+      'Miriam', 'Miriam', 'Miriam',
+      'Noah', 'Noah', 'Noah',
+      'Lucas', 'Lucas',
+      'Sora',
+      'Zara'
+    ];
+    for (let i = 0; i < seededNames.length; i++) {
+      const pToken = (i + 10).toString(16).padStart(32, '0');
+      const g = await site.call('/api/guess', { person: draft.body.id, player: pToken, guess: seededNames[i] });
+      assert.equal(g.status, 200);
+      assert.equal(g.body.source, 'unavailable');
+      assert.equal(g.body.score, null);
+      assert.equal(g.body.same, null);
+      assert.equal(g.body.voters, i);
+      assert.equal(g.body.minVotes, 20);
+      assert.deepEqual(g.body.topGuesses, []);
+      assert.equal(g.body.topGuessesSource, 'unavailable');
+      assert.equal('calibrated' in g.body, false);
+    }
+    assert.equal(aiCalls, 0, 'Workers AI must never be invoked');
+
+    // 20th distinct player vote (actually 21st request sees 20 prior votes -> minVotes=20 reached!)
+    const g20 = await site.call('/api/guess', { person: draft.body.id, player: hexToken('5'), guess: 'Sora' });
+    assert.equal(g20.status, 200);
+    assert.equal(g20.body.source, 'unavailable', '20th voter saw 19 prior votes (< 20)');
+
+    const g21 = await site.call('/api/guess', { person: draft.body.id, player: hexToken('6'), guess: 'Clara' });
+    assert.equal(g21.status, 200);
+    assert.equal(g21.body.source, 'votes');
+    assert.equal(g21.body.voters, 20);
+    assert.equal(g21.body.same, 5);
+    assert.equal(g21.body.score, 25);
+    assert.equal(g21.body.topGuessesSource, 'votes');
+    assert.deepEqual(g21.body.topGuesses, [
+      { name: 'Clara', percent: 25, count: 5 },
+      { name: 'Liam', percent: 20, count: 4 },
+      { name: 'Miriam', percent: 15, count: 3 },
+      { name: 'Noah', percent: 15, count: 3 },
+      { name: 'Lucas', percent: 10, count: 2 }
+    ]);
+    assert.equal(aiCalls, 0);
+  } finally {
+    site.close();
+  }
 });
 
 test('browser E2E: /evaluate.html unbundled opt-in -> review gate -> /results/:id 1-click consent withdrawal & re-opt-in without deleting portrait', { timeout: 60_000 }, async t => {

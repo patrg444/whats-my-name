@@ -134,6 +134,7 @@ test('/evaluate.html sample preview, guidelines, 3-tier selector, free cropper s
     await page.until(() => document.getElementById('monthly-plan').checkVisibility());
     assert.equal(await page.run(() => document.querySelector('input[name="plan"]:checked')?.value), 'free');
     assert.equal(await page.run(() => document.getElementById('submit-label').textContent), 'Send free photo for approval →');
+    assert.equal(await page.run(() => document.getElementById('ai-consent-box')), null, '#ai-consent-box must be absent from /evaluate.html');
     const mlUi = await page.run(() => {
       const card = document.querySelector('.ml-consent-card');
       const box = document.getElementById('ml-consent-box');
@@ -302,6 +303,75 @@ test('/guess/:id friend guessing, owner self-view guard, /results/:id key lookup
   }
 });
 
+test('/guess/:id below minVotes shows honest vote-collection progress for 0 and partial votes with zero AI probabilities', { timeout: 90_000 }, async () => {
+  const server = await startServer({ env: { MIN_VOTES: '3', REVIEW_KEY } });
+  const ownerPage = await chrome.open(`${server.url}/evaluate.html`, { width: 1280, height: 800 });
+  const friendA = await chrome.open(server.url, { width: 1280, height: 800 });
+  const friendB = await chrome.open(server.url, { width: 1280, height: 800 });
+
+  try {
+    await ownerPage.until(() => document.querySelector('#sample-preview img')?.complete);
+    await fillAndSubmitFree(ownerPage, { name: 'Claire' });
+    await ownerPage.until(() => !document.getElementById('free-success').hidden);
+    const { guessPath } = await approveNewest(server, ownerPage);
+
+    // voters === 0 (< MIN_VOTES = 3)
+    await friendA.go(`${server.url}${guessPath}`);
+    await friendA.until(() => !document.getElementById('guess-stage').hidden && document.getElementById('guess-img').complete);
+    await friendA.run(() => document.getElementById('guess').focus());
+    await friendA.type('Maren');
+    await friendA.enter();
+    await friendA.until(() => document.getElementById('tag').dataset.mode === 'reveal');
+    const rev0 = await friendA.run(() => ({
+      verdictPill: document.getElementById('verdict-pill').textContent,
+      verdictExtra: document.getElementById('verdict-extra').textContent,
+      topTitle: document.getElementById('reveal-top-title').textContent,
+      topListHidden: document.getElementById('reveal-top-list').hidden,
+      topItems: document.querySelectorAll('#reveal-top-list .top-item').length,
+      bodyText: document.body.innerText,
+      newsText: document.getElementById('news').textContent
+    }));
+    assert.equal(rev0.verdictPill, 'Real name revealed');
+    assert.equal(rev0.verdictExtra, '0/3 community votes');
+    assert.equal(rev0.topTitle, 'No community votes yet. Scores appear once 3 votes are collected.');
+    assert.equal(rev0.topListHidden, true);
+    assert.equal(rev0.topItems, 0);
+    assert.equal(/AI est\.|AI model top 5 probabilities/i.test(rev0.bodyText + ' ' + rev0.newsText), false);
+
+    // 0 < voters < MIN_VOTES (1 prior vote recorded from friendA)
+    await friendB.go(`${server.url}${guessPath}`);
+    await friendB.until(() => !document.getElementById('guess-stage').hidden && document.getElementById('guess-img').complete);
+    await friendB.run(() => document.getElementById('guess').focus());
+    await friendB.type('Claire');
+    await friendB.enter();
+    await friendB.until(() => document.getElementById('tag').dataset.mode === 'reveal');
+    const rev1 = await friendB.run(() => ({
+      verdictPill: document.getElementById('verdict-pill').textContent,
+      verdictExtra: document.getElementById('verdict-extra').textContent,
+      topTitle: document.getElementById('reveal-top-title').textContent,
+      topListHidden: document.getElementById('reveal-top-list').hidden,
+      topItems: document.querySelectorAll('#reveal-top-list .top-item').length,
+      bodyText: document.body.innerText,
+      newsText: document.getElementById('news').textContent
+    }));
+    assert.equal(rev1.verdictPill, 'Name match');
+    assert.equal(rev1.verdictExtra, '1/3 community votes');
+    assert.equal(rev1.topTitle, 'Community guesses are still being collected (1/3 community votes).');
+    assert.equal(rev1.topListHidden, true);
+    assert.equal(rev1.topItems, 0);
+    assert.equal(/AI est\.|AI model top 5 probabilities/i.test(rev1.bodyText + ' ' + rev1.newsText), false);
+
+    assert.deepEqual(ownerPage.errors, []);
+    assert.deepEqual(friendA.errors, []);
+    assert.deepEqual(friendB.errors, []);
+  } finally {
+    await ownerPage.close();
+    await friendA.close();
+    await friendB.close();
+    await server.close();
+  }
+});
+
 test('/evaluate.html, /guess/:id, /results/:id, /privacy.html, and /attribution.html pass layout, touch target, WCAG AA contrast, and CSP checks across desktop and mobile in light & dark modes', { timeout: 90_000 }, async () => {
   const server = await startServer({ env: { MIN_VOTES: '1', REVIEW_KEY } });
   const ownerPage = await chrome.open(`${server.url}/evaluate.html`, { width: 1280, height: 800 });
@@ -363,6 +433,7 @@ test('/evaluate.html, /guess/:id, /results/:id, /privacy.html, and /attribution.
 
     await ownerPage.go(`${server.url}/privacy.html`);
     await ownerPage.until(() => Boolean(document.querySelector('.removal-callout')));
+    assert.equal(await ownerPage.run(() => document.getElementById('ai-heading')), null, '#ai-heading must be absent from /privacy.html');
     assert.equal(await ownerPage.run(() => document.querySelectorAll('.removal-path h3').length), 2);
     assert.deepEqual(
       await ownerPage.run(() => [...document.querySelectorAll('.data-col h3')].map(el => el.textContent.trim())),

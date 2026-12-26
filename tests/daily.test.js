@@ -124,7 +124,7 @@ test('daily UTC determinism across independent contexts, era separation, communi
   }
 });
 
-test('player-paced reveal stays > 2.0s, shows Name match + Top 5 AI/crowd guesses, and supports Space/zoom modal', { timeout: 90_000 }, async () => {
+test('player-paced reveal stays > 2.0s, shows Name match + vote-collection status or Top 5 crowd guesses, and supports Space/zoom modal', { timeout: 90_000 }, async () => {
   const server = await startServer({ env: { MIN_VOTES: '3' } });
   const page = await chrome.open(server.url, COMPUTER);
   try {
@@ -137,7 +137,7 @@ test('player-paced reveal stays > 2.0s, shows Name match + Top 5 AI/crowd guesse
       server.votes.take({ ...server.settings, person: p2, player: String(idx + 1).padStart(32, 'b'), by: 'player', typed });
     }
 
-    // Guess portrait #1 exactly -> AI priors mode + Name match + player-paced > 2.0s
+    // Guess portrait #1 exactly -> honest vote-collection status + Name match + player-paced > 2.0s (no AI probabilities)
     await write(page, p1.name);
     await page.enter();
     await revealed(page, 'reveal');
@@ -149,10 +149,10 @@ test('player-paced reveal stays > 2.0s, shows Name match + Top 5 AI/crowd guesse
     assert.equal(await page.run(() => document.getElementById('reveal-sub').textContent), `Real name: ${p1.name}`);
     assert.equal(await page.run(() => document.getElementById('reveal-match').hidden), false);
     assert.equal(await page.run(() => document.getElementById('reveal-match').textContent), 'Name match');
-    assert.equal(await page.run(() => document.getElementById('reveal-top-title').textContent), 'AI model top 5 probabilities');
-    const aiTopItems = await page.run(() => [...document.querySelectorAll('#reveal-top-list .top-item')].map(el => el.textContent.trim()));
-    assert.equal(aiTopItems.length, 5);
-    assert.match(aiTopItems[0], /^1\. .+ \d+%$/);
+    assert.equal(await page.run(() => document.getElementById('reveal-top-title').textContent), 'No community votes yet. Scores appear once 3 votes are collected.');
+    assert.equal(await page.run(() => document.getElementById('reveal-top-list').hidden), true);
+    assert.equal(await page.run(() => document.querySelectorAll('#reveal-top-list .top-item').length), 0);
+    assert.equal(await page.run(() => /AI est\.|AI model top 5 probabilities/i.test(document.body.innerText)), false);
 
     // Zoom modal: clicking #photo does NOT open modal; #zoom-btn opens, Close/backdrop/Escape close & restore focus
     await page.click('#photo');

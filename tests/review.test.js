@@ -155,17 +155,17 @@ both('no photo is taken without agreeing to the wording on the page, and what wa
 
     const plain = await sent(site), withAi = await sent(site, { aiConsent: true });
     const kept = id => site.rows('SELECT consent_version, consented_at, ai_ok, approved_at FROM photo_records WHERE id = ?', id)[0];
-    assert.deepEqual([kept(plain).consent_version, kept(plain).ai_ok, kept(withAi).ai_ok], [AGREED.consentVersion, 0, 1]);
+    assert.deepEqual([kept(plain).consent_version, kept(plain).ai_ok, kept(withAi).ai_ok], [AGREED.consentVersion, 0, 0]);
     assert.ok(Math.abs(Date.parse(kept(plain).consented_at) - Date.now()) < 60_000);
     await site.approve(plain);
     assert.ok(Date.parse(kept(plain).approved_at) >= Date.parse(kept(plain).consented_at));
-    assert.deepEqual((await site.toCheck()).waiting.map(({ id, ai }) => [id, ai]), [[withAi, true]]);
+    assert.deepEqual((await site.toCheck()).waiting.map(({ id, ai }) => [id, ai]), [[withAi, false]]);
   } finally {
     site.close();
   }
 });
 
-both('a photo goes to the AI only once it is approved, and only if its owner asked for that', async backend => {
+both('submitted photos never call Workers AI on approval or guess even if aiConsent is sent', async backend => {
   let asked = 0;
   const ai = { run: async () => { asked += 1; return { response: JSON.stringify({ cohort: 'neutral', top: [{ name: 'Osmira', score: 21 }] }) }; } };
   const site = openSite(backend, { ai });
@@ -174,13 +174,13 @@ both('a photo goes to the AI only once it is approved, and only if its owner ask
     await site.pay(paid);
     assert.equal(asked, 0, 'nothing is sent while they wait');
     await site.approve(no);
-    assert.deepEqual([(await guess(site, no)).body.source, asked], ['unavailable', 0], 'and nothing at all without being asked for');
+    assert.deepEqual([(await guess(site, no)).body.source, asked], ['unavailable', 0]);
     await site.approve(yes);
-    assert.equal(asked, 1);
+    assert.equal(asked, 0, 'Workers AI is never called on approval');
     const { body } = await guess(site, yes);
-    assert.deepEqual([body.source, body.score, asked], ['ai_estimate', 21, 1], 'it is only sent once');
+    assert.deepEqual([body.source, body.score, asked], ['unavailable', null, 0], 'community-only results below minVotes');
     await site.reject(paid);
-    assert.equal(asked, 1);
+    assert.equal(asked, 0);
   } finally {
     site.close();
   }
@@ -311,7 +311,8 @@ test('the review page opens with the key only, and approves, turns down and take
   await page.until(() => [...document.querySelectorAll('#waiting-list img')].every(image => image.naturalWidth === 800));
   assert.deepEqual([await says(page, '#waiting-title'), await says(page, '#live-title'), await says(page, '#live-list')], ['Waiting for approval (2)', 'Live now (0)', 'No submitted photos are live.']);
   const facts = await says(page, '#waiting-list .review-card');
-  for (const fact of ['Free', 'Wants an AI estimate', 'Zebulon', 'Also accepted: Zeb', "confirmed it's their own photo"]) assert.ok(facts.includes(fact), fact);
+  for (const fact of ['Free', 'Zebulon', 'Also accepted: Zeb', "confirmed it's their own photo"]) assert.ok(facts.includes(fact), fact);
+  assert.equal(facts.includes('Wants an AI estimate') || facts.includes('No AI estimate'), false);
   assert.deepEqual(await page.run(() => [location.search, location.hash, Object.keys(localStorage)]), ['', '', []], 'the key is neither in the address nor kept for good');
   await legible(page, 'two waiting');
 
@@ -377,8 +378,9 @@ test("the owner's pages follow a photo from sending it to approval, or say why i
   const labels = () => page.run(() => [...document.querySelectorAll('#eval-list .eval-card')].map(card => [card.querySelector('.status-chip:not(.ml-status-chip)').textContent, card.querySelectorAll('button:not(.ml-consent-btn)').length]));
   const again = async ready => { await press(page, '#refresh-evals'); await page.until(ready); };
   await page.until(() => document.getElementById('monthly-plan').checkVisibility());
-  assert.equal(await page.run(() => document.getElementById('ai-consent-box').checked || document.getElementById('consent-box').checked || document.getElementById('ml-consent-box').checked), false, 'nothing is ticked for them');
-  assert.deepEqual(await page.run(() => [document.getElementById('consent-text').textContent, document.getElementById('ai-consent-text').textContent].map(text => text.length > 40)), [true, true]);
+  assert.equal(await page.run(() => document.getElementById('ai-consent-box')), null);
+  assert.equal(await page.run(() => document.getElementById('consent-box').checked || document.getElementById('ml-consent-box').checked), false, 'nothing is ticked for them');
+  assert.equal(await page.run(() => document.getElementById('consent-text').textContent.length > 40), true);
 
   await page.run(async picture => {
     const files = new DataTransfer(), input = document.getElementById('photo-input');
@@ -392,15 +394,13 @@ test("the owner's pages follow a photo from sending it to approval, or say why i
   await press(page, '#submit-btn');
   assert.equal(await says(page, '#form-error'), 'Please tick the first box to agree before continuing.');
   await press(page, '#consent-box');
-  await press(page, '#ai-consent-box');
   await press(page, '#submit-btn');
   await page.until(() => document.getElementById('free-success').checkVisibility() && document.querySelector('#eval-list img')?.naturalWidth === 800);
   assert.match(await says(page, '#free-success h2'), /waiting for approval/);
   assert.deepEqual(await labels(), [['Waiting for approval', 1]], 'there is no link to share yet');
-  assert.equal(await page.run(() => document.getElementById('ai-consent-box').checked), false);
   assert.equal(await page.run(() => document.getElementById('ml-consent-box').checked), false);
   const { waiting: [mine] } = { waiting: server.votes.photosToCheck('review') };
-  assert.deepEqual([mine.name, mine.ai], ['Zebulon', true]);
+  assert.deepEqual([mine.name, mine.ai], ['Zebulon', false]);
   await legible(page, 'one waiting');
 
   const results = await open(`/results/${mine.id}#key=${OWNER}`);

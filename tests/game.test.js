@@ -2,10 +2,8 @@
 import assert from 'node:assert/strict';
 import { createServer, request } from 'node:http';
 import { after, before, describe, test } from 'node:test';
-import { predictAiAgreement } from '../src/ai.js';
 import { selectDailyDeck, utcToday } from '../src/daily.js';
 import { madeUp } from '../src/people.js';
-import { whole } from '../src/score.js';
 import { startServer } from '../src/server.js';
 import { openChrome } from './chrome.js';
 
@@ -84,7 +82,7 @@ const WAYS = [
 ];
 
 for (const [way, look, act] of WAYS) {
-  game(`${way} reveals real name and top 5 AI probabilities in place on the nametag without AI estimate scalar and advances cleanly when requested`, look, async (page, server) => {
+  game(`${way} reveals real name and vote collection status in place on the nametag without AI estimates and advances cleanly when requested`, look, async (page, server) => {
     await write(page, WRONG);
     await act(page);
     await revealed(page, 'reveal');
@@ -97,11 +95,10 @@ for (const [way, look, act] of WAYS) {
     assert.equal(firstReveal.revealName, WRONG);
     assert.equal(firstReveal.revealSub, `Real name: ${first.name}`);
     assert.equal(firstReveal.revealTopHidden, false);
-    assert.equal(firstReveal.revealTopTitle, 'AI model top 5 probabilities');
-    assert.equal(firstReveal.revealTopListHidden, false);
-    assert.equal(firstReveal.revealTopItems.length, 5);
-    assert.match(firstReveal.revealTopItems[0].text, /^1\. .+ \d+%$/);
-    assert.equal((await page.run(() => document.body.innerText)).includes('AI est.'), false);
+    assert.equal(firstReveal.revealTopTitle, `No community votes yet. Scores appear once ${server.settings.minVotes} votes are collected.`);
+    assert.equal(firstReveal.revealTopListHidden, true);
+    assert.equal(firstReveal.revealTopItems.length, 0);
+    assert.equal(/AI est\.|AI model top 5 probabilities/i.test(await page.run(() => document.body.innerText)), false);
     await assertNoSlop(page);
 
     // Player-paced reveal stays put until the player chooses Next / Enter
@@ -112,7 +109,7 @@ for (const [way, look, act] of WAYS) {
     const onSecond = await now(page);
     assert.equal(onSecond.typed, '');
     assert.equal(onSecond.step, `2 / ${everybody.length}`);
-    assert.equal(onSecond.tallyHidden, true, 'AI estimates never masquerade as vote avg');
+    assert.equal(onSecond.tallyHidden, true, 'pre-minVotes rounds never show vote avg');
     assert.equal(onSecond.hasLastEl, false, 'no #last recap strip under next portrait');
     await assertNoSlop(page);
     if (look === COMPUTER) assert.equal(await page.focused(), 'guess');
@@ -127,10 +124,11 @@ for (const [way, look, act] of WAYS) {
     assert.equal(secondReveal.revealGuessText, `Your guess: ${second.name}`);
     assert.equal(secondReveal.revealName, second.name);
     assert.equal(secondReveal.revealSub, `Real name: ${second.name}`);
-    assert.equal(secondReveal.revealTopTitle, 'AI model top 5 probabilities');
-    assert.equal(secondReveal.revealTopItems.length, 5);
+    assert.equal(secondReveal.revealTopTitle, `No community votes yet. Scores appear once ${server.settings.minVotes} votes are collected.`);
+    assert.equal(secondReveal.revealTopListHidden, true);
+    assert.equal(secondReveal.revealTopItems.length, 0);
     assert.equal(secondReveal.tallyHidden, true);
-    assert.equal((await page.run(() => document.body.innerText)).includes('AI est.'), false);
+    assert.equal(/AI est\.|AI model top 5 probabilities/i.test(await page.run(() => document.body.innerText)), false);
     await assertNoSlop(page);
 
     await page.wait(160);
@@ -214,10 +212,10 @@ game('screen readers hear every landmark, control, answer reveal and next portra
   await revealed(page, 'reveal');
   const announcement = await page.run(() => document.getElementById('news').textContent);
   assert.ok(
-    announcement.startsWith(`Your guess: ${WRONG}. Real name: ${first.name}. 0 of ${server.settings.minVotes} community votes collected. AI model top 5 probabilities:`),
+    announcement.startsWith(`Your guess: ${WRONG}. Real name: ${first.name}. 0 of ${server.settings.minVotes} community votes collected. No community votes yet. Scores appear once ${server.settings.minVotes} votes are collected.`),
     `unexpected reveal announcement: ${announcement}`
   );
-  assert.equal(/AI est\.|Uncalibrated/i.test(announcement), false);
+  assert.equal(/AI est\.|AI model top 5|Uncalibrated/i.test(announcement), false);
   await assertNoSlop(page);
   await page.click('#next');
   await upNow(page, second);
@@ -380,28 +378,48 @@ game('community guesses display observed human vote share, denominator, and freq
   await assertNoSlop(page);
 }, { env: { MIN_VOTES: String(others.length) } });
 
-game('when model inference is unavailable below minVotes, the UI surfaces vote progress honestly without fake scores or fabricated top-5', COMPUTER, async page => {
+game('below minVotes, the UI surfaces honest vote-collection progress for 0 and partial votes without fake scores or fabricated top-5', COMPUTER, async (page, server) => {
   await write(page, 'Osmira');
   await page.enter();
   await revealed(page, 'reveal');
-  const rev = await now(page);
-  assert.equal(rev.verdictPill, 'Real name revealed');
-  assert.equal(rev.verdictExtra, '0/5 community votes');
-  assert.equal(rev.revealTopHidden, false);
-  assert.equal(rev.revealTopTitle, 'Community guesses are still being collected (0/5 community votes).');
-  assert.equal(rev.revealTopListHidden, true);
-  assert.equal(rev.revealTopItems.length, 0);
-  assert.equal(rev.tallyHidden, true);
+  const rev0 = await now(page);
+  assert.equal(rev0.verdictPill, 'Real name revealed');
+  assert.equal(rev0.verdictExtra, '0/5 community votes');
+  assert.equal(rev0.revealTopHidden, false);
+  assert.equal(rev0.revealTopTitle, 'No community votes yet. Scores appear once 5 votes are collected.');
+  assert.equal(rev0.revealTopListHidden, true);
+  assert.equal(rev0.revealTopItems.length, 0);
+  assert.equal(rev0.tallyHidden, true);
+  await page.click('#next');
+  await upNow(page, second);
+
+  for (let i = 0; i < 2; i++) {
+    server.votes.take({ ...server.settings, person: second, player: String(i + 1).padStart(32, 'd'), by: 'player', typed: 'Clara' });
+  }
+  await write(page, 'Osmira');
+  await page.enter();
+  await revealed(page, 'reveal');
+  const rev2 = await now(page);
+  assert.equal(rev2.verdictPill, 'Real name revealed');
+  assert.equal(rev2.verdictExtra, '2/5 community votes');
+  assert.equal(rev2.revealTopHidden, false);
+  assert.equal(rev2.revealTopTitle, 'Community guesses are still being collected (2/5 community votes).');
+  assert.equal(rev2.revealTopListHidden, true);
+  assert.equal(rev2.revealTopItems.length, 0);
+  assert.equal(rev2.tallyHidden, true);
   await page.click('#next');
   await page.until(() => document.getElementById('end').checkVisibility());
-  assert.equal(await page.run(() => document.getElementById('count').textContent), 'You guessed 1 of 1 portraits.');
-  assert.equal(await page.run(() => document.getElementById('subcount').textContent), '0 of 1 name matches');
+  assert.equal(await page.run(() => document.getElementById('count').textContent), 'You guessed 2 of 2 portraits.');
+  assert.equal(await page.run(() => document.getElementById('subcount').textContent), '0 of 2 name matches');
   assert.equal(await page.run(() => document.querySelectorAll('#list .card .status-chip').length), 0);
 }, {
   env: { MIN_VOTES: '5' },
   deck: {
     sample: true,
-    people: [{ id: 'syn-no-model', cleared: true, name: 'Brelka', alsoRight: [], face: first.face, alt: first.alt, width: 800, height: 1000 }]
+    people: [
+      { id: 'syn-no-model', cleared: true, name: 'Brelka', alsoRight: [], face: first.face, alt: first.alt, width: 800, height: 1000 },
+      second
+    ]
   }
 });
 
