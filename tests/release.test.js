@@ -27,6 +27,9 @@ test('each thing that is made up, missing or gives a name away is enough to stop
   assert.equal(check({ ...fine, people: [accentedOnly] }).look.length, 1);
   const accentedWithAlias = { ...person, name: 'Kóvrik', alsoRight: ['Kovrik'] };
   assert.deepEqual(check({ ...fine, people: [accentedWithAlias] }), { wrong: [], look: [] });
+  const selling = portal => ({ ...fine, ...cleanInfra, wrangler: JSON.stringify({ workers_dev: false, vars: { STRIPE_MONTHLY_LINK: 'https://buy.stripe.com/x', STRIPE_PORTAL_LINK: portal } }) });
+  assert.deepEqual(check(selling('https://billing.stripe.com/p/login/x')), { wrong: [], look: [] });
+  for (const portal of [undefined, '', 'billing.stripe.com/p/login/x']) assert.equal(check(selling(portal)).look.length, 1, 'a monthly pass that nobody can cancel is noted');
   for (const change of [
     { sample: true }, { files: ['faces/sample-3.svg'] }, { files: ['ai-priors.json'] }, { files: ['data/ai-priors.json'] },
     { privacy: '<span data-missing>' }, { people: [] }, { people: [{ ...person, cleared: undefined }] }, { people: [person, person] },

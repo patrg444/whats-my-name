@@ -27,6 +27,8 @@ export function check({ sample, people, files, privacy, wrangler, workerJs, game
     try {
       const config = parseJsonc(wrangler);
       if (config?.workers_dev !== false) wrong.push('wrangler.jsonc must set "workers_dev": false.');
+      const { STRIPE_MONTHLY_LINK: monthly, STRIPE_PORTAL_LINK: portal } = config?.vars ?? {};
+      if (monthly && !/^https:\/\//.test(portal ?? '')) look.push('STRIPE_PORTAL_LINK is missing from wrangler.jsonc, so the monthly pass is not sold and existing customers cannot cancel it on the site, although the privacy page says they can.');
     } catch {
       wrong.push('wrangler.jsonc is not valid JSONC.');
     }

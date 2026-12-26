@@ -7,12 +7,14 @@ const frame = $('crop-frame'), photoInput = $('photo-input'), zoomWrap = $('zoom
 const realNameInput = $('real-name'), aliasesInput = $('also-right'), consentBox = $('consent-box');
 const formError = $('form-error'), submitBtn = $('submit-btn'), submitLabel = $('submit-label');
 const evalSection = $('my-evaluations'), evalList = $('eval-list'), banner = $('payment-banner'), copyKeyBtn = $('copy-key');
-const planFieldset = $('plan-fieldset');
+const planFieldset = $('plan-fieldset'), monthlyPlan = $('monthly-plan'), passPanel = $('pass-panel');
+const builderTitle = $('builder-title'), builderLede = $('builder-lede');
+const NEW_TITLE = builderTitle.textContent, NEW_LEDE = builderLede.textContent;
 
 let sourceImage = null;
 let panX = 0, panY = 0, zoom = 1;
 let dragging = false, lastPt = null;
-let hasActiveMonthly = false;
+let hasPass = false, passPhotoLive = false, canManagePass = false;
 let busy = false;
 
 function ownerToken() {
@@ -156,25 +158,42 @@ function renderProfileCard(item) {
 
   const removeBtn = make('button', 'secondary small-btn', 'Remove photo');
   removeBtn.type = 'button';
+  const removeError = make('p', 'form-error');
+  removeError.setAttribute('role', 'alert');
+  removeError.hidden = true;
+  let undoConfirm;
+  const resetRemove = () => {
+    clearTimeout(undoConfirm);
+    delete removeBtn.dataset.confirm;
+    removeBtn.disabled = false;
+    removeBtn.textContent = 'Remove photo';
+  };
   removeBtn.addEventListener('click', async () => {
+    removeError.hidden = true;
     if (removeBtn.dataset.confirm !== 'yes') {
       removeBtn.dataset.confirm = 'yes';
-      removeBtn.textContent = 'Click again to confirm removal';
-      setTimeout(() => {
-        if (removeBtn.isConnected) {
-          delete removeBtn.dataset.confirm;
-          removeBtn.textContent = 'Remove photo';
-        }
-      }, 3500);
+      removeBtn.textContent = 'Click again to delete photo and report';
+      undoConfirm = setTimeout(resetRemove, 3500);
       return;
     }
+    clearTimeout(undoConfirm);
     removeBtn.disabled = true;
-    await fetch('/api/profile/remove', {
+    removeBtn.textContent = 'Deleting…';
+    const res = await fetch('/api/profile/remove', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id: item.id, ownerToken: ownerToken() })
-    });
-    await refreshDashboard();
+    }).catch(() => null);
+    if (!res?.ok && res?.status !== 404) {                 // 404 means it is already gone, for example removed in another tab
+      resetRemove();
+      removeError.textContent = "This photo wasn't deleted. Check your connection and try again.";
+      removeError.hidden = false;
+      return;
+    }
+    if (!await refreshDashboard()) card.remove();
+    const passNote = hasPass ? ` Your Unlimited Pass is still active${canManagePass ? ', and you can cancel it below' : ''}.` : '';
+    setBanner(`Photo and report deleted.${passNote}`, 'success');
+    scrollTo({ top: 0, behavior: 'smooth' });
   });
 
   const thumb = make('img', 'eval-thumb');
@@ -183,7 +202,7 @@ function renderProfileCard(item) {
   thumb.width = 800;
   thumb.height = 1000;
 
-  return make('article', 'prose-card eval-card',
+  const card = make('article', 'prose-card eval-card',
     make('div', 'eval-card-head',
       thumb,
       make('div', 'eval-card-meta',
@@ -191,33 +210,54 @@ function renderProfileCard(item) {
         make('h3', 'eval-headline', item.headline),
         statsLine,
         item.alsoRight.length ? make('p', 'muted-copy', `Also accepted: ${item.alsoRight.join(', ')}`) : '',
-        make('div', 'eval-actions', removeBtn)
+        make('div', 'eval-actions', removeBtn),
+        removeError
       )
     ),
     item.breakdown.length ? bars : ''
   );
+  return card;
+}
+
+function readyLabel() {
+  if (!hasPass) return 'Continue to Stripe Checkout →';
+  return passPhotoLive ? 'Swap active photo now (Included) →' : 'Put this photo live (Included) →';
 }
 
 async function refreshDashboard() {
   const res = await fetch(`/api/profile?owner=${ownerToken()}`).catch(() => null);
   if (!res || !res.ok) return null;
   const data = await res.json();
-  const profiles = data.profiles ?? [];
+  const profiles = data.profiles ?? [], manageUrl = data.pass?.manageUrl ?? '';
 
-  hasActiveMonthly = profiles.some(p => p.plan === 'monthly' && p.status === 'active');
+  hasPass = data.pass?.active === true;
+  passPhotoLive = profiles.some(p => p.plan === 'monthly' && p.status === 'active');
+  canManagePass = Boolean(manageUrl);
   evalSection.hidden = profiles.length === 0;
-  copyKeyBtn.hidden = profiles.length === 0;
+  copyKeyBtn.hidden = profiles.length === 0 && !hasPass;
   evalList.replaceChildren(...profiles.map(renderProfileCard));
 
-  if (hasActiveMonthly) {
-    planFieldset.hidden = true;
-    $('builder-title').textContent = 'Swap your active Unlimited Pass photo';
-    $('builder-lede').textContent = 'Your Unlimited Pass is active! Upload a new portrait anytime to start a fresh name-perception report.';
-    submitLabel.textContent = 'Swap active photo now (Included) →';
-  } else {
-    planFieldset.hidden = false;
-    submitLabel.textContent = 'Continue to Stripe Checkout →';
+  passPanel.hidden = !hasPass;
+  for (const el of document.querySelectorAll('[data-manage-pass]')) {
+    if (canManagePass && el.matches('a')) el.href = manageUrl;
+    el.hidden = !canManagePass;
   }
+
+  planFieldset.hidden = hasPass;
+  monthlyPlan.hidden = !data.plans?.monthlyConfigured;     // not sold unless there is somewhere to cancel it
+  if (monthlyPlan.hidden) document.querySelector('input[name="plan"][value="single"]').checked = true;
+
+  if (!hasPass) {
+    builderTitle.textContent = NEW_TITLE;
+    builderLede.textContent = NEW_LEDE;
+  } else if (passPhotoLive) {
+    builderTitle.textContent = 'Swap your active Unlimited Pass photo';
+    builderLede.textContent = 'Your Unlimited Pass is active! Upload a new portrait anytime to start a fresh name-perception report.';
+  } else {
+    builderTitle.textContent = 'Add a photo to your Unlimited Pass';
+    builderLede.textContent = 'Your Unlimited Pass is active, but no photo is live. Upload a portrait to start a new report.';
+  }
+  if (!busy) submitLabel.textContent = readyLabel();
   return data;
 }
 
@@ -252,12 +292,12 @@ $('eval-form').addEventListener('submit', async event => {
 
   busy = true;
   submitBtn.disabled = true;
-  const prevLabel = submitLabel.textContent;
-  submitLabel.textContent = hasActiveMonthly ? 'Swapping portrait…' : 'Preparing Stripe Checkout…';
+  const usingPass = hasPass;
+  submitLabel.textContent = !usingPass ? 'Preparing Stripe Checkout…' : (passPhotoLive ? 'Swapping portrait…' : 'Adding portrait…');
 
   try {
     const imageBase64 = exportCroppedJpeg();
-    const endpoint = hasActiveMonthly ? '/api/profile/swap' : '/api/profile/draft';
+    const endpoint = usingPass ? '/api/profile/swap' : '/api/profile/draft';
     const plan = document.querySelector('input[name="plan"]:checked')?.value ?? 'single';
 
     const res = await fetch(endpoint, {
@@ -277,7 +317,7 @@ $('eval-form').addEventListener('submit', async event => {
       return;
     }
 
-    if (hasActiveMonthly) {
+    if (usingPass) {
       setBanner('Your new portrait is now live in priority rotation!', 'success');
       sourceImage = null;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -300,7 +340,7 @@ $('eval-form').addEventListener('submit', async event => {
   } finally {
     busy = false;
     submitBtn.disabled = false;
-    submitLabel.textContent = prevLabel;
+    submitLabel.textContent = readyLabel();
   }
 });
 

@@ -66,10 +66,13 @@ export function createApp({
     guessesBy,
     stripeSingleUrl = '',
     stripeMonthlyUrl = '',
+    stripePortalUrl = '',
     stripeWebhookSecret = ''
   },
   ai = null
 }) {
+  // The monthly pass is only sold while customers have somewhere to cancel it.
+  const monthlyOffered = Boolean(stripeMonthlyUrl && stripePortalUrl);
   const basePeople = all.filter(({ cleared }) => cleared === true);
   const fullPool = () => [...(votes.activeProfiles?.() ?? []), ...basePeople];
 
@@ -99,6 +102,8 @@ export function createApp({
       } else if (ai) {
         const bytes = votes.photoBytes?.(person.id);
         const priors = bytes ? await ensureProfileAiPriors({ ai, imageBytes: bytes, personId: person.id }) : null;
+        // The owner may have removed the photo meanwhile, and nothing about it may be saved after that.
+        if (!fullPool().some(one => one.id === id)) return json({ error: 'Nobody by that id.' }, 404);
         if (priors) {
           votes.setProfileAiPriors?.(person.id, priors);
           person.aiPriors = priors;
@@ -126,8 +131,9 @@ export function createApp({
     return json({
       plans: {
         singleConfigured: Boolean(stripeSingleUrl),
-        monthlyConfigured: Boolean(stripeMonthlyUrl)
+        monthlyConfigured: monthlyOffered
       },
+      pass: { active: votes.hasActivePass(owner), manageUrl: stripePortalUrl || null },
       profiles: votes.ownerEvaluations(owner, groupAccents)
     });
   }
@@ -142,6 +148,7 @@ export function createApp({
     if (typeof ownerToken !== 'string' || !HEX_32.test(ownerToken)) return json({ error: 'Invalid owner token.' }, 400);
     if (typeof rawName !== 'string' || rawName.length > LONGEST_GUESS || !isName(rawName)) return json({ error: 'Enter a valid first name.' }, 400);
     if (!['single', 'monthly'].includes(plan)) return json({ error: 'Choose single or monthly plan.' }, 400);
+    if (plan === 'monthly' && !monthlyOffered) return json({ error: "The monthly pass isn't available right now. Choose Single Photo Evaluation instead." }, 400);
     const imageBytes = decodeJpegBase64(imageBase64);
     if (!imageBytes) return json({ error: 'Upload a valid cropped JPEG portrait under 350 KB.' }, 400);
 
@@ -229,7 +236,7 @@ export function createApp({
       status: 200,
       headers: {
         'Content-Type': 'image/jpeg',
-        'Cache-Control': 'public, max-age=300',
+        'Cache-Control': 'private, max-age=300',           // shared caches must not keep a photo its owner can delete
         'X-Content-Type-Options': 'nosniff'
       }
     });

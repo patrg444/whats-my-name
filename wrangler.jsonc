@@ -29,6 +29,8 @@
     "MIN_VOTES": "20",
     "GROUP_ACCENTS": "yes",
     "STRIPE_SINGLE_LINK": "https://buy.stripe.com/28EdR8frs5J21Dx9uF2881X",
-    "STRIPE_MONTHLY_LINK": "https://buy.stripe.com/6oU6oGfrs6N62HBdKV2881Y"
+    "STRIPE_MONTHLY_LINK": "https://buy.stripe.com/6oU6oGfrs6N62HBdKV2881Y",
+    // Stripe customer portal sign-in link, where a monthly pass is cancelled. While this is empty the monthly pass is not sold.
+    "STRIPE_PORTAL_LINK": ""
   }
 }

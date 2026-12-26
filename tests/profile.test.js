@@ -31,6 +31,7 @@ test('draft -> signed Stripe webhook activation -> priority live rotation -> eva
     env: {
       STRIPE_SINGLE_LINK: 'https://buy.stripe.com/test_single',
       STRIPE_MONTHLY_LINK: 'https://buy.stripe.com/test_monthly',
+      STRIPE_PORTAL_LINK: 'https://billing.stripe.com/p/login/test_portal',
       STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET
     }
   });
@@ -175,6 +176,7 @@ test('draft -> signed Stripe webhook activation -> priority live rotation -> eva
     assert.equal(remRes.status, 200);
     const afterRemove = JSON.parse((await ask(server, '/api/people')).text);
     assert.equal(afterRemove.people.some(p => p.id === swapped.id), false);
+    assert.equal((await ask(server, `/api/photo/${swapped.id}.jpg`)).status, 404);
   } finally {
     await server.close();
   }

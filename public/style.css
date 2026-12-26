@@ -628,6 +628,7 @@ button:focus-visible, a:focus-visible {
 .prose-card h2 { margin: 22px 0 6px; font-size: 19px; font-weight: 700; }
 .prose-card p { color: var(--muted); font-size: 17px; line-height: 1.55; }
 .prose-card p.privacy-lede { margin-top: 8px; }
+.prose-card p.privacy-next { margin-top: 10px; }
 .pending-contact {
   display: inline-block;
   padding: 1px 8px;
@@ -676,6 +677,16 @@ button:focus-visible, a:focus-visible {
   color: var(--right-fg);
   border-color: var(--right-border);
 }
+
+.pass-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 24px;
+  flex-wrap: wrap;
+}
+.pass-card > div { flex: 1 1 320px; }
+.pass-card h2 { margin: 0 0 6px; }
 
 .section-head {
   display: flex;
@@ -790,7 +801,7 @@ button:focus-visible, a:focus-visible {
   background: var(--red);
   box-shadow: var(--shadow);
 }
-.mini-hello {
+.mini-tag .mini-hello {
   display: flex;
   align-items: baseline;
   justify-content: center;

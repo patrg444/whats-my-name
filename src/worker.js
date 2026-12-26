@@ -3,6 +3,7 @@
 import { exactKey, looseKey } from '../public/names.js';
 import { createApp } from './app.js';
 import { summarizeProfileEvaluation } from './evaluation.js';
+import { ACTIVE_PASS, END_PASS, PASS_SETUP, START_PASS } from './passes.js';
 import { madeUp } from './people.js';
 import { score } from './score.js';
 import { readSettings } from './settings.js';
@@ -50,6 +51,9 @@ function openDurableVotes(storage) {
   }
   storage.sql.exec('CREATE INDEX IF NOT EXISTS profiles_owner_idx ON profiles (owner_token)');
   storage.sql.exec('CREATE INDEX IF NOT EXISTS profiles_status_idx ON profiles (status)');
+  for (const statement of PASS_SETUP) storage.sql.exec(statement);
+
+  const activePass = ownerToken => storage.sql.exec(ACTIVE_PASS, ownerToken).toArray()[0] ?? null;
 
   const parseStoredAiPriors = raw => {
     if (!raw || typeof raw !== 'string') return null;
@@ -101,50 +105,57 @@ function openDurableVotes(storage) {
     },
 
     swapSubscriberPhoto({ ownerToken, newId, name, alsoRight, imageBytes, aiPriors = null }) {
-      const rows = storage.sql.exec(
-        `SELECT id, stripe_subscription_id FROM profiles WHERE owner_token = ? AND plan = 'monthly' AND status = 'active' ORDER BY created_at DESC LIMIT 1`,
-        ownerToken
-      ).toArray();
-      if (!rows.length) return null;
-      const existing = rows[0];
+      const pass = activePass(ownerToken);
+      if (!pass) return null;
       const now = new Date().toISOString();
       return storage.transactionSync(() => {
-        storage.sql.exec(`UPDATE profiles SET status = 'paused', updated_at = ? WHERE id = ?`, now, existing.id);
+        storage.sql.exec(`UPDATE profiles SET status = 'paused', updated_at = ? WHERE stripe_subscription_id = ? AND status = 'active'`, now, pass.subscription_id);
         storage.sql.exec(
           `INSERT INTO profiles (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg, stripe_subscription_id, ai_priors)
            VALUES (?, ?, ?, ?, ?, ?, 'monthly', 'active', ?, ?, ?)`,
           newId, now, now, ownerToken, name, JSON.stringify(alsoRight),
           imageBytes.buffer.slice(imageBytes.byteOffset, imageBytes.byteOffset + imageBytes.byteLength),
-          existing.stripe_subscription_id ?? null,
+          pass.subscription_id,
           aiPriors ? JSON.stringify(aiPriors) : null
         );
         return { id: newId, status: 'active' };
       });
     },
 
+    /** Only a photo still waiting for payment goes live: Stripe can repeat a notice, and that must not bring back one that was swapped out or cancelled. */
     activateProfile({ id, sessionId, customerId = null, subscriptionId = null }) {
-      const found = storage.sql.exec(`SELECT id FROM profiles WHERE id = ? AND status <> 'removed'`, id).toArray();
-      if (!found.length) return false;
+      const waiting = storage.sql.exec(`SELECT id FROM profiles WHERE id = ? AND status = 'pending'`, id).toArray().length > 0;
+      const now = new Date().toISOString();
       storage.sql.exec(
         `UPDATE profiles
          SET status = 'active', updated_at = ?, stripe_session_id = ?, stripe_customer_id = COALESCE(?, stripe_customer_id), stripe_subscription_id = COALESCE(?, stripe_subscription_id)
-         WHERE id = ? AND status <> 'removed'`,
-        new Date().toISOString(), sessionId, customerId, subscriptionId, id
+         WHERE id = ? AND status = 'pending'`,
+        now, sessionId, customerId, subscriptionId, id
       );
-      return true;
+      if (subscriptionId) storage.sql.exec(START_PASS, subscriptionId, now, now, id);
+      return waiting;
     },
 
+    hasActivePass: ownerToken => Boolean(activePass(ownerToken)),
+
+    /** The subscription is over: the pass ends and its live photo is paused. */
     pauseSubscription(subscriptionId) {
       if (!subscriptionId) return false;
-      storage.sql.exec(`UPDATE profiles SET status = 'paused', updated_at = ? WHERE stripe_subscription_id = ? AND status = 'active'`, new Date().toISOString(), subscriptionId);
+      const now = new Date().toISOString();
+      storage.sql.exec(END_PASS, now, subscriptionId);
+      storage.sql.exec(`UPDATE profiles SET status = 'paused', updated_at = ? WHERE stripe_subscription_id = ? AND status = 'active'`, now, subscriptionId);
       return true;
     },
 
+    /** Deletes the photo, the name and every guess about it. A monthly pass is not touched. */
     removeProfile({ id, ownerToken }) {
-      const found = storage.sql.exec(`SELECT id FROM profiles WHERE id = ? AND owner_token = ? AND status <> 'removed'`, id, ownerToken).toArray();
-      if (!found.length) return false;
-      storage.sql.exec(`UPDATE profiles SET status = 'removed', updated_at = ? WHERE id = ? AND owner_token = ?`, new Date().toISOString(), id, ownerToken);
-      return true;
+      return storage.transactionSync(() => {
+        const found = storage.sql.exec('SELECT id FROM profiles WHERE id = ? AND owner_token = ?', id, ownerToken).toArray();
+        if (!found.length) return false;
+        storage.sql.exec('DELETE FROM guesses WHERE person = ?', id);
+        storage.sql.exec('DELETE FROM profiles WHERE id = ?', id);
+        return true;
+      });
     },
 
     photoBytes(id) {
@@ -194,7 +205,7 @@ function openDurableVotes(storage) {
 
     ownerEvaluations(ownerToken, groupAccents = true) {
       const rows = storage.sql.exec(
-        `SELECT id, created_at, updated_at, name, also_right, plan, status FROM profiles WHERE owner_token = ? AND status <> 'removed' ORDER BY created_at DESC`,
+        `SELECT id, created_at, updated_at, name, also_right, plan, status FROM profiles WHERE owner_token = ? ORDER BY created_at DESC`,
         ownerToken
       ).toArray();
       return rows.map(row => {

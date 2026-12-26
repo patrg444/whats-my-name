@@ -29,6 +29,14 @@
     <div id="eval-list" class="eval-list"></div>
   </section>
 
+  <section id="pass-panel" class="prose-card pass-card" aria-labelledby="pass-title" hidden>
+    <div>
+      <h2 id="pass-title">Your Unlimited Pass is active</h2>
+      <p>It renews every month until you cancel, even with no photo live. When it ends, your live photo is paused and your reports stay here until you remove them.</p>
+    </div>
+    <a class="back-link" data-manage-pass target="_blank" rel="noopener noreferrer" hidden>Manage or cancel pass</a>
+  </section>
+
   <section class="prose-card builder-card" id="builder-section">
     <header class="builder-head">
       <p class="end-brand">Photo Name Evaluation</p>
@@ -87,14 +95,14 @@
               </div>
             </label>
 
-            <label class="plan-card" data-plan="monthly">
+            <label id="monthly-plan" class="plan-card" data-plan="monthly" hidden>
               <input type="radio" name="plan" value="monthly">
               <div class="plan-info">
                 <div class="plan-top">
                   <strong>Unlimited Profile Pass</strong>
                   <span class="plan-price">$12 <small>/ month</small></span>
                 </div>
-                <p>Swap and test unlimited photos anytime (different outfits, glasses, hairstyles) with separate reports for each look.</p>
+                <p>Swap and test unlimited photos anytime (different outfits, glasses, hairstyles) with separate reports for each look. Renews every month until you cancel, which you can do from this page.</p>
               </div>
             </label>
           </fieldset>
@@ -119,6 +127,8 @@
       <a class="foot-link" href="/">Play What's My Name?</a>
       <span class="foot-sep" aria-hidden="true">·</span>
       <a class="foot-link" href="/privacy.html">Privacy &amp; photo removal</a>
+      <span class="foot-sep" data-manage-pass aria-hidden="true" hidden>·</span>
+      <a class="foot-link" data-manage-pass target="_blank" rel="noopener noreferrer" hidden>Manage or cancel a monthly pass</a>
     </div>
   </footer>
 </main>

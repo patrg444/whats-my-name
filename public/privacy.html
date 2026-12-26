@@ -21,10 +21,14 @@
     <p>Curated portraits come from openly licensed photographs on Wikimedia Commons (CC0, CC BY, and CC BY-SA) and public-domain collections at the Library of Congress, with photographer credits, source links, and license links displayed after each guess. Players aged 18 or older may also submit their own portrait via <a href="/evaluate.html">Photo Name Evaluation</a> to see which first names strangers associate with them.</p>
 
     <h2>Taking a photo down</h2>
-    <p>If you submitted your own portrait for evaluation, you can delete it instantly at any time from your <a href="/evaluate.html">Evaluation Dashboard</a>. If you appear in a curated portrait here and want it removed, open a removal request on <a href="https://github.com/patrg444/whats-my-name/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a> with the first name or photo credit displayed after guessing.</p>
+    <p>If you submitted your own portrait for evaluation, you can remove it at any time from your <a href="/evaluate.html">Evaluation Dashboard</a>. Removing it deletes the portrait, the first name and nicknames you gave, everything else stored with it, and every guess made about it, so its report goes too. A browser that already loaded the portrait can keep showing it for up to five minutes, and our hosting provider's automatic recovery copies can hold it for up to 30 days before they expire.</p>
+    <p class="privacy-next">If you appear in a curated portrait here and want it removed, open a removal request on <a href="https://github.com/patrg444/whats-my-name/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a> with the first name or photo credit displayed after guessing.</p>
+
+    <h2>Cancelling a monthly pass</h2>
+    <p>An Unlimited Profile Pass renews every month until you cancel it, and removing a portrait does not cancel it. To cancel, choose "Manage or cancel" on the <a href="/evaluate.html">Photo Name Evaluation</a> page and sign in to Stripe with the email address you paid with. When the pass ends, your live portrait is paused, and it stays in your dashboard until you remove it.</p>
 
     <h2>What is kept</h2>
-    <p>Each guess is stored as typed along with the timestamp and a random identifier generated in your browser on your first guess so each browser counts at most once per portrait. For submitted evaluation profiles, the server stores your cropped portrait, first name and optional accepted nicknames, an anonymous owner token stored in your browser, and the Stripe payment session reference (card details are processed exclusively by Stripe and never touch this server).</p>
+    <p>Each guess is stored as typed along with the timestamp and a random identifier generated in your browser on your first guess so each browser counts at most once per portrait. For submitted evaluation profiles, the server stores your cropped portrait, first name and optional accepted nicknames, an anonymous owner token stored in your browser, and the Stripe payment session reference (card details are processed exclusively by Stripe and never touch this server). For a monthly pass it also keeps the Stripe subscription reference with your owner token, so the pass still works after you remove a portrait.</p>
   </article>
 </main>
 </body>

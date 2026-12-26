@@ -4,6 +4,7 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { exactKey, looseKey } from '../public/names.js';
 import { summarizeProfileEvaluation } from './evaluation.js';
+import { ACTIVE_PASS, END_PASS, PASS_SETUP, START_PASS } from './passes.js';
 import { score } from './score.js';
 
 const SCHEMA = `
@@ -56,11 +57,15 @@ export function openVotes(file = ':memory:') {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA busy_timeout = 5000;');
   if (file !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
+  db.exec('PRAGMA secure_delete = ON;');                   // a deleted photo is overwritten in the file, not just forgotten
   db.exec(SCHEMA);
   const profileCols = db.prepare('PRAGMA table_info(profiles)').all();
   if (!profileCols.some(col => col.name === 'ai_priors')) {
     db.exec('ALTER TABLE profiles ADD COLUMN ai_priors TEXT');
   }
+  for (const statement of PASS_SETUP) db.exec(statement);
+  const emptyLog = () => db.exec('PRAGMA wal_checkpoint(TRUNCATE);');  // until this runs, the database's side file can still hold a deleted photo
+  emptyLog();
 
   const others = column => db.prepare(`SELECT COUNT(*) AS voters, COALESCE(SUM(${column} = ?), 0) AS same
     FROM guesses WHERE vote = 1 AND person = ? AND player <> ?`);
@@ -82,14 +87,16 @@ export function openVotes(file = ':memory:') {
   const findPhoto = db.prepare(`SELECT image_jpeg FROM profiles WHERE id = ? AND status IN ('active', 'pending', 'paused')`);
   const findAiPriors = db.prepare(`SELECT ai_priors FROM profiles WHERE id = ?`);
   const updateAiPriors = db.prepare(`UPDATE profiles SET ai_priors = ?, updated_at = ? WHERE id = ?`);
-  const findByOwner = db.prepare(`SELECT id, created_at, updated_at, name, also_right, plan, status, stripe_subscription_id
-    FROM profiles WHERE owner_token = ? AND status <> 'removed' ORDER BY created_at DESC`);
+  const findByOwner = db.prepare(`SELECT id, created_at, updated_at, name, also_right, plan, status
+    FROM profiles WHERE owner_token = ? ORDER BY created_at DESC`);
   const votesForPerson = db.prepare(`SELECT typed, exact, loose FROM guesses WHERE person = ? AND vote = 1 ORDER BY number ASC`);
   const activateStmt = db.prepare(`UPDATE profiles
     SET status = 'active', updated_at = ?, stripe_session_id = ?, stripe_customer_id = COALESCE(?, stripe_customer_id), stripe_subscription_id = COALESCE(?, stripe_subscription_id)
-    WHERE id = ? AND status <> 'removed'`);
+    WHERE id = ? AND status = 'pending'`);
   const pauseBySubStmt = db.prepare(`UPDATE profiles SET status = 'paused', updated_at = ? WHERE stripe_subscription_id = ? AND status = 'active'`);
-  const removeOwnerStmt = db.prepare(`UPDATE profiles SET status = 'removed', updated_at = ? WHERE id = ? AND owner_token = ?`);
+  const deleteProfile = db.prepare('DELETE FROM profiles WHERE id = ? AND owner_token = ?');
+  const deleteGuesses = db.prepare('DELETE FROM guesses WHERE person = ?');
+  const startPass = db.prepare(START_PASS), endPass = db.prepare(END_PASS), activePass = db.prepare(ACTIVE_PASS);
 
   return {
     take({ person, player, by, typed, groupAccents, minVotes }) {
@@ -115,16 +122,16 @@ export function openVotes(file = ':memory:') {
     },
 
     swapSubscriberPhoto({ ownerToken, newId, name, alsoRight, imageBytes, aiPriors = null }) {
-      const existing = findByOwner.all(ownerToken).find(row => row.plan === 'monthly' && row.status === 'active');
-      if (!existing) return null;
+      const pass = activePass.get(ownerToken);
+      if (!pass) return null;
       const now = new Date().toISOString();
       db.exec('BEGIN IMMEDIATE');
       try {
-        db.prepare(`UPDATE profiles SET status = 'paused', updated_at = ? WHERE id = ?`).run(now, existing.id);
+        pauseBySubStmt.run(now, pass.subscription_id);
         db.prepare(`INSERT INTO profiles
           (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg, stripe_subscription_id, ai_priors)
           VALUES (?, ?, ?, ?, ?, ?, 'monthly', 'active', ?, ?, ?)`)
-          .run(newId, now, now, ownerToken, name, JSON.stringify(alsoRight), imageBytes, existing.stripe_subscription_id, aiPriors ? JSON.stringify(aiPriors) : null);
+          .run(newId, now, now, ownerToken, name, JSON.stringify(alsoRight), imageBytes, pass.subscription_id, aiPriors ? JSON.stringify(aiPriors) : null);
         db.exec('COMMIT');
         return { id: newId, status: 'active' };
       } catch (err) {
@@ -133,18 +140,38 @@ export function openVotes(file = ':memory:') {
       }
     },
 
+    /** Only a photo still waiting for payment goes live: Stripe can repeat a notice, and that must not bring back one that was swapped out or cancelled. */
     activateProfile({ id, sessionId, customerId = null, subscriptionId = null }) {
-      const info = activateStmt.run(new Date().toISOString(), sessionId, customerId, subscriptionId, id);
-      return info.changes > 0;
+      const now = new Date().toISOString();
+      const activated = activateStmt.run(now, sessionId, customerId, subscriptionId, id).changes > 0;
+      if (subscriptionId) startPass.run(subscriptionId, now, now, id);
+      return activated;
     },
 
+    hasActivePass: ownerToken => Boolean(activePass.get(ownerToken)),
+
+    /** The subscription is over: the pass ends and its live photo is paused. */
     pauseSubscription(subscriptionId) {
       if (!subscriptionId) return false;
-      return pauseBySubStmt.run(new Date().toISOString(), subscriptionId).changes > 0;
+      const now = new Date().toISOString();
+      const ended = endPass.run(now, subscriptionId).changes > 0;
+      return pauseBySubStmt.run(now, subscriptionId).changes > 0 || ended;
     },
 
+    /** Deletes the photo, the name and every guess about it. A monthly pass is not touched. */
     removeProfile({ id, ownerToken }) {
-      return removeOwnerStmt.run(new Date().toISOString(), id, ownerToken).changes > 0;
+      let removed;
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        removed = deleteProfile.run(id, ownerToken).changes > 0;
+        if (removed) deleteGuesses.run(id);
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+      if (removed) emptyLog();
+      return removed;
     },
 
     photoBytes(id) {
