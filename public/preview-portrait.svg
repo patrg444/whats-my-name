@@ -1,38 +1,29 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 300" width="240" height="300" role="img" aria-label="Illustrated sample portrait for report preview">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 300" width="240" height="300">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#e8e3d8"/>
-      <stop offset="100%" stop-color="#d5cec0"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#0f172a"/>
     </linearGradient>
-    <linearGradient id="coat" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#2c3e55"/>
+    <linearGradient id="coat" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#334155"/>
       <stop offset="100%" stop-color="#1e293b"/>
     </linearGradient>
   </defs>
-  <rect width="240" height="300" rx="18" fill="url(#bg)"/>
-  <circle cx="194" cy="56" r="28" fill="#f3efe6" opacity="0.7"/>
-  <!-- Shoulders & collar -->
-  <path d="M36 300c4-56 40-86 84-86s80 30 84 86z" fill="url(#coat)"/>
-  <path d="M96 214l24 28 24-28" fill="#f8fafc"/>
-  <!-- Neck -->
-  <rect x="103" y="178" width="34" height="44" rx="14" fill="#dfaa8b"/>
-  <!-- Hair back -->
-  <path d="M64 128c0-44 26-74 56-74s56 30 56 74v44c0 16-8 26-16 26H80c-8 0-16-10-16-26z" fill="#4a3125"/>
-  <!-- Ears -->
-  <ellipse cx="76" cy="134" rx="7" ry="12" fill="#dfaa8b"/>
-  <ellipse cx="164" cy="134" rx="7" ry="12" fill="#dfaa8b"/>
-  <!-- Face -->
-  <path d="M78 118c0-30 19-48 42-48s42 18 42 48v16c0 30-19 52-42 52s-42-22-42-52z" fill="#ebb89a"/>
-  <!-- Hair front -->
-  <path d="M74 114c4-34 24-56 46-56 26 0 46 22 48 56-12-16-26-22-42-22-18 0-34 8-52 22z" fill="#5c3d2e"/>
-  <!-- Eyes & brows -->
-  <path d="M90 116c5-4 12-4 17 0" fill="none" stroke="#3d271c" stroke-width="3" stroke-linecap="round"/>
-  <path d="M133 116c5-4 12-4 17 0" fill="none" stroke="#3d271c" stroke-width="3" stroke-linecap="round"/>
-  <circle cx="99" cy="128" r="4" fill="#1e293b"/>
-  <circle cx="141" cy="128" r="4" fill="#1e293b"/>
-  <circle cx="100.5" cy="126.5" r="1.2" fill="#ffffff"/>
-  <circle cx="142.5" cy="126.5" r="1.2" fill="#ffffff"/>
-  <!-- Nose & smile -->
-  <path d="M120 128v18c0 3-3 5-6 4" fill="none" stroke="#c58a6b" stroke-width="2.5" stroke-linecap="round"/>
-  <path d="M105 158c8 7 22 7 30 0" fill="none" stroke="#9f5847" stroke-width="3" stroke-linecap="round"/>
+  <rect width="240" height="300" rx="12" fill="url(#bg)"/>
+  <circle cx="178" cy="64" r="76" fill="#38bdf8" opacity="0.1"/>
+  <circle cx="62" cy="230" r="88" fill="#fb7185" opacity="0.09"/>
+  <!-- Framing corner reticles -->
+  <path d="M18 34V18h16M206 18h16v16M18 266v16h16M206 282h16v-16" fill="none" stroke="#64748b" stroke-width="2" stroke-linecap="round" opacity="0.65"/>
+  <!-- Editorial studio bust -->
+  <path d="M38 300c6-54 40-82 82-82s76 28 82 82Z" fill="url(#coat)"/>
+  <path d="M98 218h44l-22 34Z" fill="#e2e8f0"/>
+  <rect x="105" y="176" width="30" height="46" rx="14" fill="#d6b49c"/>
+  <path d="M74 114c0-32 20-54 46-54s46 22 46 54v28c0 16-7 28-16 34 4-14 5-28 5-40 0-24-15-40-35-40s-35 16-35 40c0 12 1 26 5 40-9-6-16-18-16-34Z" fill="#1e1b18"/>
+  <rect x="82" y="84" width="76" height="102" rx="38" fill="#e6c7b0"/>
+  <path d="M82 116c6-24 24-36 46-36 16 0 26 8 30 22-14-6-29-7-44-2-13 4-23 10-32 16Z" fill="#1e1b18"/>
+  <circle cx="104" cy="130" r="3.5" fill="#0f172a"/>
+  <circle cx="136" cy="130" r="3.5" fill="#0f172a"/>
+  <path d="M96 121c5-3 11-3 16 0M128 121c5-3 11-3 16 0" fill="none" stroke="#1e1b18" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M120 132v14c0 3 2 4 5 4" fill="none" stroke="#b9937a" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M107 160c8 6 18 6 26 0" fill="none" stroke="#9f5848" stroke-width="2.8" stroke-linecap="round"/>
 </svg>

@@ -20,52 +20,53 @@
 </head>
 <body>
 <main class="text-page">
-  <nav class="page-nav eval-nav" aria-label="Site">
+  <nav class="app-bar eval-nav" aria-label="Site">
+    <a class="app-brand" href="/">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span>What's My Name?</span>
+    </a>
     <div class="eval-nav-links">
-      <a class="nav-pill" href="/">← Play</a>
-      <a class="nav-pill" href="/evaluate.html">Upload your photo</a>
-      <a class="nav-pill is-current" href="/privacy.html" aria-current="page">Privacy &amp; photo removal</a>
+      <a class="nav-pill" href="/">Play</a>
+      <a class="nav-pill" href="/evaluate.html">Upload<span class="nav-more"> your photo</span></a>
+      <a class="nav-pill is-current" href="/privacy.html" aria-current="page">Privacy<span class="nav-more"> &amp; photo removal</span></a>
     </div>
   </nav>
 
   <header class="privacy-hero">
-    <p class="end-brand">What's My Name?</p>
-    <h1>Privacy and photo removal</h1>
-    <p>What's My Name? is <a href="/">a daily game of guessing first names from 8 portraits</a> (Daily Classic, 1940s Archive, Community Faces and Free Play). Adults can also <a href="/evaluate.html">upload a photo of themselves</a> to see what name strangers give them. No account or password is needed.</p>
+    <div class="privacy-hero-copy">
+      <p class="end-brand">Trust &amp; Data Controls</p>
+      <h1>Privacy and photo removal</h1>
+      <p>What's My Name? is <a href="/">a daily game of guessing first names from 8 portraits</a> (Daily Classic, 1940s Archive, Community Faces and Free Play). Adults can also <a href="/evaluate.html">upload a photo of themselves</a> to see what name strangers give them. No account or password is needed.</p>
+    </div>
     <ul class="privacy-jump" aria-label="On this page">
       <li><a href="#removal-heading">Take a photo down</a></li>
       <li><a href="#data-heading">What is stored</a></li>
-      <li><a href="#cancel-heading">Cancel a monthly pass</a></li>
-      <li><a href="#sources-heading">Where the portraits come from</a></li>
+      <li><a href="#cancel-heading">Cancel a pass</a></li>
+      <li><a href="#sources-heading">Portrait sources</a></li>
     </ul>
   </header>
 
   <section class="removal-callout" aria-labelledby="removal-heading">
     <div class="removal-callout-head">
-      <p class="removal-kicker">Photo removal</p>
+      <p class="removal-kicker">Instant Takedown</p>
       <h2 id="removal-heading">Two clear ways to take a portrait down</h2>
       <p class="removal-callout-lede">Every submitted portrait can be deleted at any time by its uploader, and anybody who appears in a portrait here can ask for it to be removed.</p>
     </div>
 
     <div class="removal-paths">
       <article class="removal-path">
-        <span class="removal-path-num">If you uploaded it</span>
+        <span class="removal-path-num">Self-uploaded</span>
         <h3>Delete your own submitted portrait</h3>
-        <p>Remove any portrait you sent, free or paid, in two clicks: on the <a href="/evaluate.html">Upload your photo</a> page in the browser you sent it from, or on its private results page. That deletes the portrait, the first name and nicknames you gave, and every guess made about it, so its report goes too and the link you sent to friends stops working.</p>
+        <p>Remove any portrait you sent, free or paid, in two clicks on the <a href="/evaluate.html">Upload your photo</a> page in the browser you sent it from, or on its private results page. That deletes the portrait, the first name and nicknames you gave, and every guess made about it, so its report goes too and the link you sent to friends stops working.</p>
         <p>A browser that already loaded the portrait can keep showing it for up to five minutes, and our hosting provider's automatic recovery copies can hold it for up to 30 days before they expire.</p>
       </article>
 
       <article class="removal-path">
-        <span class="removal-path-num">If somebody else did</span>
+        <span class="removal-path-num">Archive or third-party</span>
         <h3>Request removal of a portrait of you</h3>
         <p>If you appear in a portrait here, whether we chose it or somebody else sent it in, and want it removed, open a removal request on <a href="https://github.com/patrg444/whats-my-name/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a>. Give the first name or the photo origin link shown after a guess, so we can find it.</p>
       </article>
     </div>
-  </section>
-
-  <section class="sources-band" aria-labelledby="review-heading">
-    <h2 id="review-heading">Every submitted photo is checked first</h2>
-    <p>A person checks every submitted photo before players see it. Until it is approved, only its sender and the reviewer can open it. A photo that isn't approved is deleted, and its sender is told why. Submitted photos aren't sent to an AI service or used to train one.</p>
   </section>
 
   <section class="data-grid-section" aria-labelledby="data-heading">
@@ -94,10 +95,17 @@
     </div>
   </section>
 
-  <section class="sources-band" aria-labelledby="cancel-heading">
-    <h2 id="cancel-heading">Cancelling a monthly pass</h2>
-    <p>An Unlimited Profile Pass renews every month until you cancel it, and removing a portrait does not cancel it. To cancel, choose "Manage or cancel" on the <a href="/evaluate.html">Upload your photo</a> page and sign in to Stripe with the email address you paid with. When the pass ends, your live portrait is paused, and it stays on that page until you remove it.</p>
-  </section>
+  <div class="policy-cards-grid">
+    <section class="sources-band" aria-labelledby="review-heading">
+      <h2 id="review-heading">Every submitted photo is checked first</h2>
+      <p>A person checks every submitted photo before players see it. Until it is approved, only its sender and the reviewer can open it. A photo that isn't approved is deleted, and its sender is told why. Submitted photos aren't sent to an AI service or used to train one.</p>
+    </section>
+
+    <section class="sources-band" aria-labelledby="cancel-heading">
+      <h2 id="cancel-heading">Cancelling a monthly pass</h2>
+      <p>An Unlimited Profile Pass renews every month until you cancel it, and removing a portrait does not cancel it. To cancel, choose "Manage or cancel" on the <a href="/evaluate.html">Upload your photo</a> page and sign in to Stripe with the email address you paid with. When the pass ends, your live portrait is paused, and it stays on that page until you remove it.</p>
+    </section>
+  </div>
 
   <section class="sources-band" aria-labelledby="sources-heading">
     <h2 id="sources-heading">Where the portraits come from</h2>

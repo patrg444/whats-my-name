@@ -13,13 +13,17 @@
 </head>
 <body>
 <main class="results-page">
-  <nav class="page-nav eval-nav" aria-label="Site">
+  <nav class="app-bar eval-nav" aria-label="Site">
+    <a class="app-brand" href="/">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span>What's My Name?</span>
+    </a>
     <div class="eval-nav-links">
-      <a class="nav-pill" href="/">← Play</a>
-      <a class="nav-pill" href="/evaluate.html">Upload your photo</a>
-      <a class="nav-pill" href="/privacy.html">Privacy &amp; photo removal</a>
+      <a class="nav-pill" href="/">Play</a>
+      <a class="nav-pill" href="/evaluate.html">Upload<span class="nav-more"> your photo</span></a>
+      <a class="nav-pill" href="/privacy.html">Privacy<span class="nav-more"> &amp; photo removal</span></a>
+      <button id="refresh-results" class="secondary small-btn" type="button" hidden>Refresh</button>
     </div>
-    <button id="refresh-results" class="secondary small-btn" type="button" hidden>Refresh</button>
   </nav>
 
   <div id="results-banner" class="banner" role="status" hidden></div>

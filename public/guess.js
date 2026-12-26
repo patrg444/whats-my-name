@@ -79,8 +79,14 @@ function renderTopGuesses(result, hasProgress) {
       const rank = make('span', 'top-rank', `${idx + 1}.`);
       const topName = make('span', 'top-name', item.name);
       const countVal = Number.isFinite(item.count) ? item.count : 0;
+      const pctVal = Math.max(0, Math.min(100, Number(item.percent) || 0));
       const meta = make('span', 'top-meta', `(${countVal})`);
-      const li = make('li', 'top-item', rank, ' ', topName, ' ', meta);
+      const rowHead = make('span', 'top-row-head', rank, ' ', topName, ' ', meta);
+      const fill = make('span', 'top-bar-fill');
+      fill.style.setProperty('--bar-w', `${pctVal}%`);
+      const bar = make('span', 'top-bar-track', fill);
+      bar.setAttribute('aria-hidden', 'true');
+      const li = make('li', `top-item${idx === 0 ? ' is-leader' : ''}`, rowHead, bar);
       const guessWord = countVal === 1 ? 'guess' : 'guesses';
       li.setAttribute('aria-label', `${idx + 1}. ${item.name}, ${countVal} ${guessWord}, ${item.percent}%`);
       return li;

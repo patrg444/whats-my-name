@@ -13,11 +13,15 @@
 </head>
 <body>
 <main class="guess-page">
-  <nav class="page-nav eval-nav" aria-label="Site">
+  <nav class="app-bar eval-nav" aria-label="Site">
+    <a class="app-brand" href="/">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span>What's My Name?</span>
+    </a>
     <div class="eval-nav-links">
-      <a class="nav-pill" href="/">← Play</a>
-      <a class="nav-pill" href="/evaluate.html">Upload your photo</a>
-      <a class="nav-pill" href="/privacy.html">Privacy &amp; photo removal</a>
+      <a class="nav-pill" href="/">Play</a>
+      <a class="nav-pill" href="/evaluate.html">Upload<span class="nav-more"> your photo</span></a>
+      <a class="nav-pill" href="/privacy.html">Privacy<span class="nav-more"> &amp; photo removal</span></a>
     </div>
   </nav>
 
@@ -47,60 +51,64 @@
   </section>
 
   <form id="guess-stage" class="guess-stage" novalidate hidden>
-    <header class="guess-head">
-      <div>
-        <p class="end-brand">Friend Challenge</p>
-        <h1>What's this person's first name?</h1>
-      </div>
-      <span id="portrait-badge" class="status-chip agree" hidden>Community portrait</span>
-    </header>
-
     <div class="guess-photo-wrap">
       <img id="guess-img" class="guess-photo" alt="" width="800" height="1000">
     </div>
 
-    <div id="tag" data-mode="guess">
-      <div class="tag-head">
-        <p id="note" hidden></p>
-        <p class="hello" id="hello-band"><b>HELLO</b> <span>my name is</span></p>
-        <p class="verdict" id="verdict-band" hidden>
-          <span id="verdict-pill"></span>
-          <span id="verdict-extra"></span>
-        </p>
-      </div>
+    <div class="guess-console">
+      <header class="guess-head">
+        <div>
+          <p class="end-brand">Friend Challenge</p>
+          <h1>What's this person's first name?</h1>
+        </div>
+        <span id="portrait-badge" class="status-chip agree" hidden>Community portrait</span>
+      </header>
 
-      <label class="tag-body" id="guess-wrap">
-        <span class="unseen">First name</span>
-        <input id="guess" type="text" maxlength="40" placeholder="Type a first name…" aria-label="First name" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="go">
-      </label>
+      <div id="tag" data-mode="guess">
+        <div class="tag-head">
+          <p id="note" hidden></p>
+          <p class="hello" id="hello-band"><b>HELLO</b> <span>my name is</span></p>
+          <p class="verdict" id="verdict-band" hidden>
+            <span id="verdict-pill"></span>
+            <span id="verdict-extra"></span>
+          </p>
+        </div>
 
-      <div class="tag-body reveal-body" id="reveal" hidden>
-        <p id="reveal-match" class="reveal-match" hidden>Name match</p>
-        <p class="reveal-guess"><span class="reveal-kicker">Your guess:</span> <span id="reveal-name"></span></p>
-        <p id="reveal-sub"></p>
-        <div id="reveal-top" class="reveal-top" hidden>
-          <p id="reveal-top-title" class="reveal-top-title"></p>
-          <ol id="reveal-top-list" class="reveal-top-list"></ol>
+        <label class="tag-body" id="guess-wrap">
+          <span class="unseen">First name</span>
+          <input id="guess" type="text" maxlength="40" placeholder="Type a first name…" aria-label="First name" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="go">
+        </label>
+
+        <div class="tag-body reveal-body" id="reveal" hidden>
+          <div class="reveal-summary">
+            <p id="reveal-match" class="reveal-match" hidden>Name match</p>
+            <p class="reveal-guess"><span class="reveal-kicker">Your guess:</span> <span id="reveal-name"></span></p>
+            <p id="reveal-sub"></p>
+          </div>
+          <div id="reveal-top" class="reveal-top" hidden>
+            <p id="reveal-top-title" class="reveal-top-title"></p>
+            <ol id="reveal-top-list" class="reveal-top-list"></ol>
+          </div>
         </div>
       </div>
-    </div>
 
-    <div id="guess-row" class="row">
-      <button id="next" class="primary" type="submit" aria-disabled="true">
-        <span class="words" id="next-words">Guess</span>
-        <kbd class="keycap" aria-hidden="true">↵</kbd>
-        <span class="arrow"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
-      </button>
-    </div>
-
-    <section id="guess-ctas" class="guess-cta-card" aria-live="polite" hidden>
-      <h2>Keep playing</h2>
-      <p class="muted-copy">Guess today's shared 8-face set or upload your photo to see what name strangers give you.</p>
-      <div class="guess-cta-row">
-        <a id="play-daily-cta" class="action-link-btn is-primary" href="/">Play Today's 8-Face Daily →</a>
-        <a class="action-link-btn" href="/evaluate.html">Upload your photo →</a>
+      <div id="guess-row" class="row">
+        <button id="next" class="primary" type="submit" aria-disabled="true">
+          <span class="words" id="next-words">Guess</span>
+          <kbd class="keycap" aria-hidden="true">↵</kbd>
+          <span class="arrow"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+        </button>
       </div>
-    </section>
+
+      <section id="guess-ctas" class="guess-cta-card" aria-live="polite" hidden>
+        <h2>Keep playing</h2>
+        <p class="muted-copy">Guess today's shared 8-face set or upload your photo to see what name strangers give you.</p>
+        <div class="guess-cta-row">
+          <a id="play-daily-cta" class="action-link-btn is-primary" href="/">Play Today's 8-Face Daily →</a>
+          <a class="action-link-btn" href="/evaluate.html">Upload your photo →</a>
+        </div>
+      </section>
+    </div>
   </form>
 
   <footer class="end-foot">

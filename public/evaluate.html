@@ -21,19 +21,26 @@
 </head>
 <body>
 <main class="eval-page">
-  <nav class="page-nav eval-nav" aria-label="Site">
+  <nav class="app-bar eval-nav" aria-label="Site">
+    <a class="app-brand" href="/">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span>What's My Name?</span>
+    </a>
     <div class="eval-nav-links">
-      <a class="nav-pill" href="/">← Play</a>
-      <a class="nav-pill is-current" href="/evaluate.html" aria-current="page">Upload your photo</a>
-      <a class="nav-pill" href="/privacy.html">Privacy &amp; photo removal</a>
+      <a class="nav-pill" href="/">Play</a>
+      <a class="nav-pill is-current" href="/evaluate.html" aria-current="page">Upload<span class="nav-more"> your photo</span></a>
+      <a class="nav-pill" href="/privacy.html">Privacy<span class="nav-more"> &amp; photo removal</span></a>
     </div>
   </nav>
 
   <div id="payment-banner" class="banner" role="status" hidden></div>
 
   <section id="free-success" class="free-success-card" role="status" aria-live="polite" hidden>
-    <h2>Your photo is waiting for approval</h2>
-    <p id="free-success-copy">We check every photo before it goes live. Your private results page shows when yours is approved, and you'll get a link to send to friends there.</p>
+    <div class="free-success-head">
+      <span class="status-chip right">Submitted for review</span>
+      <h2>Your photo is waiting for approval</h2>
+      <p id="free-success-copy">We check every photo before it goes live. Your private results page shows when yours is approved, and you'll get a link to send to friends there.</p>
+    </div>
     <div class="share-link-box">
       <div class="share-link-row">
         <code id="free-results-url" class="share-url-code"></code>
@@ -45,11 +52,11 @@
 
   <div id="notices" class="eval-list" hidden></div>
 
-  <section id="my-evaluations" hidden>
+  <section id="my-evaluations" class="my-evals-panel" hidden>
     <header class="section-head">
       <div>
         <h2>Your photos</h2>
-        <p class="muted-copy">The first names that strangers and friends guess when they see each photo you sent.</p>
+        <p class="muted-copy">Live breakdown of the first names strangers and friends guess for each photo you sent.</p>
       </div>
       <button id="refresh-evals" class="secondary small-btn" type="button">Refresh</button>
     </header>
@@ -61,69 +68,20 @@
       <h2 id="pass-title">Your Unlimited Pass is active</h2>
       <p>It renews every month until you cancel, even with no photo live. When it ends, your live photo is paused and your reports stay here until you remove them.</p>
     </div>
-    <a class="back-link" data-manage-pass target="_blank" rel="noopener noreferrer" hidden>Manage or cancel pass</a>
+    <a class="action-link-btn" data-manage-pass target="_blank" rel="noopener noreferrer" hidden>Manage or cancel pass</a>
   </section>
 
-  <section id="sample-preview" class="prose-card sample-preview-card" aria-labelledby="sample-preview-title">
-    <div class="sample-preview-top">
-      <div>
-        <p class="end-brand">What you get</p>
-        <h2 id="sample-preview-title">A report like this one</h2>
-      </div>
-      <span class="sample-eyebrow">Sample preview</span>
-    </div>
-
-    <div class="sample-preview-body">
-      <img class="sample-thumb" src="/preview-portrait.svg" alt="Illustrated example portrait showing how a 4:5 headshot appears in your report" width="240" height="300">
-      <div class="sample-meta">
-        <p class="sample-headline">Strangers think you look most like a Claire (28%), followed by Hannah (19%).</p>
-        <p class="sample-sub">142 strangers guessed · Top guesses: Claire (28%), Hannah (19%), Sarah (14%)</p>
-        <p class="muted-copy">An example, not a real person. Your own report counts real guesses from players in Community Faces and Free Play, and from friends you send your link to.</p>
-      </div>
-    </div>
-
-    <ol class="rank-list" aria-label="Sample guessed name breakdown">
-      <li class="rank-row is-top">
-        <div class="rank-top">
-          <span class="rank-label"><span class="rank-num">01</span> Claire</span>
-          <span class="rank-stat">28% (40)</span>
-        </div>
-        <span class="rank-meter" aria-hidden="true"><span class="rank-fill rank-w-28"></span></span>
-      </li>
-      <li class="rank-row is-right">
-        <div class="rank-top">
-          <span class="rank-label"><span class="rank-num">02</span> Hannah <span class="rank-match-mark">✓ Real name</span></span>
-          <span class="rank-stat">19% (27)</span>
-        </div>
-        <span class="rank-meter" aria-hidden="true"><span class="rank-fill rank-w-19"></span></span>
-      </li>
-      <li class="rank-row">
-        <div class="rank-top">
-          <span class="rank-label"><span class="rank-num">03</span> Sarah</span>
-          <span class="rank-stat">14% (20)</span>
-        </div>
-        <span class="rank-meter" aria-hidden="true"><span class="rank-fill rank-w-14"></span></span>
-      </li>
-    </ol>
-  </section>
-
-  <section class="builder-section" id="builder-section">
+  <section class="studio-shell" id="builder-section">
     <header class="builder-head">
-      <p class="end-brand">Upload your photo</p>
-      <h1 id="builder-title">What do strangers think your name is?</h1>
-      <p class="muted-copy" id="builder-lede">Frame your portrait, enter your real first name, and send a free photo for approval to Community Faces or pick a Priority Pass for front-of-deck placement.</p>
-      <p class="muted-copy eval-note">For adults 18 or older, with a photo of yourself. You get a link to send to friends and a private page with your results, and you can remove your photo anytime.</p>
+      <div class="builder-title-row">
+        <div>
+          <p class="studio-kicker">Portrait Studio · Adults 18+</p>
+          <h1 id="builder-title">What do strangers think your name is?</h1>
+        </div>
+        <span class="studio-pill">No account needed</span>
+      </div>
+      <p class="muted-copy" id="builder-lede">Frame your 4:5 portrait, enter your real first name, and send a free photo for approval to Community Faces or choose a Priority Pass.</p>
     </header>
-
-    <aside id="photo-guidelines" class="guidelines-box" aria-labelledby="guidelines-heading">
-      <h2 id="guidelines-heading" class="guidelines-title">Photo quality guidelines</h2>
-      <ul class="guidelines-list">
-        <li><span class="guide-num" aria-hidden="true">1</span><span><strong>Even natural light:</strong> avoid harsh shadows or strong backlighting.</span></li>
-        <li><span class="guide-num" aria-hidden="true">2</span><span><strong>Face forward &amp; centered:</strong> frame head and shoulders in the 4:5 crop.</span></li>
-        <li><span class="guide-num" aria-hidden="true">3</span><span><strong>No sunglasses, hats, or filters:</strong> clear view helps players guess naturally.</span></li>
-        <li><span class="guide-num" aria-hidden="true">4</span><span><strong>Single adult 18+ only:</strong> your own portrait, never group photos or minors.</span></li>
-      </ul>
-    </aside>
 
     <form id="eval-form" novalidate>
       <div class="cropper-grid">
@@ -131,8 +89,11 @@
           <div id="crop-frame" class="crop-frame" tabindex="0" aria-label="Portrait crop area">
             <canvas id="crop-canvas" width="800" height="1000"></canvas>
             <div id="crop-empty" class="crop-empty">
-              <p><strong>1. Choose a portrait photo</strong></p>
-              <p class="muted-copy">Drag to position · 4:5 portrait frame</p>
+              <span class="crop-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="28" height="28"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M12 8a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm-5 9.5c1-2.2 2.8-3.5 5-3.5s4 1.3 5 3.5"/></svg>
+              </span>
+              <p class="crop-prompt-title">Choose a portrait photo</p>
+              <p class="crop-prompt-sub">Click or tap to select · Drag to position 4:5 crop</p>
             </div>
           </div>
 
@@ -147,6 +108,16 @@
               <input id="zoom-slider" type="range" min="1" max="3" step="0.02" value="1">
             </label>
           </div>
+
+          <aside id="photo-guidelines" class="guidelines-box" aria-labelledby="guidelines-heading">
+            <h2 id="guidelines-heading" class="guidelines-title">Studio framing checklist</h2>
+            <ul class="guidelines-list">
+              <li><span class="guide-num" aria-hidden="true">1</span><span><strong>Even light:</strong> no harsh backlight</span></li>
+              <li><span class="guide-num" aria-hidden="true">2</span><span><strong>Centered:</strong> head &amp; shoulders</span></li>
+              <li><span class="guide-num" aria-hidden="true">3</span><span><strong>Clear face:</strong> no hats or shades</span></li>
+              <li><span class="guide-num" aria-hidden="true">4</span><span><strong>Solo 18+:</strong> your own photo only</span></li>
+            </ul>
+          </aside>
         </div>
 
         <div class="fields-col">
@@ -165,7 +136,7 @@
           <p id="replacement-note" class="banner" hidden>You've already paid for one photo. Choose Single Photo Priority to send another without paying again.</p>
 
           <fieldset class="plan-picker" id="plan-fieldset">
-            <legend>Choose how to publish</legend>
+            <legend>Placement tier</legend>
 
             <label class="plan-card" data-plan="free">
               <input type="radio" name="plan" value="free" checked>
@@ -174,7 +145,7 @@
                   <strong>Free Community Share</strong>
                   <span class="plan-price">$0 <small>free</small></span>
                 </div>
-                <p>Shown in Community Faces &amp; Free Play once approved. You get a link to send to friends and a private page with your results. Up to 2 free photos at a time.</p>
+                <p>Enters Community Faces &amp; Free Play once approved, with a friend-share link and private live report (up to 2 active photos).</p>
               </div>
             </label>
 
@@ -185,7 +156,7 @@
                   <strong>Single Photo Priority</strong>
                   <span class="plan-price">$5 <small>one-time</small></span>
                 </div>
-                <p>Priority placement at the front of Free Play &amp; Community Faces rotation plus a permanent live breakdown report.</p>
+                <p>Front-of-deck priority placement in Free Play &amp; Community Faces plus a permanent live breakdown report.</p>
               </div>
             </label>
 
@@ -196,7 +167,7 @@
                   <strong>Unlimited Profile Pass</strong>
                   <span class="plan-price">$12 <small>/ month</small></span>
                 </div>
-                <p>Priority placement in Free Play &amp; Community Faces rotation plus unlimited photo swaps for testing different looks, with a separate report for each. Renews every month until you cancel, which you can do from this page.</p>
+                <p>Priority placement plus unlimited photo swaps with separate reports. Renews monthly; cancel anytime from this page.</p>
               </div>
             </label>
           </fieldset>
@@ -206,7 +177,7 @@
             <span id="consent-text"></span>
           </label>
 
-          <p class="muted-copy">We check every photo before it goes live. <a href="/privacy.html">What we keep and how to remove it</a></p>
+          <p class="muted-copy studio-review-note">Every photo is checked by a person before going live, and you can delete yours anytime. <a href="/privacy.html">Privacy &amp; removal details</a></p>
 
           <p id="form-error" class="form-error" role="alert" hidden></p>
 
@@ -218,26 +189,72 @@
     </form>
   </section>
 
-  <section id="uploader-key-strip" class="key-strip" aria-labelledby="key-strip-title">
-    <div class="key-strip-top">
-      <div class="key-strip-copy">
-        <h2 id="key-strip-title" class="key-strip-title">No account needed</h2>
-        <p class="muted-copy">This browser remembers the photos you send, so you can see your results and remove a photo anytime. To get to them from another browser or device, copy your private link here and open it there.</p>
+  <div class="studio-secondary-grid">
+    <section id="sample-preview" class="prose-card sample-preview-card" aria-labelledby="sample-preview-title">
+      <div class="sample-preview-top">
+        <div>
+          <p class="end-brand">Report Telemetry</p>
+          <h2 id="sample-preview-title">Live breakdown you receive</h2>
+        </div>
+        <span class="sample-eyebrow">Sample preview</span>
       </div>
-      <div class="key-strip-actions">
-        <button id="copy-key" class="secondary small-btn" type="button" hidden>Copy my private link</button>
-        <button id="restore-key-toggle" class="secondary small-btn" type="button" aria-expanded="false" aria-controls="restore-key-panel">I have a private link</button>
+
+      <div class="sample-preview-body">
+        <img class="sample-thumb" src="/preview-portrait.svg" alt="Illustrated example portrait showing how a 4:5 headshot appears in your report" width="240" height="300">
+        <div class="sample-meta">
+          <p class="sample-headline">Strangers think you look most like a Claire (28%), followed by Hannah (19%).</p>
+          <p class="sample-sub">142 strangers guessed · Top guesses: Claire (28%), Hannah (19%), Sarah (14%)</p>
+          <p class="muted-copy">Illustrative data. Your private dashboard tallies real votes from Community Faces, Free Play, and friends you share your link with.</p>
+        </div>
       </div>
-    </div>
-    <form id="restore-key-panel" class="restore-key-panel" novalidate hidden>
-      <label for="restore-key-input">Paste your private link</label>
-      <div class="restore-key-row">
-        <input id="restore-key-input" class="text-input" type="text" maxlength="200" placeholder="Paste the whole link here" autocomplete="off" spellcheck="false">
-        <button id="restore-key-submit" class="primary small-btn" type="submit">Show my photos</button>
+
+      <ol class="rank-list" aria-label="Sample guessed name breakdown">
+        <li class="rank-row is-top">
+          <div class="rank-top">
+            <span class="rank-label"><span class="rank-num">01</span> Claire</span>
+            <span class="rank-stat">28% (40)</span>
+          </div>
+          <span class="rank-meter" aria-hidden="true"><span class="rank-fill rank-w-28"></span></span>
+        </li>
+        <li class="rank-row is-right">
+          <div class="rank-top">
+            <span class="rank-label"><span class="rank-num">02</span> Hannah <span class="rank-match-mark">✓ Real name</span></span>
+            <span class="rank-stat">19% (27)</span>
+          </div>
+          <span class="rank-meter" aria-hidden="true"><span class="rank-fill rank-w-19"></span></span>
+        </li>
+        <li class="rank-row">
+          <div class="rank-top">
+            <span class="rank-label"><span class="rank-num">03</span> Sarah</span>
+            <span class="rank-stat">14% (20)</span>
+          </div>
+          <span class="rank-meter" aria-hidden="true"><span class="rank-fill rank-w-14"></span></span>
+        </li>
+      </ol>
+    </section>
+
+    <section id="uploader-key-strip" class="prose-card key-strip" aria-labelledby="key-strip-title">
+      <div class="key-strip-top">
+        <div class="key-strip-copy">
+          <p class="end-brand">Browser Sync</p>
+          <h2 id="key-strip-title" class="key-strip-title">No account needed</h2>
+          <p class="muted-copy">This browser automatically remembers the photos you send so you can check results or delete a photo in two clicks. To open your dashboard on another device, copy or paste your private link below.</p>
+        </div>
+        <div class="key-strip-actions">
+          <button id="copy-key" class="secondary small-btn" type="button" hidden>Copy my private link</button>
+          <button id="restore-key-toggle" class="secondary small-btn" type="button" aria-expanded="false" aria-controls="restore-key-panel">I have a private link</button>
+        </div>
       </div>
-      <p id="restore-key-error" class="form-error" role="alert" hidden></p>
-    </form>
-  </section>
+      <form id="restore-key-panel" class="restore-key-panel" novalidate hidden>
+        <label for="restore-key-input">Paste your private link</label>
+        <div class="restore-key-row">
+          <input id="restore-key-input" class="text-input" type="text" maxlength="200" placeholder="Paste the whole link here" autocomplete="off" spellcheck="false">
+          <button id="restore-key-submit" class="primary small-btn" type="submit">Show my photos</button>
+        </div>
+        <p id="restore-key-error" class="form-error" role="alert" hidden></p>
+      </form>
+    </section>
+  </div>
 
   <footer class="end-foot">
     <div class="foot-links">

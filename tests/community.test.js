@@ -94,13 +94,13 @@ test('/evaluate.html sample preview, guidelines, 3-tier selector, free cropper s
   try {
     await page.until(() => document.querySelector('#sample-preview img')?.complete);
 
-    // Sample preview & guidelines before form
+    // Studio workspace sits above the fold ahead of the sample telemetry widget
     const previewInfo = await page.run(() => {
       const sample = document.getElementById('sample-preview');
       const builder = document.getElementById('builder-section');
       const img = sample.querySelector('img');
       return {
-        beforeBuilder: Boolean(sample.compareDocumentPosition(builder) & Node.DOCUMENT_POSITION_FOLLOWING),
+        studioFirst: Boolean(builder.compareDocumentPosition(sample) & Node.DOCUMENT_POSITION_FOLLOWING),
         badge: sample.querySelector('.sample-eyebrow')?.textContent.trim(),
         rankCount: sample.querySelectorAll('.rank-row').length,
         topCount: sample.querySelectorAll('.rank-row.is-top').length,
@@ -110,7 +110,7 @@ test('/evaluate.html sample preview, guidelines, 3-tier selector, free cropper s
         guidelinesCount: document.querySelectorAll('#photo-guidelines .guidelines-list li').length
       };
     });
-    assert.equal(previewInfo.beforeBuilder, true);
+    assert.equal(previewInfo.studioFirst, true);
     assert.equal(previewInfo.badge, 'Sample preview');
     assert.equal(previewInfo.rankCount, 3);
     assert.equal(previewInfo.topCount, 1);
