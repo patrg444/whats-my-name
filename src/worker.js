@@ -1,8 +1,9 @@
 // Cloudflare Worker + SQLite-backed Durable Object entrypoint.
-// Serves static assets from public/ via env.ASSETS and scores/persists guesses & paid photo evaluations in one SQLite Durable Object.
+// Serves static assets from public/ via env.ASSETS and scores/persists guesses, daily runs & photo evaluations in one SQLite Durable Object.
 import { exactKey, looseKey } from '../public/names.js';
 import { createApp } from './app.js';
-import { summarizeProfileEvaluation } from './evaluation.js';
+import { buildDailyStatsResponse } from './daily.js';
+import { summarizeProfileEvaluation, summarizeTopGuesses } from './evaluation.js';
 import { madeUp } from './people.js';
 import { score } from './score.js';
 import { readSettings } from './settings.js';
@@ -13,7 +14,7 @@ const SECURITY_HEADERS = {
   'Referrer-Policy': 'same-origin'
 };
 
-function openDurableVotes(storage) {
+export function openDurableVotes(storage) {
   storage.sql.exec(`CREATE TABLE IF NOT EXISTS guesses (
     number INTEGER PRIMARY KEY AUTOINCREMENT,
     time TEXT NOT NULL,
@@ -25,8 +26,13 @@ function openDurableVotes(storage) {
     loose TEXT NOT NULL,
     vote INTEGER NOT NULL,
     is_right INTEGER NOT NULL,
-    score REAL
+    score REAL,
+    score_source TEXT
   )`);
+  const guessCols = storage.sql.exec('PRAGMA table_info(guesses)').toArray();
+  if (!guessCols.some(col => col.name === 'score_source')) {
+    storage.sql.exec('ALTER TABLE guesses ADD COLUMN score_source TEXT');
+  }
   storage.sql.exec('CREATE UNIQUE INDEX IF NOT EXISTS one_vote_each ON guesses (person, player) WHERE vote = 1');
 
   storage.sql.exec(`CREATE TABLE IF NOT EXISTS profiles (
@@ -50,6 +56,20 @@ function openDurableVotes(storage) {
   }
   storage.sql.exec('CREATE INDEX IF NOT EXISTS profiles_owner_idx ON profiles (owner_token)');
   storage.sql.exec('CREATE INDEX IF NOT EXISTS profiles_status_idx ON profiles (status)');
+
+  storage.sql.exec(`CREATE TABLE IF NOT EXISTS daily_runs (
+    date TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    player TEXT NOT NULL,
+    completed_at TEXT NOT NULL,
+    guessed_count INTEGER NOT NULL,
+    skipped_count INTEGER NOT NULL,
+    right_count INTEGER NOT NULL,
+    vote_scored_count INTEGER NOT NULL,
+    avg_vote_share INTEGER,
+    PRIMARY KEY (date, mode, player)
+  )`);
+  storage.sql.exec('CREATE INDEX IF NOT EXISTS daily_runs_date_mode_idx ON daily_runs (date, mode)');
 
   const parseStoredAiPriors = raw => {
     if (!raw || typeof raw !== 'string') return null;
@@ -80,12 +100,20 @@ function openDurableVotes(storage) {
         ).toArray().length > 0;
         const vote = by === 'player' && !alreadyVoted;
         storage.sql.exec(
-          `INSERT INTO guesses (time, person, player, guessed_by, typed, exact, loose, vote, is_right, score)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          new Date().toISOString(), person.id, player, by, typed, exact, loose, Number(vote), Number(result.right), result.score
+          `INSERT INTO guesses (time, person, player, guessed_by, typed, exact, loose, vote, is_right, score, score_source)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          new Date().toISOString(), person.id, player, by, typed, exact, loose, Number(vote), Number(result.right), result.score, result.source
         );
         return result;
       });
+    },
+
+    topGuesses({ personId, player, groupAccents = true, limit = 3 }) {
+      const voteRows = storage.sql.exec(
+        'SELECT typed, exact, loose FROM guesses WHERE vote = 1 AND person = ? AND player <> ?',
+        personId, player
+      ).toArray();
+      return summarizeTopGuesses(voteRows, { groupAccents, limit });
     },
 
     createProfileDraft({ id, ownerToken, name, alsoRight, plan, imageBytes, status = 'pending', aiPriors = null }) {
@@ -147,6 +175,19 @@ function openDurableVotes(storage) {
       return true;
     },
 
+    profileStatus(id) {
+      const rows = storage.sql.exec('SELECT status FROM profiles WHERE id = ? LIMIT 1', id).toArray();
+      return rows.length ? rows[0].status : null;
+    },
+
+    countActiveFreeProfiles(ownerToken) {
+      const [row] = storage.sql.exec(
+        `SELECT COUNT(*) AS count FROM profiles WHERE owner_token = ? AND plan = 'free' AND status = 'active'`,
+        ownerToken
+      ).toArray();
+      return Number(row?.count ?? 0);
+    },
+
     photoBytes(id) {
       const rows = storage.sql.exec(`SELECT image_jpeg FROM profiles WHERE id = ? AND status IN ('active', 'pending', 'paused')`, id).toArray();
       if (!rows.length || !rows[0].image_jpeg) return null;
@@ -177,7 +218,7 @@ function openDurableVotes(storage) {
                (SELECT COUNT(*) FROM guesses g WHERE g.person = p.id AND g.vote = 1) AS vote_count
         FROM profiles p
         WHERE p.status = 'active'
-        ORDER BY vote_count ASC, p.created_at DESC
+        ORDER BY CASE WHEN p.plan IN ('single', 'monthly') THEN 0 ELSE 1 END ASC, vote_count ASC, p.created_at DESC
       `).toArray().map(row => ({
         id: row.id,
         cleared: true,
@@ -212,6 +253,65 @@ function openDurableVotes(storage) {
           groupAccents
         });
       });
+    },
+
+    completeDailyRun({ date, mode, player, dailyIds }) {
+      storage.transactionSync(() => {
+        const existing = storage.sql.exec(
+          'SELECT 1 AS yes FROM daily_runs WHERE date = ? AND mode = ? AND player = ? LIMIT 1',
+          date, mode, player
+        ).toArray();
+        if (!existing.length) {
+          const minTime = `${date}T00:00:00.000Z`;
+          let guessedCount = 0;
+          let rightCount = 0;
+          let voteScoredCount = 0;
+          let voteScoreSum = 0;
+          for (const personId of dailyIds) {
+            const rows = storage.sql.exec(
+              'SELECT is_right, score, score_source FROM guesses WHERE person = ? AND player = ? AND time >= ? ORDER BY number ASC LIMIT 1',
+              personId, player, minTime
+            ).toArray();
+            if (!rows.length) continue;
+            const g = rows[0];
+            guessedCount += 1;
+            if (Number(g.is_right) === 1) rightCount += 1;
+            if (g.score_source === 'votes' && g.score !== null && g.score !== undefined && Number.isFinite(Number(g.score))) {
+              voteScoredCount += 1;
+              voteScoreSum += Number(g.score);
+            }
+          }
+          const skippedCount = dailyIds.length - guessedCount;
+          const avgVoteShare = voteScoredCount > 0 ? Math.round(voteScoreSum / voteScoredCount) : null;
+          storage.sql.exec(
+            `INSERT OR IGNORE INTO daily_runs
+             (date, mode, player, completed_at, guessed_count, skipped_count, right_count, vote_scored_count, avg_vote_share)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            date,
+            mode,
+            player,
+            new Date().toISOString(),
+            guessedCount,
+            skippedCount,
+            rightCount,
+            voteScoredCount,
+            avgVoteShare
+          );
+        }
+      });
+      const rows = storage.sql.exec(
+        'SELECT player, guessed_count, skipped_count, right_count, vote_scored_count, avg_vote_share FROM daily_runs WHERE date = ? AND mode = ?',
+        date, mode
+      ).toArray();
+      return buildDailyStatsResponse({ date, mode, roundSize: dailyIds.length, rows, player });
+    },
+
+    dailyStats({ date, mode, player = null, roundSize = 8 }) {
+      const rows = storage.sql.exec(
+        'SELECT player, guessed_count, skipped_count, right_count, vote_scored_count, avg_vote_share FROM daily_runs WHERE date = ? AND mode = ?',
+        date, mode
+      ).toArray();
+      return buildDailyStatsResponse({ date, mode, roundSize, rows, player });
     },
 
     all: () => storage.sql.exec('SELECT * FROM guesses ORDER BY number').toArray().map(r => ({ ...r }))
@@ -267,8 +367,30 @@ export default {
     if (request.method === 'POST') {
       return new Response(null, { status: 405, headers: { ...SECURITY_HEADERS, Allow: 'GET, HEAD' } });
     }
-    const assetRes = await env.ASSETS.fetch(request);
+    if (pathname === '/post-a-photo') {
+      return new Response(null, {
+        status: 302,
+        headers: { ...SECURITY_HEADERS, Location: '/evaluate.html', 'Cache-Control': 'no-store' }
+      });
+    }
+    let assetRequest = request;
+    let isDynamicPage = false;
+    if (/^\/guess\/[a-zA-Z0-9_-]{1,40}$/.test(pathname)) {
+      assetRequest = new Request(new URL('/guess.html', url), request);
+      isDynamicPage = true;
+    } else if (/^\/results\/[a-zA-Z0-9_-]{1,40}$/.test(pathname)) {
+      assetRequest = new Request(new URL('/results.html', url), request);
+      isDynamicPage = true;
+    }
+    let assetRes = await env.ASSETS.fetch(assetRequest);
+    if (isDynamicPage && assetRes.status >= 300 && assetRes.status < 400) {
+      const loc = assetRes.headers.get('Location');
+      if (loc) {
+        assetRes = await env.ASSETS.fetch(new Request(new URL(loc, url), request));
+      }
+    }
     const headers = new Headers(assetRes.headers);
+    if (isDynamicPage) headers.set('Cache-Control', 'no-store');
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) if (!headers.has(k)) headers.set(k, v);
     return new Response(assetRes.body, { status: assetRes.status, headers });
   }

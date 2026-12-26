@@ -107,11 +107,27 @@ export async function startServer({ port = 0, host, env = {}, deck = madeUp, ai 
       res.writeHead(response.status, headers).end(payload);
       return;
     }
-    const page = site.get(pathname);
-    if (req.method === 'POST') res.writeHead(405, { ...HEADERS, Allow: 'GET, HEAD' }).end();
-    else if (!page) res.writeHead(404, { ...HEADERS, 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found');
+    if (req.method === 'POST') {
+      res.writeHead(405, { ...HEADERS, Allow: 'GET, HEAD' }).end();
+      return;
+    }
+    if (pathname === '/post-a-photo') {
+      res.writeHead(302, { ...HEADERS, Location: '/evaluate.html', 'Cache-Control': 'no-store' }).end();
+      return;
+    }
+    let assetPath = pathname;
+    let isDynamicPage = false;
+    if (/^\/guess\/[a-zA-Z0-9_-]{1,40}$/.test(pathname)) {
+      assetPath = '/guess.html';
+      isDynamicPage = true;
+    } else if (/^\/results\/[a-zA-Z0-9_-]{1,40}$/.test(pathname)) {
+      assetPath = '/results.html';
+      isDynamicPage = true;
+    }
+    const page = site.get(assetPath);
+    if (!page) res.writeHead(404, { ...HEADERS, 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found');
     else {
-      const cache = page.type.startsWith('image/') ? 'public, max-age=300' : 'no-store';
+      const cache = !isDynamicPage && page.type.startsWith('image/') ? 'public, max-age=300' : 'no-store';
       res.writeHead(200, { ...HEADERS, 'Cache-Control': cache, 'Content-Type': page.type }).end(req.method === 'HEAD' ? undefined : page.body);
     }
   }

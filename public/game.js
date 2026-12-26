@@ -1,28 +1,63 @@
 // The game. Only the server knows the names; this page learns one after a guess at it has been sent.
+import {
+  buildShareText,
+  formatCountdown,
+  readStreak,
+  recordDailyCompletion,
+  renderDailyStats,
+  renderModeChecklist,
+  renderStreakCard,
+  utcToday
+} from './daily-ui.js';
 import { isName } from './names.js';
 
 const $ = id => document.getElementById(id);
-const play = $('play'), photo = $('photo'), tag = $('tag'), field = $('guess'), guessWrap = $('guess-wrap');
-const note = $('note'), helloBand = $('hello-band'), verdictBand = $('verdict-band'), verdictPill = $('verdict-pill'), verdictExtra = $('verdict-extra');
-const reveal = $('reveal'), revealName = $('reveal-name'), revealSub = $('reveal-sub'), timer = $('timer'), timerBar = $('timer-bar');
-const next = $('next'), nextWords = $('next-words'), skip = $('skip'), last = $('last'), news = $('news');
+const play = $('play'), screenEl = play.querySelector('.screen'), photo = $('photo'), tag = $('tag');
+const field = $('guess'), guessWrap = $('guess-wrap'), communityEmpty = $('community-empty');
+const note = $('note'), helloBand = $('hello-band'), verdictBand = $('verdict-band');
+const verdictPill = $('verdict-pill'), verdictExtra = $('verdict-extra');
+const reveal = $('reveal'), revealMatch = $('reveal-match'), revealName = $('reveal-name');
+const revealSub = $('reveal-sub'), revealTop = $('reveal-top');
+const next = $('next'), nextWords = $('next-words'), skip = $('skip'), zoomBtn = $('zoom-btn');
+const last = $('last'), playBlurb = play.querySelector('.play-blurb'), news = $('news');
 const stepEl = $('step'), tallyDotEl = $('tally-dot'), tallyEl = $('tally'), pipsEl = $('pips');
+const modeButtons = [...document.querySelectorAll('#mode-bar .mode-pill')];
+const zoomModal = $('zoom-modal'), zoomImg = $('zoom-img'), zoomClose = $('zoom-close');
+const againBtn = $('again'), againWords = $('again-words'), shareBtn = $('share-result'), shareX = $('share-x'), shareToast = $('share-toast');
+const streakCard = $('streak-card'), streakSummary = $('streak-summary'), streakDots = $('streak-dots');
+const dailyStatsEl = $('daily-stats'), statsHeadline = $('stats-headline'), statsSub = $('stats-sub');
+const histogramDetails = $('histogram-details'), histogramBars = $('histogram-bars');
+const checklistCount = $('checklist-count'), checklistGrid = $('checklist-grid');
 const touch = matchMedia('(pointer: coarse)');
 
-const REVEAL_MS = 1_150;
 const BOUNCE_GUARD_MS = 140;
 const ROUND_SIZE = 8;
+const HEX_32 = /^[0-9a-f]{32}$/;
 
-let people = [];                                           // everybody cleared in the game
+const MODE_BLURBS = {
+  daily: "Guess each person's first name in today's 8-portrait Daily Classic.",
+  vintage: "Guess each person's first name in today's 8-portrait 1940s Archive.",
+  community: 'Guess first names for real portraits submitted by players.',
+  free: "Guess each person's first name in an 8-portrait round."
+};
+
+let mode = 'daily';
+let currentDate = utcToday();
+let currentResetsAt = null;
+let modesMeta = null;
+let people = [];                                           // everybody cleared in the active mode
 let round = [];                                            // portraits dealt in this round (up to ROUND_SIZE)
 let seen = new Set();                                      // portrait ids already dealt across rounds in this session
 let turn = 0;                                              // whose face is up
 let history = [];                                          // { person, skipped, result? } for each completed turn
-let phase = 'loading';                                     // loading | guessing | sending | revealing | ended | failed
-let revealTimer = null;
+let phase = 'loading';                                     // loading | guessing | sending | revealing | ended | empty | failed
 let slowTimer = null;
+let countdownTimer = null;
+let toastTimer = null;
 let phaseAt = 0;
 let me = null;
+let zoomTrigger = null;
+let lastShareText = '';
 
 function make(tagName, className = '', ...content) {
   const element = document.createElement(tagName);
@@ -34,10 +69,13 @@ function make(tagName, className = '', ...content) {
 /** Shows one of the three screens: play, end or trouble. */
 function show(part) {
   for (const id of ['play', 'end', 'trouble']) $(id).hidden = id !== part;
+  if (part !== 'end' && countdownTimer) {
+    clearInterval(countdownTimer);
+    countdownTimer = null;
+  }
 }
 
 function clearTimers() {
-  if (revealTimer) { clearTimeout(revealTimer); revealTimer = null; }
   if (slowTimer) { clearTimeout(slowTimer); slowTimer = null; }
 }
 
@@ -49,16 +87,27 @@ function setNote(message = '') {
   helloBand.hidden = Boolean(message) || phase === 'revealing';
 }
 
+function syncModeBar() {
+  for (const btn of modeButtons) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.mode === mode));
+  }
+}
+
 function syncControls() {
   if (phase === 'revealing') {
     nextWords.textContent = turn + 1 >= round.length ? 'See results' : 'Next';
     next.setAttribute('aria-disabled', 'false');
     skip.hidden = true;
+    zoomBtn.hidden = false;
+  } else if (phase === 'empty') {
+    skip.hidden = true;
+    zoomBtn.hidden = true;
   } else {
     if (phase !== 'sending') nextWords.textContent = 'Guess';
     next.setAttribute('aria-disabled', String(!canSend()));
     skip.hidden = false;
     skip.disabled = phase !== 'guessing';
+    zoomBtn.hidden = !round[turn];
   }
 }
 
@@ -86,7 +135,7 @@ const hasVoteProgress = result =>
 function syncProgress() {
   const voteScored = history.filter(item => !item.skipped && resolveResultSource(item.result) === 'votes');
   const shownTurn = Math.min(turn + 1, Math.max(1, round.length));
-  stepEl.textContent = `${shownTurn} / ${round.length}`;
+  stepEl.textContent = round.length ? `${shownTurn} / ${round.length}` : '0 / 0';
   if (voteScored.length) {
     const avg = Math.round(voteScored.reduce((sum, item) => sum + item.result.score, 0) / voteScored.length);
     tallyEl.textContent = `${avg}% avg`;
@@ -138,7 +187,7 @@ function syncRecap() {
   last.replaceChildren(face(prev.person).cloneNode(false), chip, detail);
 }
 
-/** Submits a guess during 'guessing', or immediately finishes the reveal beat during 'revealing'. */
+/** Submits a guess during 'guessing', or advances to the next portrait during 'revealing'. */
 async function submitOrAdvance() {
   if (phase === 'revealing') {
     advanceFromReveal();
@@ -186,7 +235,7 @@ async function submitOrAdvance() {
   }
 }
 
-/** Shows the community agreement and real name in place on the current person's nametag, then auto-advances smoothly unless skipped early. */
+/** Shows the community agreement, Top 3 guesses, and real name in place on the nametag (player-paced). */
 function showReveal(_person, result) {
   phase = 'revealing';
   phaseAt = performance.now();
@@ -220,22 +269,28 @@ function showReveal(_person, result) {
       : `Your guess: ${guess}. AI estimate unavailable. Real name: ${name}`;
   }
 
-  revealName.textContent = result.guess;
-  revealSub.textContent = `Real name: ${result.name}`;
+  revealMatch.hidden = result.right !== true;
+  revealName.textContent = guess;
+  revealSub.textContent = `Real name: ${name}`;
+
+  const topList = Array.isArray(result.topGuesses) ? result.topGuesses.slice(0, 3) : [];
+  if (topList.length > 0 && result.topGuessesSource !== 'unavailable') {
+    const label = result.topGuessesSource === 'votes' ? 'Top crowd guesses' : 'Top AI priors';
+    const formatted = topList.map((item, idx) => `${idx + 1}. ${item.name} (${item.percent}%)`).join(' · ');
+    revealTop.textContent = `${label}: ${formatted}`;
+    revealTop.hidden = false;
+  } else {
+    revealTop.textContent = '';
+    revealTop.hidden = true;
+  }
 
   guessWrap.hidden = true;
   reveal.hidden = false;
-  timer.hidden = false;
-  timer.style.setProperty('--reveal-ms', `${REVEAL_MS}ms`);
-  const freshBar = timerBar.cloneNode(false);
-  timer.replaceChildren(freshBar);
 
   syncProgress();
   syncControls();
 
   news.textContent = newsText;
-
-  revealTimer = setTimeout(advanceFromReveal, REVEAL_MS);
 }
 
 function advanceFromReveal() {
@@ -269,49 +324,162 @@ async function ask(path, body) {
   return response.json();
 }
 
+/** Reads existing anonymous player id without writing to localStorage. */
+function readExistingPlayer() {
+  if (HEX_32.test(me)) return me;
+  try {
+    const stored = localStorage.getItem('player');
+    if (HEX_32.test(stored)) {
+      me = stored;
+      return me;
+    }
+  } catch { /* storage is switched off */ }
+  return null;
+}
+
 /** A random identifier for this browser so it gets one vote per person without identifying who is playing. */
 function player() {
-  if (!me) try { me = localStorage.getItem('player'); } catch { /* storage is switched off */ }
-  if (!/^[0-9a-f]{32}$/.test(me)) {
-    me = [...crypto.getRandomValues(new Uint8Array(16))].map(byte => byte.toString(16).padStart(2, '0')).join('');
-    try { localStorage.setItem('player', me); } catch { /* lasts until the tab closes */ }
-  }
+  if (readExistingPlayer()) return me;
+  me = [...crypto.getRandomValues(new Uint8Array(16))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+  try { localStorage.setItem('player', me); } catch { /* lasts until the tab closes */ }
   return me;
+}
+
+/* Zoom modal */
+
+function openZoom() {
+  const person = round[turn];
+  if (!person || (phase !== 'guessing' && phase !== 'revealing' && phase !== 'sending')) return;
+  zoomTrigger = document.activeElement;
+  zoomImg.src = person.face;
+  zoomImg.alt = person.alt;
+  zoomImg.width = person.width;
+  zoomImg.height = person.height;
+  zoomModal.hidden = false;
+  zoomClose.focus({ preventScroll: true });
+}
+
+function closeZoom() {
+  if (zoomModal.hidden) return;
+  zoomModal.hidden = true;
+  const target = zoomTrigger && typeof zoomTrigger.focus === 'function' && zoomTrigger.isConnected ? zoomTrigger : zoomBtn;
+  zoomTrigger = null;
+  if (target && target.checkVisibility?.()) target.focus({ preventScroll: true });
 }
 
 /* Round lifecycle */
 
-async function load() {
+function showEmptyMode(title, copy) {
   clearTimers();
+  closeZoom();
+  phase = 'empty';
+  round = [];
+  history = [];
+  screenEl.classList.add('is-empty');
+  photo.hidden = true;
+  tag.hidden = true;
+  play.querySelector('.row').hidden = true;
+  last.hidden = true;
+  communityEmpty.querySelector('#community-empty-title').textContent = title;
+  communityEmpty.querySelector('.empty-copy').textContent = copy;
+  communityEmpty.hidden = false;
+  syncProgress();
+  syncControls();
+  show('play');
+}
+
+function clearEmptyMode() {
+  screenEl.classList.remove('is-empty');
+  communityEmpty.hidden = true;
+  photo.hidden = false;
+  tag.hidden = false;
+  play.querySelector('.row').hidden = false;
+}
+
+async function load(nextMode = mode, { skipReturningCheck = false } = {}) {
+  clearTimers();
+  closeZoom();
+  mode = nextMode;
+  syncModeBar();
+  clearEmptyMode();
   phase = 'loading';
   syncControls();
   show('play');
-  const sent = await ask('/api/people').catch(() => null);
-  if (!sent || !Array.isArray(sent.people)) fail("The portraits didn't load.");
-  else if (!sent.people.length) fail('No portraits yet.', false);
-  else {
-    people = sent.people;
-    seen = new Set();
-    begin(dealNextDeck(people, false));
+
+  const sent = await ask(`/api/people?mode=${encodeURIComponent(mode)}`).catch(() => null);
+  if (!sent || !Array.isArray(sent.people)) {
+    fail("The portraits didn't load.");
+    return;
   }
+
+  currentDate = sent.date ?? utcToday();
+  currentResetsAt = sent.resetsAt ?? null;
+  modesMeta = sent.modes ?? null;
+  playBlurb.textContent = MODE_BLURBS[mode] ?? MODE_BLURBS.free;
+
+  if (!sent.people.length) {
+    if (mode === 'community') {
+      showEmptyMode(
+        'No community portraits live yet',
+        "Upload a portrait for free friend sharing and Community Faces rotation, or jump into today's 8-face Daily Classic."
+      );
+      return;
+    }
+    if ((sent.modes?.free?.count ?? 0) === 0) {
+      fail('No portraits yet.', false);
+      return;
+    }
+    showEmptyMode(
+      'No 1940s Archive portraits available',
+      "Switch to today's Daily Classic or Free Play to keep guessing."
+    );
+    return;
+  }
+
+  const existingPlayer = readExistingPlayer();
+  if (!skipReturningCheck && (mode === 'daily' || mode === 'vintage') && existingPlayer) {
+    const stats = await ask(
+      `/api/daily/stats?date=${encodeURIComponent(currentDate)}&mode=${encodeURIComponent(mode)}&player=${existingPlayer}`
+    ).catch(() => null);
+    if (stats && stats.run !== null && stats.run !== undefined) {
+      people = sent.people;
+      seen = new Set();
+      round = [];
+      history = [];
+      showReturningDailyEnd(stats);
+      return;
+    }
+  }
+
+  people = sent.people;
+  seen = new Set();
+  begin(dealNextDeck(people, mode === 'free' || mode === 'community'));
 }
 
 function dealNextDeck(pool, randomize = true) {
   const count = Math.min(ROUND_SIZE, pool.length);
-  if (pool.length <= count) return randomize ? shuffled(pool) : [...pool];
+  if (!randomize) return pool.slice(0, count);
+  if (pool.length <= count) {
+    const community = pool.filter(p => p.id.startsWith('u_'));
+    const curated = shuffled(pool.filter(p => !p.id.startsWith('u_')));
+    return [...community, ...curated];
+  }
   let unseen = pool.filter(p => !seen.has(p.id));
   if (unseen.length < count) {
     seen.clear();
     unseen = [...pool];
   }
-  const source = randomize ? shuffled(unseen) : unseen;
-  const picked = source.slice(0, count);
+  const communityUnseen = unseen.filter(p => p.id.startsWith('u_'));
+  const curatedUnseen = shuffled(unseen.filter(p => !p.id.startsWith('u_')));
+  const picked = [...communityUnseen, ...curatedUnseen].slice(0, count);
   for (const p of picked) seen.add(p.id);
   return picked;
 }
 
 function begin(list) {
   clearTimers();
+  closeZoom();
+  clearEmptyMode();
   for (const person of list) {
     delete person.broken;
     if (person.picture?.complete && !person.picture.naturalWidth) delete person.picture;
@@ -337,7 +505,9 @@ function deal() {
   helloBand.hidden = false;
   setNote('');
   reveal.hidden = true;
-  timer.hidden = true;
+  revealMatch.hidden = true;
+  revealTop.hidden = true;
+  revealTop.textContent = '';
   guessWrap.hidden = false;
   field.readOnly = false;
 
@@ -382,6 +552,7 @@ function leaveOut(person) {
 
 function fail(why, again = true) {
   clearTimers();
+  closeZoom();
   phase = 'failed';
   $('why').textContent = why;
   $('retry').hidden = !again;
@@ -447,8 +618,120 @@ function summaryCard(entry) {
   );
 }
 
-function finish() {
+function applyEndHeadingAndCta() {
+  if (mode === 'daily') $('over').textContent = 'Daily Challenge complete';
+  else if (mode === 'vintage') $('over').textContent = '1940s Archive complete';
+  else $('over').textContent = 'Round complete';
+
+  againWords.textContent = (mode === 'daily' || mode === 'vintage') ? 'Play Free Play' : 'Play again';
+}
+
+function updateShareControls(stats) {
+  const isDaily = mode === 'daily' || mode === 'vintage';
+  shareBtn.hidden = !isDaily;
+  shareX.hidden = !isDaily;
+  shareToast.hidden = true;
+  if (!isDaily) {
+    lastShareText = '';
+    return;
+  }
+  lastShareText = buildShareText({
+    mode,
+    date: currentDate,
+    history,
+    stats,
+    roundSize: round.length || stats?.roundSize || ROUND_SIZE
+  });
+  shareX.href = `https://x.com/intent/tweet?text=${encodeURIComponent(lastShareText)}`;
+}
+
+function startCountdownLoop(statsRun) {
+  if (countdownTimer) {
+    clearInterval(countdownTimer);
+    countdownTimer = null;
+  }
+  if (mode !== 'daily' && mode !== 'vintage') return;
+  countdownTimer = setInterval(() => {
+    if ($('end').hidden) return;
+    renderStreakCard({
+      streakCard,
+      streakSummary,
+      streakDots,
+      date: currentDate,
+      resetsAt: currentResetsAt,
+      statsRun
+    });
+  }, 30_000);
+}
+
+function renderEndSuites(stats) {
+  const isDaily = mode === 'daily' || mode === 'vintage';
+  updateShareControls(stats);
+
+  if (isDaily) {
+    renderStreakCard({
+      streakCard,
+      streakSummary,
+      streakDots,
+      date: currentDate,
+      resetsAt: currentResetsAt,
+      statsRun: stats?.run ?? null
+    });
+    renderDailyStats({
+      dailyStats: dailyStatsEl,
+      statsHeadline,
+      statsSub,
+      histogramDetails,
+      histogramBars,
+      stats
+    });
+    startCountdownLoop(stats?.run ?? null);
+  } else {
+    streakCard.hidden = true;
+    dailyStatsEl.hidden = true;
+  }
+
+  renderModeChecklist({
+    checklistCount,
+    checklistGrid,
+    date: currentDate,
+    activeMode: mode,
+    modesMeta,
+    onSwitchMode: targetMode => load(targetMode)
+  });
+}
+
+function showReturningDailyEnd(stats) {
   clearTimers();
+  closeZoom();
+  phase = 'ended';
+  phaseAt = performance.now();
+
+  const run = stats.run;
+  const total = stats.roundSize || ROUND_SIZE;
+  applyEndHeadingAndCta();
+
+  if (typeof run.avgVoteShare === 'number') {
+    $('count').textContent = `${run.avgVoteShare}% avg human vote share`;
+    $('subcount').textContent = `${run.guessedCount} of ${total} guessed · ${run.rightCount} name ${run.rightCount === 1 ? 'match' : 'matches'}`;
+  } else if (run.guessedCount === 0) {
+    $('count').textContent = `You skipped all ${total} portraits.`;
+    $('subcount').textContent = 'Try Free Play or 1940s Archive while waiting for tomorrow.';
+  } else {
+    $('count').textContent = `You guessed ${run.guessedCount} of ${total} portraits.`;
+    $('subcount').textContent = `${run.rightCount} name ${run.rightCount === 1 ? 'match' : 'matches'} today · Play Free Play for more faces.`;
+  }
+
+  $('list').replaceChildren();
+  renderEndSuites(stats);
+  show('end');
+  scrollTo(0, 0);
+  againBtn.focus({ preventScroll: true });
+}
+
+async function finish() {
+  clearTimers();
+  closeZoom();
   phase = 'ended';
   phaseAt = performance.now();
 
@@ -458,10 +741,15 @@ function finish() {
   const aiEstimated = guessed.filter(item => resolveResultSource(item.result) === 'ai_estimate');
   const unavailable = guessed.filter(item => resolveResultSource(item.result) === 'unavailable');
   const skippedCount = total - guessed.length;
+  const rightCount = guessed.filter(item => item.result?.right === true).length;
+
+  applyEndHeadingAndCta();
 
   if (!guessed.length) {
     $('count').textContent = `You skipped all ${total} portraits.`;
-    $('subcount').textContent = 'Press Play again whenever you are ready to take a guess.';
+    $('subcount').textContent = mode === 'daily' || mode === 'vintage'
+      ? 'Play Free Play whenever you are ready to take a guess.'
+      : 'Press Play again whenever you are ready to take a guess.';
   } else if (voteScored.length) {
     const avg = Math.round(voteScored.reduce((sum, item) => sum + item.result.score, 0) / voteScored.length);
     const best = voteScored.reduce((a, b) => (b.result.score > a.result.score ? b : a));
@@ -481,9 +769,54 @@ function finish() {
   }
 
   $('list').replaceChildren(...history.map(summaryCard));
+
+  // Only write wmn_streak and wmn_daily_progress on round completion.
+  recordDailyCompletion({
+    date: currentDate,
+    mode,
+    summary: { guessedCount: guessed.length, skippedCount, rightCount }
+  });
+
+  let stats = null;
+  if (mode === 'daily' || mode === 'vintage') {
+    stats = await ask('/api/daily/complete', {
+      date: currentDate,
+      mode,
+      player: player()
+    }).catch(() => null);
+  }
+
+  renderEndSuites(stats);
   show('end');
   scrollTo(0, 0);
-  $('again').focus({ preventScroll: true });
+  againBtn.focus({ preventScroll: true });
+}
+
+function handleAgain() {
+  if (mode === 'daily' || mode === 'vintage') {
+    load('free');
+  } else {
+    begin(dealNextDeck(people, true));
+  }
+}
+
+async function copyShareResult() {
+  if (!lastShareText) return;
+  try {
+    await navigator.clipboard.writeText(lastShareText);
+  } catch {
+    const helper = document.createElement('textarea');
+    helper.value = lastShareText;
+    helper.setAttribute('readonly', '');
+    helper.className = 'unseen';
+    document.body.append(helper);
+    helper.select();
+    try { document.execCommand('copy'); } catch { /* ignore */ }
+    helper.remove();
+  }
+  shareToast.hidden = false;
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { shareToast.hidden = true; }, 2500);
 }
 
 function shuffled(list) {
@@ -510,14 +843,47 @@ field.addEventListener('input', () => {
 });
 
 skip.addEventListener('click', skipTurn);
-$('again').addEventListener('click', () => begin(dealNextDeck(people, true)));
-$('retry').addEventListener('click', load);
+zoomBtn.addEventListener('click', openZoom);
+zoomClose.addEventListener('click', closeZoom);
+zoomModal.addEventListener('click', event => {
+  if (event.target === zoomModal) closeZoom();
+});
+
+for (const btn of modeButtons) {
+  btn.addEventListener('click', () => {
+    const nextMode = btn.dataset.mode;
+    if (nextMode && nextMode !== mode) load(nextMode);
+  });
+}
+
+$('empty-daily').addEventListener('click', () => load('daily'));
+$('empty-free').addEventListener('click', () => load('free'));
+againBtn.addEventListener('click', handleAgain);
+shareBtn.addEventListener('click', copyShareResult);
+$('retry').addEventListener('click', () => load(mode));
 
 // Keep focus in the field on mousedown so tapping Guess or Skip on mobile leaves the virtual keyboard open.
 for (const control of [next, skip]) control.addEventListener('mousedown', event => event.preventDefault());
 
-// Seamless Enter flow everywhere: submits guess, skips reveal countdown early, or restarts from Round complete.
+// Keyboard navigation: Escape closes zoom modal, Enter submits/advances/restarts, Space advances player-paced reveal.
 document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !zoomModal.hidden) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    closeZoom();
+    return;
+  }
+  if (!zoomModal.hidden) return;
+
+  if (event.key === ' ') {
+    if (phase !== 'revealing') return;
+    if (event.repeat || event.isComposing || event.keyCode === 229) return;
+    if (event.target.closest('button, a, input, dialog, [role="dialog"]')) return;
+    event.preventDefault();
+    if (performance.now() - phaseAt >= BOUNCE_GUARD_MS) advanceFromReveal();
+    return;
+  }
+
   if (event.key !== 'Enter') return;
   if (event.repeat || event.isComposing || event.keyCode === 229) {
     event.preventDefault();
@@ -525,6 +891,7 @@ document.addEventListener('keydown', event => {
     return;
   }
   if (phase === 'revealing') {
+    if (event.target.closest('button:not(#next), a, summary, details, dialog, [role="dialog"]')) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     if (performance.now() - phaseAt >= BOUNCE_GUARD_MS) advanceFromReveal();
@@ -536,9 +903,9 @@ document.addEventListener('keydown', event => {
       event.stopImmediatePropagation();
       return;
     }
-    if (!event.target.closest('button, a')) {
+    if (!event.target.closest('button, a, summary, details, input')) {
       event.preventDefault();
-      begin(dealNextDeck(people, true));
+      handleAgain();
     }
     return;
   }
@@ -576,4 +943,4 @@ function fill() {
 visualViewport.addEventListener('resize', fill);
 visualViewport.addEventListener('scroll', fill);
 fill();
-load();
+load('daily');
