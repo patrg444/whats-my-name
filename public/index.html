@@ -38,28 +38,10 @@
             <span id="tally" hidden></span>
           </div>
         </div>
-        <div class="topbar-sub">
-          <nav id="mode-bar" aria-label="Game modes">
-            <button type="button" class="mode-pill" data-mode="daily" aria-pressed="true">Daily</button>
-            <button type="button" class="mode-pill" data-mode="vintage" aria-pressed="false">1940s</button>
-            <button type="button" class="mode-pill" data-mode="community" aria-pressed="false">Community</button>
-            <button type="button" class="mode-pill" data-mode="free" aria-pressed="false">Free Play</button>
-          </nav>
-          <div id="pips" aria-hidden="true"></div>
-        </div>
+        <div id="pips" aria-hidden="true"></div>
       </header>
 
       <div id="photo"></div>
-
-      <section id="community-empty" class="empty-card" aria-labelledby="community-empty-title" hidden>
-        <h2 id="community-empty-title">No community portraits live yet</h2>
-        <p class="empty-copy">Upload a portrait for free friend sharing and Community Faces rotation, or jump into today's 8-face Daily Classic.</p>
-        <div class="empty-actions">
-          <a class="primary cta-btn" href="/evaluate.html">Upload your photo</a>
-          <button id="empty-daily" class="secondary" type="button">Play Daily Classic</button>
-          <button id="empty-free" class="secondary" type="button">Play Free Play</button>
-        </div>
-      </section>
 
       <div id="tag" data-mode="guess">
         <div class="tag-head">
@@ -170,14 +152,6 @@
             <summary>Today's score distribution</summary>
             <ol id="histogram-bars" class="histogram-bars" role="list"></ol>
           </details>
-        </section>
-
-        <section id="mode-checklist" class="end-panel checklist-panel" aria-labelledby="checklist-heading">
-          <div class="checklist-head">
-            <h3 id="checklist-heading" class="panel-title">Today's challenges</h3>
-            <span id="checklist-count" class="checklist-count"></span>
-          </div>
-          <div id="checklist-grid" class="checklist-grid"></div>
         </section>
 
         <section id="end-promo-card" class="end-panel promo-panel" aria-labelledby="promo-heading">

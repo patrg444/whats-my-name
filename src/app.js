@@ -5,7 +5,6 @@ import {
   DAILY_MODES,
   VALID_MODES,
   isValidDailyDate,
-  isValidIsoDateFormat,
   selectDailyDeck,
   utcNextMidnight,
   utcToday
@@ -112,42 +111,16 @@ export function createApp({
     if (!VALID_MODES.includes(mode)) return json({ error: 'Invalid mode.' }, 400);
 
     const today = utcToday();
-    const dateParam = url.searchParams.get('date');
-    let date = today;
-    if (mode === 'daily' || mode === 'vintage') {
-      date = dateParam ?? today;
-      if (!isValidDailyDate(date, today)) return json({ error: 'Invalid date.' }, 400);
-    } else if (dateParam !== null) {
-      if (!isValidIsoDateFormat(dateParam)) return json({ error: 'Invalid date.' }, 400);
-      date = dateParam;
-    }
+    const date = url.searchParams.get('date') ?? today;
+    if (!isValidDailyDate(date, today)) return json({ error: 'Invalid date.' }, 400);
 
     const dailyDeck = selectDailyDeck({ people: basePeople, date, mode: 'daily', size: 8 });
-    const vintageDeck = selectDailyDeck({ people: basePeople, date, mode: 'vintage', size: 8 });
-    const communityDeck = votes.activeProfiles?.() ?? [];
-    const freeDeck = [...communityDeck, ...basePeople];
-
-    const selected =
-      mode === 'daily'
-        ? dailyDeck
-        : mode === 'vintage'
-          ? vintageDeck
-          : mode === 'community'
-            ? communityDeck
-            : freeDeck;
-
     return json({
       sample,
-      mode,
+      mode: 'daily',
       date,
       resetsAt: utcNextMidnight(date),
-      people: selected.map(publicPerson),
-      modes: {
-        daily: { count: dailyDeck.length, available: dailyDeck.length > 0 },
-        vintage: { count: vintageDeck.length, available: vintageDeck.length > 0 },
-        community: { count: communityDeck.length, available: communityDeck.length > 0 },
-        free: { count: freeDeck.length, available: freeDeck.length > 0 }
-      }
+      people: dailyDeck.map(publicPerson)
     });
   }
 

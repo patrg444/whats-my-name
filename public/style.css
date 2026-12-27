@@ -366,44 +366,6 @@ button:focus-visible, a:focus-visible, [tabindex="0"]:focus-visible {
   white-space: nowrap;
 }
 
-.topbar-sub {
-  display: grid;
-  gap: 8px;
-}
-
-/* Segmented Mode Control */
-#mode-bar {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 3px;
-  padding: 2px;
-  border-radius: var(--radius-md);
-  background-color: var(--surface-sunken);
-  border: 1px solid var(--border);
-}
-.mode-pill {
-  flex: 1 1 auto;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 5px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background-color: transparent;
-  color: var(--muted);
-  font: 600 15px/1.15 var(--font);
-  white-space: nowrap;
-  box-shadow: none;
-}
-@media (hover: hover) {
-  .mode-pill:hover { color: var(--text); background-color: var(--surface-muted); }
-}
-.mode-pill[aria-pressed="true"] {
-  background-color: var(--surface);
-  border-color: var(--border-strong);
-  color: var(--text);
-  font-weight: 700;
-}
-
 /* Segmented Round Progress Track */
 #pips {
   display: grid;
@@ -758,9 +720,7 @@ button:focus-visible, a:focus-visible, [tabindex="0"]:focus-visible {
     grid-column: 1 / -1;
     grid-row: 1;
     display: grid;
-    grid-template-columns: auto 1fr auto;
-    align-items: center;
-    gap: 10px 20px;
+    gap: 10px;
     padding: 12px max(28px, calc((100% - 940px) / 2));
     border-radius: 0;
     border-top: 0;
@@ -769,17 +729,9 @@ button:focus-visible, a:focus-visible, [tabindex="0"]:focus-visible {
     border-bottom: 1px solid var(--border);
   }
   .topbar-row {
-    grid-column: 1 / -1;
     display: flex;
     align-items: center;
     gap: 14px;
-  }
-  .topbar-sub {
-    grid-column: 1 / -1;
-    display: grid;
-    grid-template-columns: minmax(320px, 440px) minmax(180px, 1fr);
-    align-items: center;
-    gap: 24px;
   }
 
   #photo {
@@ -838,17 +790,6 @@ button:focus-visible, a:focus-visible, [tabindex="0"]:focus-visible {
     text-align: left;
     padding-left: 2px;
   }
-
-  .screen.is-empty {
-    grid-template-rows: auto 1fr;
-  }
-  #community-empty {
-    grid-column: 2 / 4;
-    grid-row: 2;
-    max-width: 520px;
-    width: 100%;
-    justify-self: center;
-  }
 }
 
 /* Narrow phone header compaction: keeps single-row app bar without breaking aria/textContent */
@@ -887,7 +828,6 @@ button:focus-visible, a:focus-visible, [tabindex="0"]:focus-visible {
   .top-more { display: none; }
   #topbar .top-cta, #topbar .top-link { min-height: 26px; padding: 0 8px; font-size: 15px; }
   #meta { padding: 2px 8px; font-size: 15px; }
-  #mode-bar { display: none; }
   #pips { height: 3px; }
   #tag { padding: 6px 8px 8px; border-radius: var(--radius-md); }
   .tag-head, #tag[data-mode="reveal"] .tag-head { min-height: 24px; padding: 0 2px 4px; }

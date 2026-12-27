@@ -1,15 +1,7 @@
-// Daily challenge streaks, progress checklist, crowd histogram, countdown, and share card rendering.
+// Daily round streaks, crowd histogram, countdown, and share card rendering.
 
 const STREAK_KEY = 'wmn_streak';
-const PROGRESS_KEY = 'wmn_daily_progress';
 const DAY_MS = 86_400_000;
-
-export const MODE_LABELS = {
-  daily: 'Daily Classic',
-  vintage: '1940s Archive',
-  community: 'Community Faces',
-  free: 'Free Play'
-};
 
 export function utcToday(now = new Date()) {
   return now.toISOString().slice(0, 10);
@@ -50,40 +42,23 @@ export function readStreak() {
   };
 }
 
-export function readDailyProgress(date = utcToday()) {
-  const stored = readJson(PROGRESS_KEY);
-  if (!stored || stored.date !== date || !stored.completed || typeof stored.completed !== 'object') {
-    return { date, completed: {} };
-  }
-  return { date, completed: { ...stored.completed } };
-}
-
-/** Records round completion in localStorage. Only call from finish(), never on page load or mid-round. */
-export function recordDailyCompletion({ date, mode, summary }) {
+/** Records daily round completion in localStorage. Only call from finish(), never on page load or mid-round. */
+export function recordDailyCompletion({ date }) {
   const effectiveDate = date || utcToday();
-  const progress = readDailyProgress(effectiveDate);
-  progress.completed[mode] = {
-    completedAt: new Date().toISOString(),
-    ...summary
-  };
-  writeJson(PROGRESS_KEY, progress);
-
-  if (mode === 'daily' || mode === 'vintage') {
-    const streak = readStreak();
-    const historySet = new Set(streak.history);
-    historySet.add(effectiveDate);
-    let current = streak.current;
-    if (streak.lastDate === effectiveDate) {
-      current = Math.max(1, current);
-    } else if (streak.lastDate === utcPrevDay(effectiveDate)) {
-      current = Math.max(1, current + 1);
-    } else {
-      current = 1;
-    }
-    const best = Math.max(streak.best, current);
-    const history = [...historySet].sort().slice(-30);
-    writeJson(STREAK_KEY, { current, best, lastDate: effectiveDate, history });
+  const streak = readStreak();
+  const historySet = new Set(streak.history);
+  historySet.add(effectiveDate);
+  let current = streak.current;
+  if (streak.lastDate === effectiveDate) {
+    current = Math.max(1, current);
+  } else if (streak.lastDate === utcPrevDay(effectiveDate)) {
+    current = Math.max(1, current + 1);
+  } else {
+    current = 1;
   }
+  const best = Math.max(streak.best, current);
+  const history = [...historySet].sort().slice(-30);
+  writeJson(STREAK_KEY, { current, best, lastDate: effectiveDate, history });
 }
 
 export function formatCountdown(resetsAt) {
@@ -96,10 +71,9 @@ export function formatCountdown(resetsAt) {
   return `${hours}h ${minutes}m`;
 }
 
-export function buildShareText({ mode, date, history = [], stats = null, roundSize = 8 }) {
-  const label = MODE_LABELS[mode] ?? 'Daily Classic';
+export function buildShareText({ date, history = [], stats = null, roundSize = 8 }) {
   const day = date || utcToday();
-  const lines = [`What's My Name? · ${label} (${day})`];
+  const lines = [`What's My Name? (${day})`];
 
   if (history.length > 0) {
     const grid = history.map(entry => {
@@ -144,8 +118,8 @@ export function renderStreakCard({ streakCard, streakSummary, streakDots, date, 
   const countdown = formatCountdown(resetsAt);
 
   streakSummary.textContent = displayStreak > 0
-    ? `${displayStreak} day streak · New rounds in ${countdown}. Play tomorrow to make it ${nextStreak}.`
-    : `New rounds in ${countdown}. Play tomorrow to build a streak.`;
+    ? `${displayStreak} day streak · New daily round in ${countdown}. Play tomorrow to make it ${nextStreak}.`
+    : `New daily round in ${countdown}. Play tomorrow to build a streak.`;
 
   const dots = [];
   let cursor = date;
@@ -205,35 +179,4 @@ export function renderDailyStats({ dailyStats, statsHeadline, statsSub, histogra
 
   histogramDetails.hidden = buckets.length === 0;
   dailyStats.hidden = false;
-}
-
-export function renderModeChecklist({ checklistCount, checklistGrid, date, activeMode, modesMeta, onSwitchMode }) {
-  const progress = readDailyProgress(date);
-  const dailyDone = ['daily', 'vintage'].filter(m => Boolean(progress.completed[m]) || m === activeMode).length;
-  checklistCount.textContent = `${dailyDone} of 2 dailies`;
-
-  const entries = [
-    { id: 'daily', title: 'Daily Classic', sub: '8 curated modern faces' },
-    { id: 'vintage', title: '1940s Archive', sub: '8 Library of Congress faces' },
-    { id: 'community', title: 'Community Faces', sub: modesMeta?.community?.count ? `${modesMeta.community.count} live portraits` : 'Real player uploads' },
-    { id: 'free', title: 'Free Play', sub: 'Endless shuffled rounds' }
-  ];
-
-  checklistGrid.replaceChildren(...entries.map(item => {
-    const done = Boolean(progress.completed[item.id]);
-    const isCurrent = item.id === activeMode;
-    const status = done
-      ? make('span', 'checklist-state is-done', '✓ Completed')
-      : (isCurrent ? make('span', 'checklist-state', 'Current') : make('span', 'checklist-state is-play', 'Play →'));
-    const btn = make(
-      'button',
-      `secondary checklist-btn${done ? ' is-done' : ''}`,
-      make('span', 'checklist-btn-top', make('span', 'checklist-title', item.title), status),
-      make('span', 'checklist-sub', item.sub)
-    );
-    btn.type = 'button';
-    btn.dataset.mode = item.id;
-    btn.addEventListener('click', () => onSwitchMode(item.id));
-    return btn;
-  }));
 }

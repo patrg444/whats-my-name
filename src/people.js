@@ -1,9 +1,9 @@
 // Curated real-world portraits from Wikimedia Commons (CC0 / CC BY / CC BY-SA) and the Library of Congress (Public Domain).
 // Credits and source links contain the subject's name, so the server sends `credit` only after a guess is submitted.
-const card = (id, name, alsoRight, looks, by, sourceUrl, license, licenseUrl, era = 'modern') => ({
+const card = (id, name, alsoRight, looks, by, sourceUrl, license, licenseUrl, daily = true) => ({
   id,
   cleared: true,
-  era,
+  daily,                                                   // the oldest photos only come up after the daily round
   name,
   alsoRight,
   face: `/faces/${id}.jpg`,
@@ -39,13 +39,13 @@ export const madeUp = {
     card('c30', 'Elaine', [], 'smiling in a studio portrait', 'Scottkmd, Wikimedia Commons', 'https://commons.wikimedia.org/wiki/File:Dr._Elaine_Wyllie_2019.jpg', 'CC BY-SA 4.0', 'https://creativecommons.org/licenses/by-sa/4.0/'),
     card('c31', 'Christopher', ['Chris', 'Topher'], 'smiling in glasses and a collared shirt', 'Cnmirose, Wikimedia Commons', 'https://commons.wikimedia.org/wiki/File:Christopher_Rose2017.jpg', 'CC BY-SA 4.0', 'https://creativecommons.org/licenses/by-sa/4.0/'),
     card('c32', 'Rodney', ['Rod'], 'smiling in a suit and tie', 'Virginia Department of Education, Wikimedia Commons', 'https://commons.wikimedia.org/wiki/File:Rodney_Robinson,_2019_Virginia_Teacher_of_the_Year_(cropped).jpg', 'CC BY 2.0', 'https://creativecommons.org/licenses/by/2.0/'),
-    card('c37', 'Roy', [], 'in vintage workwear photographed in natural light', 'Jack Delano, Library of Congress, LC-DIG-fsac-1a34674', 'https://www.loc.gov/item/2017878059/', 'Public domain', LOC_RIGHTS, 'vintage'),
-    card('c38', 'Dorothy', ['Dot', 'Dottie'], 'in vintage 1940s work attire looking at the camera', 'Jack Delano, Library of Congress, LC-DIG-fsac-1a34798', 'https://www.loc.gov/item/2017878355/', 'Public domain', LOC_RIGHTS, 'vintage'),
-    card('c39', 'Marcella', [], 'in a vintage color portrait indoors', 'Jack Delano, Library of Congress, LC-DIG-fsac-1a34801', 'https://www.loc.gov/item/2017878358/', 'Public domain', LOC_RIGHTS, 'vintage'),
-    card('c40', 'Irene', [], 'in a vintage 1940s color portrait', 'Jack Delano, Library of Congress, LC-DIG-fsac-1a34800', 'https://www.loc.gov/item/2017878357/', 'Public domain', LOC_RIGHTS, 'vintage'),
-    card('c41', 'Lorena', [], 'at work in a vintage 1940s color photograph', 'Howard R. Hollem, Library of Congress, LC-DIG-fsac-1a34877', 'https://www.loc.gov/item/2017878239/', 'Public domain', LOC_RIGHTS, 'vintage'),
-    card('c43', 'John', ['Jon', 'Johnny', 'Jack'], 'in vintage work clothes outdoors', 'Jack Delano, Library of Congress, LC-DIG-fsac-1a34595', 'https://www.loc.gov/item/2017877980/', 'Public domain', LOC_RIGHTS, 'vintage'),
-    card('c44', 'Daniel', ['Dan', 'Danny'], 'in a vintage color portrait', 'Jack Delano, Library of Congress, LC-DIG-fsac-1a34792', 'https://www.loc.gov/item/2017878175/', 'Public domain', LOC_RIGHTS, 'vintage'),
-    card('c46', 'Les', ['Leslie', 'Lester'], 'outdoors in a vintage 1940s color portrait', 'Russell Lee, Library of Congress, LC-DIG-fsac-1a34118', 'https://www.loc.gov/item/2017877706/', 'Public domain', LOC_RIGHTS, 'vintage')
+    card('c37', 'Roy', [], 'in vintage workwear photographed in natural light', 'Jack Delano, Library of Congress, LC-DIG-fsac-1a34674', 'https://www.loc.gov/item/2017878059/', 'Public domain', LOC_RIGHTS, false),
+    card('c38', 'Dorothy', ['Dot', 'Dottie'], 'in vintage 1940s work attire looking at the camera', 'Jack Delano, Library of Congress, LC-DIG-fsac-1a34798', 'https://www.loc.gov/item/2017878355/', 'Public domain', LOC_RIGHTS, false),
+    card('c39', 'Marcella', [], 'in a vintage color portrait indoors', 'Jack Delano, Library of Congress, LC-DIG-fsac-1a34801', 'https://www.loc.gov/item/2017878358/', 'Public domain', LOC_RIGHTS, false),
+    card('c40', 'Irene', [], 'in a vintage 1940s color portrait', 'Jack Delano, Library of Congress, LC-DIG-fsac-1a34800', 'https://www.loc.gov/item/2017878357/', 'Public domain', LOC_RIGHTS, false),
+    card('c41', 'Lorena', [], 'at work in a vintage 1940s color photograph', 'Howard R. Hollem, Library of Congress, LC-DIG-fsac-1a34877', 'https://www.loc.gov/item/2017878239/', 'Public domain', LOC_RIGHTS, false),
+    card('c43', 'John', ['Jon', 'Johnny', 'Jack'], 'in vintage work clothes outdoors', 'Jack Delano, Library of Congress, LC-DIG-fsac-1a34595', 'https://www.loc.gov/item/2017877980/', 'Public domain', LOC_RIGHTS, false),
+    card('c44', 'Daniel', ['Dan', 'Danny'], 'in a vintage color portrait', 'Jack Delano, Library of Congress, LC-DIG-fsac-1a34792', 'https://www.loc.gov/item/2017878175/', 'Public domain', LOC_RIGHTS, false),
+    card('c46', 'Les', ['Leslie', 'Lester'], 'outdoors in a vintage 1940s color portrait', 'Russell Lee, Library of Congress, LC-DIG-fsac-1a34118', 'https://www.loc.gov/item/2017877706/', 'Public domain', LOC_RIGHTS, false)
   ]
 };

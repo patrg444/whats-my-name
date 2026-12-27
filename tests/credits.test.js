@@ -57,8 +57,8 @@ test('the credits page names nobody who is in the game', () => {
 });
 
 test('the credits page gives every photographer, license and count from the list of portraits', () => {
-  const modern = dealt.filter(person => person.era !== 'vintage');
-  const vintage = dealt.filter(person => person.era === 'vintage');
+  const modern = dealt.filter(person => !person.credit.by.includes('Library of Congress'));
+  const vintage = dealt.filter(person => person.credit.by.includes('Library of Congress'));
   const [modernHtml, vintageHtml] = body.split('id="attr-vintage-heading"');
   assert.ok(vintageHtml, 'the credits page has a Library of Congress section');
 

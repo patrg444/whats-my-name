@@ -188,7 +188,7 @@ function renderResults(item) {
   });
 
   const emptyNote = !item.breakdown.length && item.status === 'active'
-    ? make('p', 'muted-copy', 'No guesses yet. Send your link to friends, or wait for players in Community Faces to guess.')
+    ? make('p', 'muted-copy', 'No guesses yet. Send your link to friends, or wait for players to guess.')
     : '';
 
   panelEl.replaceChildren(

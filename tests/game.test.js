@@ -380,6 +380,12 @@ game('community guesses display observed human vote share, denominator, and freq
   await assertNoSlop(page);
 }, { env: { MIN_VOTES: String(others.length) } });
 
+const noModelPeople = [
+  { id: 'syn-no-model-a', cleared: true, name: 'Brelka', alsoRight: [], face: first.face, alt: first.alt, width: 800, height: 1000 },
+  { id: 'syn-no-model-b', cleared: true, name: 'Varnik', alsoRight: [], face: second.face, alt: second.alt, width: 800, height: 1000 }
+];
+const [, noModelSecond] = selectDailyDeck({ people: noModelPeople, date: utcToday(), mode: 'daily', size: 8 });
+
 game('below minVotes, the UI surfaces honest vote-collection progress for 0 and partial votes without fake scores or fabricated top-5', COMPUTER, async (page, server) => {
   await write(page, 'Osmira');
   await page.enter();
@@ -393,10 +399,10 @@ game('below minVotes, the UI surfaces honest vote-collection progress for 0 and 
   assert.equal(rev0.revealTopItems.length, 0);
   assert.equal(rev0.tallyHidden, true);
   await page.click('#next');
-  await upNow(page, second);
+  await upNow(page, noModelSecond);
 
   for (let i = 0; i < 2; i++) {
-    server.votes.take({ ...server.settings, person: second, player: String(i + 1).padStart(32, 'd'), by: 'player', typed: 'Clara' });
+    server.votes.take({ ...server.settings, person: noModelSecond, player: String(i + 1).padStart(32, 'd'), by: 'player', typed: 'Clara' });
   }
   await write(page, 'Osmira');
   await page.enter();
@@ -418,10 +424,7 @@ game('below minVotes, the UI surfaces honest vote-collection progress for 0 and 
   env: { MIN_VOTES: '5' },
   deck: {
     sample: true,
-    people: [
-      { id: 'syn-no-model', cleared: true, name: 'Brelka', alsoRight: [], face: first.face, alt: first.alt, width: 800, height: 1000 },
-      second
-    ]
+    people: noModelPeople
   }
 });
 

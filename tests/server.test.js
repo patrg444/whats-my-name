@@ -301,7 +301,7 @@ served('guesses made as a test are never votes', async server => {
   assert.deepEqual(server.votes.all().map(row => row.vote), [0, 0, 0]);
 }, { env: { MIN_VOTES: '1', GUESSES_BY: 'test' } });
 
-served('GET /api/people?mode=... deterministically serves daily, vintage, community, and free decks without leaking era or names', async server => {
+served('GET /api/people?mode=daily deterministically serves the 8-portrait daily deck and rejects removed modes', async server => {
   const today = utcToday();
   const yesterday = utcPrevDay(today);
 
@@ -309,14 +309,12 @@ served('GET /api/people?mode=... deterministically serves daily, vintage, commun
   assert.equal(unfiltered.mode, undefined);
   assert.equal(unfiltered.people.length, madeUp.people.length);
 
-  const badMode = await ask(server, '/api/people?mode=bogus');
-  assert.equal(badMode.status, 400);
+  for (const removed of ['bogus', 'vintage', 'community', 'free']) {
+    assert.equal((await ask(server, `/api/people?mode=${removed}`)).status, 400, removed);
+  }
 
   const badDate = await ask(server, '/api/people?mode=daily&date=2020-01-01');
   assert.equal(badDate.status, 400);
-
-  const badFreeDate = await ask(server, '/api/people?mode=free&date=2026-99-99');
-  assert.equal(badFreeDate.status, 400);
 
   const d1Res = await ask(server, `/api/people?mode=daily&date=${today}`);
   assert.equal(d1Res.status, 200);
@@ -324,35 +322,17 @@ served('GET /api/people?mode=... deterministically serves daily, vintage, commun
   const d2 = JSON.parse((await ask(server, `/api/people?mode=daily`)).text);
   assert.equal(d1.mode, 'daily');
   assert.equal(d1.date, today);
+  assert.equal(d1.modes, undefined);
   assert.equal(d1.people.length, 8);
   assert.deepEqual(d1.people, d2.people);
   for (const p of d1.people) {
     assert.deepEqual(Object.keys(p), ['id', 'face', 'alt', 'width', 'height']);
     assert.equal(p.id >= 'c37' && p.id <= 'c46', false, `vintage portrait leaked into daily: ${p.id}`);
   }
-  assert.deepEqual(d1.modes, {
-    daily: { count: 8, available: true },
-    vintage: { count: 8, available: true },
-    community: { count: 0, available: false },
-    free: { count: madeUp.people.length, available: true }
-  });
 
   const yRes = await ask(server, `/api/people?mode=daily&date=${yesterday}`);
   assert.equal(yRes.status, 200);
   assert.equal(JSON.parse(yRes.text).date, yesterday);
-
-  const vintage = JSON.parse((await ask(server, '/api/people?mode=vintage')).text);
-  assert.equal(vintage.people.length, 8);
-  for (const p of vintage.people) {
-    assert.ok(['c37', 'c38', 'c39', 'c40', 'c41', 'c43', 'c44', 'c46'].includes(p.id), p.id);
-  }
-
-  const community = JSON.parse((await ask(server, '/api/people?mode=community')).text);
-  assert.deepEqual(community.people, []);
-  assert.equal(community.modes.community.available, false);
-
-  const free = JSON.parse((await ask(server, '/api/people?mode=free&date=2025-02-01')).text);
-  assert.equal(free.people.length, madeUp.people.length);
 });
 
 served('GET /api/person/:id serves curated portraits cleanly and refuses unknown or non-GET methods', async server => {

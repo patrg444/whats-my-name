@@ -253,7 +253,7 @@ test('free tier goes live once approved, needs consent, enforces max-2 cap, rank
     assert.equal((await ask(server, `/api/person/${f1.id}`)).status, 404);
     await approve(server, f1.id);
 
-    // Visible via /api/person/:id and /api/people?mode=community
+    // Visible via /api/person/:id and /api/people
     const p1 = JSON.parse((await ask(server, `/api/person/${f1.id}`)).text);
     assert.equal(p1.status, 'active');
     assert.equal(p1.person.community, true);
@@ -332,8 +332,8 @@ test('free tier goes live once approved, needs consent, enforces max-2 cap, rank
       body: JSON.stringify({ person: paidDraft.id, player: STRANGER_3, guess: 'Luke' })
     });
 
-    const communityMode = JSON.parse((await ask(server, '/api/people?mode=community')).text);
-    assert.deepEqual(communityMode.people.map(p => p.id), [paidDraft.id, f2.id, f1.id]);
+    const allPool = JSON.parse((await ask(server, '/api/people')).text);
+    assert.deepEqual(allPool.people.filter(p => p.id.startsWith('u_')).map(p => p.id), [paidDraft.id, f2.id, f1.id]);
 
     // 6. Owner profile evaluation includes guessUrl and resultsUrl
     const evalList = JSON.parse((await ask(server, `/api/profile?owner=${OWNER}`)).text).profiles;

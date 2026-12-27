@@ -1,6 +1,6 @@
-// Deterministic UTC daily challenge selection and shared daily stats/histogram computation.
-export const VALID_MODES = ['daily', 'vintage', 'community', 'free'];
-export const DAILY_MODES = ['daily', 'vintage'];
+// Deterministic UTC daily round selection and shared daily stats/histogram computation.
+export const VALID_MODES = ['daily'];
+export const DAILY_MODES = ['daily'];
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MS = 86_400_000;
@@ -56,12 +56,10 @@ function mulberry32(seed) {
   };
 }
 
-/** Deterministically selects up to `size` portraits for a given UTC (date, mode). */
-export function selectDailyDeck({ people, date, mode, size = 8 }) {
+/** Deterministically selects up to `size` portraits for a given UTC date. */
+export function selectDailyDeck({ people, date, mode = 'daily', size = 8 }) {
   if (!Array.isArray(people) || !people.length || !DAILY_MODES.includes(mode)) return [];
-  const candidates = people
-    .filter(p => (mode === 'vintage' ? p.era === 'vintage' : (p.era ?? 'modern') !== 'vintage'))
-    .sort((a, b) => (a.id < b.id ? -1 : (a.id > b.id ? 1 : 0)));
+  const candidates = people.filter(({ daily }) => daily !== false).sort((a, b) => (a.id < b.id ? -1 : (a.id > b.id ? 1 : 0)));
   if (!candidates.length) return [];
 
   const rng = mulberry32(fnv1a32(`${mode}:${date}`));
