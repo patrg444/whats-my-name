@@ -432,7 +432,7 @@ async function legible(page, state) {
     await page.until(wide => innerWidth === wide, width);
     const where = `${state}, ${width} px${dark ? ' dark' : ''}`;
     if (await page.run(() => document.documentElement.scrollWidth > innerWidth + 1)) wrong.push(`${where}: it scrolls sideways`);
-    const small = await page.run(() => [...document.querySelectorAll('button, select, .nav-pill, .action-link-btn')].filter(one => one.checkVisibility())
+    const small = await page.run(() => [...document.querySelectorAll('button, select, .btn, .tabs a, .dock a')].filter(one => one.checkVisibility())
       .filter(one => { const { width: w, height: h } = one.getBoundingClientRect(); return w < 43.5 || h < 43.5; }).map(one => one.textContent.trim().slice(0, 30)));
     if (small.length) wrong.push(`${where}: too small to press: ${small}`);
     for (const [what, ratio] of Object.entries((await page.run(colours)).contrast)) if (ratio < 4.5) wrong.push(`${where}: "${what}" contrast is ${ratio}:1`);
@@ -526,7 +526,8 @@ test('the review page says so when there is no key on the server yet', inBrowser
   page.errors.length = 0;
 
   const closed = await open('/evaluate.html');
-  await closed.until(() => !document.getElementById('eval-form').checkVisibility());
+  await closed.until(() => document.getElementById('builder-lede').textContent.startsWith("We're not"));
+  assert.equal(await closed.run(() => document.getElementById('choose-photo').checkVisibility()), false, 'there is no button to choose a photo');
   assert.equal(await says(closed, '#builder-lede'), "We're not taking new photos right now. Please check back soon.");
   assert.equal(await says(closed, '#photo-guidelines'), null);
 }));
@@ -535,7 +536,7 @@ test("the owner's pages follow a photo from sending it to approval, or say why i
   const page = await open(`/evaluate.html#key=${OWNER}`);
   const labels = () => page.run(() => [...document.querySelectorAll('#eval-list .eval-card')].map(card => [card.querySelector('.status-chip').textContent, card.querySelectorAll('button').length]));
   const again = async ready => { await press(page, '#refresh-evals'); await page.until(ready); };
-  await page.until(() => document.getElementById('monthly-plan').checkVisibility());
+  await page.until(() => !document.getElementById('monthly-plan').hidden);
   assert.equal(await page.run(() => document.getElementById('consent-box').checked), false, 'nothing is ticked for them');
   assert.equal(await page.run(() => document.getElementById('consent-text').textContent.length > 40), true);
 
@@ -547,7 +548,7 @@ test("the owner's pages follow a photo from sending it to approval, or say why i
     input.dispatchEvent(new Event('change'));
     document.getElementById('real-name').value = 'Zebulon';
   }, shape);
-  await page.until(() => document.getElementById('crop-empty').hidden);
+  await page.until(() => document.getElementById('eval-form').checkVisibility());
   assert.deepEqual(await page.run(() => [...document.querySelectorAll('input[name="gender"]')].map(one => [one.value, one.checked, one.required])), [['f', false, true], ['m', false, true]], 'nothing is chosen for them');
   await press(page, '#submit-btn');
   assert.equal(await says(page, '#form-error'), 'Choose woman or man, so that the names fit you.');
@@ -559,20 +560,22 @@ test("the owner's pages follow a photo from sending it to approval, or say why i
   await page.until(() => document.getElementById('free-success').checkVisibility() && document.querySelector('#eval-list img')?.naturalWidth === 800);
   assert.match(await says(page, '#free-success h2'), /friend link is ready/i);
   assert.match(await says(page, '#free-guess-url'), /\/guess\/u_[0-9a-f]{16}$/);
-  assert.deepEqual(await labels(), [['Friend link live · Public review', 2]], 'friend link can be shared right away');
+  assert.equal(await says(page, '#copy-free-guess'), 'Copy link for friends');
+  assert.deepEqual(await labels(), [['Friends can guess, waiting for approval', 2]], 'the link for friends can be copied right away');
   const { waiting: [mine] } = { waiting: server.votes.photosToCheck('review') };
   assert.deepEqual([mine.name, mine.gender, mine.ai], ['Zebulon', 'm', true]);
   await legible(page, 'one waiting');
 
   const results = await open(`/results/${mine.id}#key=${OWNER}`);
   await results.until(() => document.querySelector('#results-panel img')?.naturalWidth === 800);
-  assert.deepEqual(await results.run(() => [...document.querySelectorAll('#results-panel .status-chip')].map(chip => chip.textContent)), ['Friend link live · Public review', 'Free Community']);
-  assert.equal(await results.run(() => Boolean(document.querySelector('#results-panel button.primary'))), true, 'friend share button is available while in review');
+  assert.deepEqual(await results.run(() => [...document.querySelectorAll('#results-panel .status-chip')].map(chip => chip.textContent)), ['Friends can guess, waiting for approval', 'Free']);
+  assert.equal(await says(results, '#results-panel .dock .go'), 'Copy link for friends', 'the link for friends is there while the photo waits');
+  assert.match(await says(results, '#results-panel .res-headline'), /^Waiting for approval\./);
   await legible(results, 'results of one waiting');
 
   server.votes.approvePhoto(mine.id);
-  await again(() => document.querySelector('#eval-list .status-chip').textContent.includes('Live'));
-  assert.deepEqual(await labels(), [['● Live in rotation', 2]]);
+  await again(() => document.querySelector('#eval-list .status-chip').textContent === 'In the game');
+  assert.deepEqual(await labels(), [['In the game', 2]]);
 
   server.votes.rejectPhoto(mine.id, 'not-you');
   await again(() => document.querySelector('#notices .notice') !== null);
@@ -587,17 +590,19 @@ test("the owner's pages follow a photo from sending it to approval, or say why i
   const paid = waiting({ plan: 'single' });
   server.votes.rejectPhoto(paid, 'group');
   const back = await open(`/evaluate.html#key=${OWNER}`);
-  await back.until(() => document.getElementById('replacement-note').checkVisibility());
+  await back.until(() => !document.getElementById('replacement-note').hidden);
   assert.match(await says(back, '#notices .notice'), /^Your photo wasn't approved because it shows more than one person\. .* You can send another one without paying again\.$/);
-  assert.equal(await says(back, '#submit-label'), 'Send photo for approval (Already paid) →');
+  assert.equal(await back.run(() => document.getElementById('submit-label').textContent), 'Send for approval (already paid)');
   await legible(back, 'one to replace');
 
   waiting({ plan: 'monthly', ownerToken: SOMEBODY_ELSE, subscriptionId: 'sub_1' });
   const holder = await open(`/evaluate.html?paid=1#key=${SOMEBODY_ELSE}`);
   await holder.until(() => document.getElementById('payment-banner').textContent.startsWith('Payment confirmed'));
-  assert.equal(await says(holder, '#builder-title'), 'Your Unlimited Pass photo is waiting for approval');
-  assert.equal(await says(holder, '#eval-form'), null, 'one photo of a pass is checked at a time');
   await legible(holder, 'a pass with a photo waiting');
+  await press(holder, '#show-new');
+  assert.equal(await says(holder, '#builder-title'), 'Your Unlimited Pass photo is waiting for approval');
+  assert.deepEqual([await says(holder, '#choose-photo'), await says(holder, '#eval-form')], [null, null], 'one photo of a pass is checked at a time');
+  await legible(holder, 'a pass with a photo waiting, asking for another');
 }));
 
 test('reported and quarantined photos show a Reported chip and reason summary on /review.html and can be approved or rejected', inBrowser, () => onPages({}, async ({ server, open, waiting }) => {
