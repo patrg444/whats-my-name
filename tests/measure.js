@@ -155,7 +155,11 @@ export function misfits() {
     return !top || element.contains(top) || top.contains(element) || top.closest('label')?.contains(element) ? null : top;
   };
 
-  for (const control of document.querySelectorAll('button, a, input, select, summary, [tabindex="0"]')) if (visible(control)) {
+  // A question that was opened lies in front of everything: it has to fit in the window, and only it has to be read and pressed.
+  const front = [...document.querySelectorAll('.report-panel')].find(visible) ?? document.body;
+  if (front !== document.body) { const place = box(front); say(place.left < 0 || place.top < 0 || place.right > width || place.bottom > height, `${words(front)} is not on the screen (${at(place)})`); }
+
+  for (const control of front.querySelectorAll('button, a, input, select, summary, [tabindex="0"]')) if (visible(control)) {
     const place = box(control.closest('label.write') ?? control), inPanel = panel(control);
     say(place.left < -1 || place.right > width + 1 || (!inPanel && (place.top < -1 || place.bottom > height + 1)), `${words(control)} is not on the screen (${at(place)})`);
     const small = !control.matches('[type="checkbox"], [type="radio"], [role="group"], :is(p, li, td, dd) a') && (place.width < 43.5 || place.height < 43.5);
@@ -164,7 +168,7 @@ export function misfits() {
     say(top, `${words(control)} is covered by ${top && words(top)}`);
   }
 
-  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const texts = document.createTreeWalker(front, NodeFilter.SHOW_TEXT);
   while (texts.nextNode()) {
     const text = texts.currentNode, element = text.parentElement, said = text.textContent.trim();
     if (!said || !visible(element)) continue;
@@ -173,7 +177,7 @@ export function misfits() {
     const place = box(range), size = parseFloat(getComputedStyle(element).fontSize);
     say(size < 12.9, `"${said}" is only ${size} px`);
     say(place.left < -1 || place.right > width + 1, `"${said}" sticks out of the screen (${at(place)})`);
-    for (let around = element; around && !scrolls(around); around = around.parentElement) {
+    for (let around = element; around && around !== front && !scrolls(around); around = around.parentElement) {
       const frame = box(around), holds = /hidden|clip/.test(getComputedStyle(around).overflowX) || around.matches('button, .btn, .dock > *, .tabs a, .bar, .top-item, .status-chip, .strip, .stage, .side');
       if (!holds || getComputedStyle(around).display === 'contents') continue;
       if (getComputedStyle(around).textOverflow === 'ellipsis') break;   // too long even in the smallest size, and shortened on purpose
