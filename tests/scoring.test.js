@@ -631,7 +631,9 @@ test('completeDailyRun filters guesses by time >= dateT00:00:00.000Z to block pr
       player: player(1),
       dailyIds: yesterdayDeck.map(p => p.id)
     });
-    assert.equal(yesterdayRun.run.guessedCount, 1, 'yesterday guess counts for yesterday daily run');
+    // On some days today's first face was in yesterday's round too. Then both guesses belong to yesterday.
+    const theirs = new Set([sharedOrTodayId, yesterdayId].filter(id => yesterdayDeck.some(person => person.id === id)));
+    assert.equal(yesterdayRun.run.guessedCount, theirs.size, 'yesterday guess counts for yesterday daily run');
   } finally {
     reopened.close();
     rmSync(dir, { recursive: true, force: true });

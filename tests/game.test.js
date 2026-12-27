@@ -158,17 +158,56 @@ for (const [way, look, act] of WAYS) {
 
 game('double-pressing Enter rapidly sends one guess and does not accidentally skip the reveal', COMPUTER, async page => {
   await write(page, WRONG);
+  // The second press comes the moment the answer shows, however slow the computer is.
+  await page.run(() => {
+    const tag = document.getElementById('tag');
+    window.again = new Promise(done => new MutationObserver((changes, watch) => {
+      if (tag.dataset.mode !== 'reveal') return;
+      watch.disconnect();
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      done();
+    }).observe(tag, { attributes: true }));
+  });
   await page.enter();
-  await page.wait(40);
-  await page.enter();
-  await revealed(page, 'reveal');
-  assert.equal((await now(page)).face, first.face, 'bounce guard keeps reveal visible');
+  await page.run(() => window.again);
+  assert.deepEqual([(await now(page)).face, (await now(page)).mode], [first.face, 'reveal'], 'bounce guard keeps reveal visible');
   assert.equal(sent(page).length, 1);
 
   await page.wait(160);
   await page.enter();
   await upNow(page, second);
   assert.equal(sent(page).length, 1);
+});
+
+game('a double click on Guess sends one guess and leaves the answer up', COMPUTER, async page => {
+  await write(page, WRONG);
+  await page.click('#next', { times: 2, apart: 200 });
+  await revealed(page, 'reveal');
+  assert.deepEqual([(await now(page)).face, (await now(page)).mode], [first.face, 'reveal']);
+  assert.equal(sent(page).length, 1);
+  await page.click('#next');
+  await upNow(page, second);
+});
+
+game("on the page behind a friend's link a second press stays on the answer too", COMPUTER, async (page, server) => {
+  await page.go(`${server.url}/guess/${first.id}`);
+  await page.until(() => document.getElementById('guess-stage').checkVisibility());
+  await write(page, WRONG);
+  await page.run(() => {
+    const links = document.getElementById('guess-ctas');
+    window.again = new Promise(done => new MutationObserver((changes, watch) => {
+      if (links.hidden) return;
+      watch.disconnect();
+      document.activeElement.click();
+      setTimeout(() => done(document.activeElement.id), 100);
+    }).observe(links, { attributes: true }));
+  });
+  await page.enter();
+  assert.equal(await page.run(() => window.again), 'play-daily-cta');
+  assert.equal(await page.run(() => location.pathname), `/guess/${first.id}`);
+  await page.wait(550);
+  await page.enter();
+  await page.until(() => location.pathname === '/');
 });
 
 game('it opens with clear title, progress, placeholder, controls and privacy/upload links', COMPUTER, async page => {
@@ -261,11 +300,21 @@ game('the IME Enter that finishes a Japanese or Chinese word does not submit ear
 });
 
 game('while a guess is in flight, the input locks and duplicate submissions are ignored', COMPUTER, async page => {
-  await page.slow(450);
+  // The guess stays on its way until everything has been pressed.
+  await page.run(() => {
+    const send = window.fetch;
+    window.held = [];
+    window.fetch = async (address, ...more) => {
+      if (address === '/api/guess') await new Promise(go => window.held.push(go));
+      return send(address, ...more);
+    };
+  });
   await write(page, WRONG);
   await page.enter();
   await page.until(() => document.getElementById('guess').readOnly === true);
   for (const act of [() => page.enter(), () => page.click('#next'), () => page.click('#skip')]) await act();
+  assert.equal(await page.run(() => window.held.length), 1);
+  await page.run(() => window.held.forEach(go => go()));
   await revealed(page, 'reveal');
   assert.deepEqual(sent(page), [WRONG]);
 });
@@ -537,5 +586,39 @@ game('a browser keeps one persistent anonymous player id in localStorage only', 
   assert.equal(new Set(server.votes.all().map(({ player }) => player)).size, 1);
   assert.deepEqual(server.votes.all().map(({ vote }) => vote), [1, 0]);
   assert.deepEqual(await page.run(() => [Object.keys(localStorage), sessionStorage.length, document.cookie]), [['player'], 0, '']);
+});
+
+/** One key, as somebody presses it. The browser itself decides where its letter goes. */
+async function press(page, letter, modifiers = 0) {
+  await page.ask('Input.dispatchKeyEvent', { type: 'keyDown', key: letter, text: modifiers ? '' : letter, windowsVirtualKeyCode: letter.toUpperCase().charCodeAt(0), modifiers });
+  await page.ask('Input.dispatchKeyEvent', { type: 'keyUp', key: letter, windowsVirtualKeyCode: letter.toUpperCase().charCodeAt(0), modifiers });
+}
+
+game('typing lands in the name box wherever the cursor is', COMPUTER, async (page, server) => {
+  const typed = () => page.run(() => document.getElementById('guess').value);
+  await page.click('#photo');
+  assert.equal(await page.focused(), 'BODY');
+  for (const letter of 'Osm') await press(page, letter);
+  assert.deepEqual([await typed(), await page.focused()], ['Osm', 'guess'], 'the first letter counts too');
+
+  await page.run(() => { document.getElementById('guess').setSelectionRange(0, 0); document.getElementById('skip').focus(); });
+  for (const letter of 'ira') await press(page, letter);
+  assert.equal(await typed(), 'Osmira', 'it goes on at the end, also from a button');
+
+  await page.click('#photo');
+  for (const modifier of [2, 4]) await press(page, 'k', modifier);   // Ctrl and Cmd belong to the browser
+  assert.deepEqual([await typed(), await page.focused()], ['Osmira', 'BODY']);
+
+  await page.click('#zoom-btn');
+  await page.until(() => !document.getElementById('zoom-modal').hidden);
+  await press(page, 'x');
+  await page.click('#zoom-close');
+  assert.equal(await typed(), 'Osmira', 'nothing is typed behind the large photo');
+
+  await page.click('#photo');
+  await page.enter();
+  await revealed(page, 'reveal');
+  await press(page, 'x');
+  assert.deepEqual([(await now(page)).mode, server.votes.all().length], ['reveal', 1], 'after a guess there is nothing to type');
 });
 });

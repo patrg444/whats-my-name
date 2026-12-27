@@ -1,5 +1,6 @@
 // Dedicated friend-share guessing page (/guess/:id).
 import { isName } from '/names.js';
+import { typeInto } from '/typing.js';
 
 const $ = id => document.getElementById(id);
 const loadingEl = $('guess-loading'), missingEl = $('guess-missing'), ownerEl = $('owner-notice');
@@ -14,7 +15,7 @@ const guessRow = $('guess-row'), next = $('next'), nextWords = $('next-words'), 
 const HEX_32 = /^[0-9a-f]{32}$/;
 const touch = matchMedia('(pointer: coarse)');
 let personId = '';
-let phase = 'loading';
+let phase = 'loading', shownAt = 0;
 let me = null;
 
 function extractPersonId() {
@@ -150,6 +151,7 @@ async function copyText(text) {
 
 function showReveal(result) {
   phase = 'revealing';
+  shownAt = performance.now();
   tag.dataset.mode = 'reveal';
   helloBand.hidden = true;
   note.hidden = true;
@@ -234,7 +236,11 @@ field.addEventListener('input', () => {
   syncControls();
 });
 
+// Links take the place of Guess once the answer shows. A second press that was meant for Guess must not follow them.
+$('guess-ctas').addEventListener('click', event => { if (performance.now() - shownAt < 500) event.preventDefault(); });
+document.addEventListener('keydown', event => { if (event.key === 'Enter' && event.repeat) event.preventDefault(); });
 next.addEventListener('mousedown', event => event.preventDefault());
+typeInto(field, () => phase === 'guessing');
 
 async function init() {
   personId = extractPersonId();
