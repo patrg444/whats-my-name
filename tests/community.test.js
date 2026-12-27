@@ -90,40 +90,25 @@ async function assertPrivacyFooter(page, label) {
   assert.ok(link.text.includes('Privacy & photo removal'), `${label}: privacy footer link text`);
 }
 
-test('/evaluate.html sample preview, guidelines, 3-tier selector, free cropper submission, cap of 2, and 2-click removal', { timeout: 90_000 }, async () => {
+test('/evaluate.html clean upload studio (no fake sample preview or sync prose), 3-tier selector, free cropper submission, cap of 2, and 2-click removal', { timeout: 90_000 }, async () => {
   const server = await startServer({ env: { REVIEW_KEY, STRIPE_MONTHLY_LINK: 'https://buy.stripe.com/test_monthly', STRIPE_PORTAL_LINK: 'https://billing.stripe.com/p/login/test_portal' } });
   const page = await chrome.open(`${server.url}/evaluate.html`, { width: 1280, height: 800 });
   try {
-    await page.until(() => document.querySelector('#sample-preview img')?.complete);
+    await page.until(() => Boolean(document.getElementById('crop-canvas')));
 
-    // Studio workspace sits above the fold ahead of the sample telemetry widget
-    const previewInfo = await page.run(() => {
-      const sample = document.getElementById('sample-preview');
-      const builder = document.getElementById('builder-section');
-      const img = sample.querySelector('img');
-      return {
-        studioFirst: Boolean(builder.compareDocumentPosition(sample) & Node.DOCUMENT_POSITION_FOLLOWING),
-        badge: sample.querySelector('.sample-eyebrow')?.textContent.trim(),
-        rankCount: sample.querySelectorAll('.rank-row').length,
-        topCount: sample.querySelectorAll('.rank-row.is-top').length,
-        imgSrc: img.getAttribute('src'),
-        imgLoaded: img.complete && img.naturalWidth > 0,
-        text: sample.innerText,
-        guidelinesCount: document.querySelectorAll('#photo-guidelines .guidelines-list li').length
-      };
-    });
-    assert.equal(previewInfo.studioFirst, true);
-    assert.equal(previewInfo.badge, 'Sample preview');
-    assert.equal(previewInfo.rankCount, 3);
-    assert.equal(previewInfo.topCount, 1);
-    assert.equal(previewInfo.imgSrc, '/preview-portrait.svg');
-    assert.equal(previewInfo.imgLoaded, true);
-    assert.ok(previewInfo.text.includes('142 strangers guessed'));
-    assert.equal(previewInfo.guidelinesCount, 4);
+    // Zero fake sample-preview telemetry or Browser Sync prose cards
+    const cleanStudio = await page.run(() => ({
+      hasSamplePreview: Boolean(document.getElementById('sample-preview')),
+      hasKeyStripCard: Boolean(document.getElementById('uploader-key-strip')),
+      hasSlopCopy: /Report Telemetry|Sample preview|Browser Sync|142 strangers guessed/i.test(document.body.innerText),
+      hasGuidelines: Boolean(document.getElementById('photo-guidelines'))
+    }));
+    assert.equal(cleanStudio.hasSamplePreview, false);
+    assert.equal(cleanStudio.hasKeyStripCard, false);
+    assert.equal(cleanStudio.hasSlopCopy, false);
+    assert.equal(cleanStudio.hasGuidelines, true);
 
-    // Private uploader key strip + restore existing key toggle
-    const keyStripText = await page.run(() => document.getElementById('uploader-key-strip')?.innerText ?? '');
-    assert.ok(keyStripText.includes('No account needed'));
+    // Inline restore existing key toggle
     assert.equal(await page.run(() => document.getElementById('restore-key-panel').hidden), true);
     await clickVisible(page, '#restore-key-toggle');
     assert.equal(await page.run(() => document.getElementById('restore-key-panel').hidden), false);
@@ -212,7 +197,7 @@ test('/guess/:id friend guessing, owner self-view guard, /results/:id key lookup
 
   try {
     // Owner sends a free portrait, and it is approved
-    await ownerPage.until(() => document.querySelector('#sample-preview img')?.complete);
+    await ownerPage.until(() => Boolean(document.getElementById('crop-canvas')));
     await fillAndSubmitFree(ownerPage, { name: 'Claire' });
     await ownerPage.until(() => !document.getElementById('free-success').hidden);
 
@@ -312,7 +297,7 @@ test("/guess/:id shows the scores of the photo, and the guesses of earlier frien
   };
 
   try {
-    await ownerPage.until(() => document.querySelector('#sample-preview img')?.complete);
+    await ownerPage.until(() => Boolean(document.getElementById('crop-canvas')));
     await fillAndSubmitFree(ownerPage, { name: 'Rowan', gender: 'm' });
     await ownerPage.until(() => !document.getElementById('free-success').hidden);
     const { id, guessPath } = await approveNewest(server, ownerPage);
@@ -349,7 +334,7 @@ test("an uploader sees the scores of their photo, only names of the gender they 
   });
 
   try {
-    await ownerPage.until(() => document.querySelector('#sample-preview img')?.complete);
+    await ownerPage.until(() => Boolean(document.getElementById('crop-canvas')));
     await fillAndSubmitFree(ownerPage, { name: 'Rowan', gender: 'm' });
     await ownerPage.until(() => !document.getElementById('free-success').hidden);
     assert.equal((await card()).includes('Your top name'), false, 'a photo that waits for approval has no scores');
@@ -407,7 +392,7 @@ test('/evaluate.html, /guess/:id, /results/:id, /privacy.html, and /attribution.
 
   try {
     // Send and approve a portrait so dashboard + /guess/:id + /results/:id all have populated data
-    await ownerPage.until(() => document.querySelector('#sample-preview img')?.complete);
+    await ownerPage.until(() => Boolean(document.getElementById('crop-canvas')));
     await fillAndSubmitFree(ownerPage, { name: 'Claire' });
     await ownerPage.until(() => !document.getElementById('free-success').hidden);
     const { guessPath, resultsUrl } = await approveNewest(server, ownerPage);
@@ -502,7 +487,7 @@ test('/evaluate.html mobile dashboard buttons do not shrink/clip text and restor
   const page = await chrome.open(`${server.url}/evaluate.html`, { width: 1280, height: 800 });
   const freshPage = await chrome.open(`${server.url}/evaluate.html`, { width: 1280, height: 800 });
   try {
-    await page.until(() => document.querySelector('#sample-preview img')?.complete);
+    await page.until(() => Boolean(document.getElementById('crop-canvas')));
     await fillAndSubmitFree(page, { name: 'Claire' });
     await page.until(() => !document.getElementById('free-success').hidden && document.querySelectorAll('#eval-list .eval-card').length === 1);
     const savedKey = await page.run(() => localStorage.getItem('profile_owner'));
@@ -517,7 +502,7 @@ test('/evaluate.html mobile dashboard buttons do not shrink/clip text and restor
     assert.equal(await page.run(() => document.querySelectorAll('#eval-list .eval-card').length), 1);
 
     // Fresh browser context pastes valid #key=<32-hex> dashboard URL and restores owner key & portrait card
-    await freshPage.until(() => document.querySelector('#sample-preview img')?.complete);
+    await freshPage.until(() => Boolean(document.getElementById('crop-canvas')));
     assert.notEqual(await freshPage.run(() => localStorage.getItem('profile_owner')), savedKey);
     assert.equal(await freshPage.run(() => document.querySelectorAll('#eval-list .eval-card').length), 0);
     await clickVisible(freshPage, '#restore-key-toggle');
@@ -584,7 +569,7 @@ test('/guess/:id immediate friend sharing in review, MIN_VOTES=1 singular/plural
     assert.equal(await friend1.run(() => document.getElementById('report-box').hidden), true);
 
     // 2. Owner uploads portrait (stays in 'review' — NOT approved yet)
-    await ownerPage.until(() => document.querySelector('#sample-preview img')?.complete);
+    await ownerPage.until(() => Boolean(document.getElementById('crop-canvas')));
     await fillAndSubmitFree(ownerPage, { name: 'Claire' });
     await ownerPage.until(() => !document.getElementById('free-success').hidden);
     const guessUrl = await ownerPage.run(() => document.getElementById('free-guess-url').textContent);

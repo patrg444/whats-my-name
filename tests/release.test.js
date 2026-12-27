@@ -15,9 +15,10 @@ const cleanInfra = {
 
 test('the site as it is now passes the live release check with zero warnings or blockers', () => {
   const publicDir = new URL('../public/', import.meta.url);
-  for (const asset of ['preview-portrait.svg', 'guess.html', 'guess.js', 'results.html', 'results.js', 'community.css', 'daily-ui.js', 'attribution.html']) {
+  for (const asset of ['guess.html', 'guess.js', 'results.html', 'results.js', 'community.css', 'daily-ui.js', 'attribution.html']) {
     assert.equal(existsSync(new URL(asset, publicDir)), true, `missing expected public asset: ${asset}`);
   }
+  assert.equal(existsSync(new URL('preview-portrait.svg', publicDir)), false, 'fake preview-portrait.svg must not ship in public/');
   const files = readdirSync(publicDir, { recursive: true });
   assert.equal(files.some(file => /(^|\/)sample-/.test(file)), false);
 
@@ -31,7 +32,7 @@ test('each thing that is made up, missing or gives a name away is enough to stop
   assert.deepEqual(check({
     ...fine,
     ...cleanInfra,
-    files: [...fine.files, 'preview-portrait.svg', 'guess.html', 'guess.js', 'results.html', 'results.js', 'community.css', 'daily-ui.js', 'attribution.html']
+    files: [...fine.files, 'guess.html', 'guess.js', 'results.html', 'results.js', 'community.css', 'daily-ui.js', 'attribution.html']
   }), { wrong: [], look: [] });
   const { alsoRight: _, ...withoutAlsoRight } = person;
   assert.deepEqual(check({ ...fine, people: [withoutAlsoRight] }), { wrong: [], look: [] });

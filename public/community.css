@@ -120,7 +120,7 @@ button.danger-btn:hover {
 
 .builder-head {
   display: grid;
-  gap: 6px;
+  gap: 12px;
   padding-bottom: 16px;
   border-bottom: 1px solid var(--border);
 }
@@ -131,30 +131,14 @@ button.danger-btn:hover {
   gap: 12px 16px;
   flex-wrap: wrap;
 }
-.studio-kicker {
-  color: var(--muted);
-  font-size: 12.5px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+.builder-title-row > div:first-child {
+  display: grid;
+  gap: 4px;
 }
 .builder-head h1 {
-  margin-top: 2px;
   font: 800 clamp(22px, 2.8vw, 28px)/1.15 var(--display);
   letter-spacing: -0.025em;
   color: var(--text);
-}
-.studio-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 4px 9px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background-color: var(--surface-sunken);
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
 }
 
 .cropper-grid {
@@ -281,54 +265,11 @@ button.danger-btn:hover {
   accent-color: var(--red);
 }
 
-/* Compact 2x2 Studio Framing Checklist docked under Cropper */
-.guidelines-box {
-  display: grid;
-  gap: 8px;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background-color: var(--surface-sunken);
-}
-.guidelines-title {
-  font-size: 12.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+.crop-rules {
   color: var(--muted);
-}
-.guidelines-list {
-  list-style: none;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 12px;
-}
-@media (max-width: 420px) {
-  .guidelines-list { grid-template-columns: minmax(0, 1fr); }
-}
-.guidelines-list li {
-  display: grid;
-  grid-template-columns: 20px minmax(0, 1fr);
-  align-items: baseline;
-  gap: 6px;
   font-size: 14px;
-  line-height: 1.35;
-  color: var(--text);
-}
-.guide-num {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 2px;
-  background-color: var(--surface);
-  border: 1px solid var(--border-strong);
-  color: var(--text);
-  font-size: 11.5px;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  text-align: center;
 }
 
 /* Right Studio Inspector (.fields-col) */
@@ -488,83 +429,7 @@ button.danger-btn:hover {
   margin-top: 1px;
   accent-color: var(--red);
 }
-.studio-review-note {
-  font-size: 14px;
-}
-
-/* Secondary 2-Column Grid below Studio (#sample-preview + #uploader-key-strip) */
-.studio-secondary-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-  gap: 18px;
-  align-items: start;
-}
-@media (max-width: 860px) {
-  .studio-secondary-grid { grid-template-columns: minmax(0, 1fr); }
-}
-
-/* Sample Report Telemetry Widget */
-.sample-preview-card {
-  display: grid;
-  gap: 16px;
-  align-content: start;
-}
-.sample-preview-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px 14px;
-  flex-wrap: wrap;
-}
-.sample-preview-top h2 {
-  margin-top: 2px;
-  font: 800 20px/1.2 var(--display);
-  letter-spacing: -0.02em;
-}
-.sample-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px 8px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background-color: var(--surface-sunken);
-  color: var(--text);
-  font-size: 12.5px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-.sample-preview-body {
-  display: grid;
-  grid-template-columns: 96px minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-.sample-thumb {
-  width: 96px;
-  height: 120px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background-color: var(--stage-bg);
-  object-fit: cover;
-}
-.sample-meta {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-}
-.sample-headline {
-  color: var(--text);
-  font: 700 17px/1.3 var(--display);
-  letter-spacing: -0.01em;
-}
-.sample-sub {
-  color: var(--text);
-  font-size: 14.5px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-/* Ranked Name Leaderboard Rows (shared by Sample Preview, Your Photos, and /results/:id) */
+/* Ranked Name Leaderboard Rows (shared by Your Photos and /results/:id) */
 .eval-estimate { display: grid; gap: 10px; }
 .eval-list-title { font: 800 17px/1.3 var(--display); letter-spacing: -0.015em; }
 .rank-list {
