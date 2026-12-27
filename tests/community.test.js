@@ -23,12 +23,11 @@ async function attachSamplePhoto(page) {
   const { root } = await page.ask('DOM.getDocument');
   const { nodeId } = await page.ask('DOM.querySelector', { nodeId: root.nodeId, selector: '#photo-input' });
   await page.ask('DOM.setFileInputFiles', { nodeId, files: [SAMPLE_FACE_PATH] });
-  await page.until(() => !document.getElementById('zoom-wrap').hidden && document.getElementById('crop-empty').hidden);
+  await page.until(() => document.getElementById('zoom-wrap').checkVisibility() && document.getElementById('eval-form').checkVisibility());
 }
 
 async function clickVisible(page, selector) {
   await page.run(css => new Promise(resolve => {
-    window.scrollTo({ top: window.scrollY, behavior: 'instant' });
     document.querySelector(css).scrollIntoView({ block: 'center', behavior: 'instant' });
     requestAnimationFrame(() => requestAnimationFrame(resolve));
   }), selector);
@@ -53,7 +52,7 @@ async function fillAndSubmitFree(page, { name, alsoRight = '', gender = 'f' }) {
 
 /** Approves the photo that was sent last, and gives its two addresses. */
 async function approveNewest(server, page) {
-  const resultsUrl = await page.run(() => document.getElementById('free-results-url').textContent);
+  const resultsUrl = await page.run(() => document.querySelector('#eval-list .eval-card a.action-link-btn').href);
   const id = resultsUrl.match(/\/results\/(u_[0-9a-f]{16})#key=[0-9a-f]{32}$/)[1];
   assert.equal(server.votes.approvePhoto(id), true);
   return { id, guessPath: `/guess/${id}`, resultsUrl };
@@ -63,7 +62,7 @@ async function auditPage(page, label) {
   const layout = await page.run(() => {
     const sideways = document.documentElement.scrollWidth > innerWidth + 1;
     const smallTargets = [];
-    for (const el of document.querySelectorAll('button, .nav-pill, .action-link-btn, .file-btn, .foot-link, .promo-cta')) {
+    for (const el of document.querySelectorAll('button, .btn, .tabs a, .dock a, summary')) {
       if (!el.checkVisibility() || el.closest('.unseen')) continue;
       const box = el.getBoundingClientRect();
       if (box.width < 43.5 || box.height < 43.5) {
@@ -81,13 +80,19 @@ async function auditPage(page, label) {
   }
 }
 
-async function assertPrivacyFooter(page, label) {
+/** Removing a photo is always one press away. */
+async function assertPrivacyTab(page, label) {
   const link = await page.run(() => {
-    const el = document.querySelector('footer a.foot-link[href="/privacy.html"]');
+    const el = document.querySelector('.tabs a[href="/privacy.html"]');
     return el ? { visible: el.checkVisibility(), text: el.textContent.trim() } : null;
   });
-  assert.ok(link?.visible, `${label}: visible privacy footer link`);
-  assert.ok(link.text.includes('Privacy & photo removal'), `${label}: privacy footer link text`);
+  assert.deepEqual(link, { visible: true, text: 'Privacy & photo removal' }, label);
+}
+
+/** Goes from the photos that were sent to sending another one. */
+async function another(page) {
+  await page.click('#show-new');
+  await page.until(() => document.getElementById('choose-photo').checkVisibility());
 }
 
 test('/evaluate.html sample preview, guidelines, 3-tier selector, free cropper submission, cap of 2, and 2-click removal', { timeout: 90_000 }, async () => {
@@ -96,26 +101,24 @@ test('/evaluate.html sample preview, guidelines, 3-tier selector, free cropper s
   try {
     await page.until(() => document.querySelector('#sample-preview img')?.complete);
 
-    // Studio workspace sits above the fold ahead of the sample telemetry widget
+    // The first screen: an example, what makes a good photo, and one button. The form comes after the photo.
     const previewInfo = await page.run(() => {
       const sample = document.getElementById('sample-preview');
-      const builder = document.getElementById('builder-section');
       const img = sample.querySelector('img');
       return {
-        studioFirst: Boolean(builder.compareDocumentPosition(sample) & Node.DOCUMENT_POSITION_FOLLOWING),
-        badge: sample.querySelector('.sample-eyebrow')?.textContent.trim(),
-        rankCount: sample.querySelectorAll('.rank-row').length,
-        topCount: sample.querySelectorAll('.rank-row.is-top').length,
+        form: document.getElementById('eval-form').checkVisibility(),
+        choose: document.getElementById('choose-photo').checkVisibility(),
+        badge: sample.querySelector('.example-label')?.textContent.trim(),
+        rankCount: sample.querySelectorAll('.top-item').length,
         imgSrc: img.getAttribute('src'),
         imgLoaded: img.complete && img.naturalWidth > 0,
         text: sample.innerText,
         guidelinesCount: document.querySelectorAll('#photo-guidelines .guidelines-list li').length
       };
     });
-    assert.equal(previewInfo.studioFirst, true);
-    assert.equal(previewInfo.badge, 'Sample preview');
+    assert.deepEqual([previewInfo.form, previewInfo.choose], [false, true]);
+    assert.equal(previewInfo.badge, 'Example');
     assert.equal(previewInfo.rankCount, 3);
-    assert.equal(previewInfo.topCount, 1);
     assert.equal(previewInfo.imgSrc, '/preview-portrait.svg');
     assert.equal(previewInfo.imgLoaded, true);
     assert.ok(previewInfo.text.includes('142 strangers guessed'));
@@ -131,44 +134,32 @@ test('/evaluate.html sample preview, guidelines, 3-tier selector, free cropper s
     assert.equal(await page.run(() => document.getElementById('restore-key-panel').hidden), true);
 
     // 3-tier selector defaults to free, and there is one box to tick
+    await attachSamplePhoto(page);
     await page.until(() => document.getElementById('monthly-plan').checkVisibility());
     assert.equal(await page.run(() => document.querySelector('input[name="plan"]:checked')?.value), 'free');
-    assert.equal(await page.run(() => document.getElementById('submit-label').textContent), 'Send free photo for approval →');
+    assert.equal(await page.run(() => document.getElementById('submit-label').textContent), 'Send for approval');
     assert.equal(await page.run(() => document.querySelectorAll('#eval-form input[type="checkbox"]').length), 1);
 
     await clickVisible(page, 'label.plan-card[data-plan="single"]');
-    assert.equal(await page.run(() => document.getElementById('submit-label').textContent), 'Continue to Stripe Checkout →');
+    assert.equal(await page.run(() => document.getElementById('submit-label').textContent), 'Continue to payment');
     await clickVisible(page, 'label.plan-card[data-plan="monthly"]');
-    assert.equal(await page.run(() => document.getElementById('submit-label').textContent), 'Continue to Stripe Checkout →');
+    assert.equal(await page.run(() => document.getElementById('submit-label').textContent), 'Continue to payment');
     await clickVisible(page, 'label.plan-card[data-plan="free"]');
-    assert.equal(await page.run(() => document.getElementById('submit-label').textContent), 'Send free photo for approval →');
+    assert.equal(await page.run(() => document.getElementById('submit-label').textContent), 'Send for approval');
 
     // Submit 1st free cropped portrait
     await fillAndSubmitFree(page, { name: 'Claire', alsoRight: 'Clare' });
     await page.until(() => !document.getElementById('free-success').hidden && document.querySelectorAll('#eval-list .eval-card').length === 1 && !document.getElementById('submit-btn').disabled);
-    await page.until(() => window.scrollY <= 1);
-    const freeSuccessState = await page.run(() => ({
-      guessUrl: document.getElementById('free-guess-url').textContent,
-      resultsUrl: document.getElementById('free-results-url').textContent,
-      copyText: document.getElementById('free-success-copy').textContent,
-      hasCopyGuess: document.getElementById('copy-free-guess').checkVisibility(),
-      cardText: document.querySelector('#eval-list .eval-card').innerText,
-      cardHasCopyGuess: Boolean(document.querySelector('#eval-list .eval-card button[aria-label*="Copy the link to send to friends"]'))
-    }));
-    assert.match(freeSuccessState.guessUrl, /\/guess\/u_[0-9a-f]{16}$/);
-    assert.match(freeSuccessState.resultsUrl, /\/results\/u_[0-9a-f]{16}#key=[0-9a-f]{32}$/);
-    assert.equal(freeSuccessState.copyText, 'Your link for friends works right now. A person will also review your photo before it joins the public game.');
-    assert.equal(freeSuccessState.hasCopyGuess, true);
-    assert.ok(freeSuccessState.cardText.includes('Friend link live · Public review'));
-    assert.equal(freeSuccessState.cardHasCopyGuess, true);
+    assert.deepEqual(await page.run(() => [document.getElementById('my-evaluations').checkVisibility(), document.getElementById('builder-section').checkVisibility(), document.getElementById('show-photos').textContent]), [true, false, 'Your photos (1)'], 'the sent photo is on the screen');
+    assert.ok((await page.run(() => document.querySelector('#eval-list .eval-card').innerText)).includes('Waiting for approval'));
     await approveNewest(server, page);
     await clickVisible(page, '#refresh-evals');
-    await page.until(() => document.querySelector('#eval-list .eval-card').innerText.includes('Live in rotation'));
+    await page.until(() => document.querySelector('#eval-list .eval-card').innerText.includes('In the game'));
 
     // Submit 2nd free cropped portrait
+    await another(page);
     await fillAndSubmitFree(page, { name: 'Hannah' });
     await page.until(() => document.querySelectorAll('#eval-list .eval-card').length === 2 && !document.getElementById('submit-btn').disabled);
-    await page.until(() => window.scrollY <= 1);
     await approveNewest(server, page);
     await clickVisible(page, '#refresh-evals');
     await page.until(() => document.querySelectorAll('#eval-list .status-chip.right').length === 2);
@@ -176,6 +167,7 @@ test('/evaluate.html sample preview, guidelines, 3-tier selector, free cropper s
     assert.equal(await page.run(() => document.querySelectorAll('#eval-list .status-chip.right').length), 2);
 
     // 3rd free submission hits the cap of 2 (429)
+    await another(page);
     await fillAndSubmitFree(page, { name: 'Sarah' });
     await page.until(() => !document.getElementById('form-error').hidden);
     assert.ok((await page.run(() => document.getElementById('form-error').textContent)).includes('You already have 2 free photos live or waiting for approval'));
@@ -183,6 +175,7 @@ test('/evaluate.html sample preview, guidelines, 3-tier selector, free cropper s
     page.errors.length = 0;
 
     // Owner dashboard links & 2-click removal on the newest card
+    await page.click('#show-photos');
     const cardLinks = await page.run(() => ({
       hasCopyGuess: Boolean(document.querySelector('#eval-list .eval-card button[aria-label*="Copy the link to send to friends"]')),
       resultsHref: document.querySelector('#eval-list .eval-card a.action-link-btn')?.getAttribute('href')
@@ -191,7 +184,7 @@ test('/evaluate.html sample preview, guidelines, 3-tier selector, free cropper s
     assert.match(cardLinks.resultsHref, /^\/results\/u_[0-9a-f]{16}#key=[0-9a-f]{32}$/);
 
     await clickVisible(page, '#eval-list .eval-card .danger-btn');
-    assert.equal(await page.run(() => document.querySelector('#eval-list .eval-card .danger-btn').textContent), 'Click again to delete photo and report');
+    assert.equal(await page.run(() => document.querySelector('#eval-list .eval-card .danger-btn').textContent), 'Click again to delete photo and results');
     assert.equal(await page.run(() => document.querySelectorAll('#eval-list .eval-card').length), 2);
 
     await clickVisible(page, '#eval-list .eval-card .danger-btn');
@@ -263,9 +256,9 @@ test('/guess/:id friend guessing, owner self-view guard, /results/:id key lookup
 
     const resultsText = await resultsPage.run(() => document.getElementById('results-panel').innerText);
     assert.ok(resultsText.includes('3 strangers guessed'), resultsText);
-    assert.ok(resultsText.includes('Clara') && !resultsText.includes('Maren'), 'a word that no list knows is not listed');
-    assert.ok(resultsText.includes("1 more guess isn't listed: unknown words or names that don't fit."), resultsText);
-    assert.ok(await resultsPage.run(() => document.querySelectorAll('#results-panel .rank-row').length) >= 1);
+    assert.ok(resultsText.includes('Clara') && resultsText.includes('Maren'), resultsText);
+    assert.ok(await resultsPage.run(() => document.querySelectorAll('#results-panel .top-item').length) >= 1);
+    assert.equal(await resultsPage.run(() => document.querySelector('#results-panel .sticker-name').textContent), 'Claire');
 
     await clickVisible(resultsPage, '#results-panel .danger-btn');
     assert.equal(await resultsPage.run(() => document.querySelector('#results-panel .danger-btn').textContent), 'Click again to confirm removal');
@@ -291,54 +284,80 @@ test('/guess/:id friend guessing, owner self-view guard, /results/:id key lookup
   }
 });
 
-test("/guess/:id shows the scores of the photo, and the guesses of earlier friends in brackets", { timeout: 90_000 }, async () => {
-  const server = await startServer({ env: { REVIEW_KEY } });
+test('/guess/:id below minVotes shows an estimate with the likeliest names of the owner\'s gender, and calls it one', { timeout: 90_000 }, async () => {
+  const server = await startServer({ env: { MIN_VOTES: '3', REVIEW_KEY } });
   const ownerPage = await chrome.open(`${server.url}/evaluate.html`, { width: 1280, height: 800 });
-  const friends = [await chrome.open(server.url, { width: 1280, height: 800 }), await chrome.open(server.url, { width: 1280, height: 800 })];
-  const guessAs = async (page, path, typed) => {
-    await page.go(`${server.url}${path}`);
-    await page.until(() => !document.getElementById('guess-stage').hidden && document.getElementById('guess-img').complete);
-    await page.run(() => document.getElementById('guess').focus());
-    await page.type(typed);
-    await page.enter();
-    await page.until(() => document.getElementById('tag').dataset.mode === 'reveal');
-    return page.run(() => ({
-      verdict: [document.getElementById('verdict-pill').textContent, document.getElementById('verdict-extra').textContent],
-      title: document.getElementById('reveal-top-title').textContent,
-      names: [...document.querySelectorAll('#reveal-top-list .top-item')].map(el => el.textContent.trim()),
-      news: document.getElementById('news').textContent,
-      text: document.body.innerText
-    }));
-  };
+  const friendA = await chrome.open(server.url, { width: 1280, height: 800 });
+  const friendB = await chrome.open(server.url, { width: 1280, height: 800 });
 
   try {
     await ownerPage.until(() => document.querySelector('#sample-preview img')?.complete);
-    await fillAndSubmitFree(ownerPage, { name: 'Rowan', gender: 'm' });
+    await fillAndSubmitFree(ownerPage, { name: 'Claire' });
     await ownerPage.until(() => !document.getElementById('free-success').hidden);
-    const { id, guessPath } = await approveNewest(server, ownerPage);
-    assert.equal(server.votes.setProfileAiPriors(id, { top: MODEL_ANSWER.top, tries: 1 }), true);
+    const { guessPath } = await approveNewest(server, ownerPage);
 
-    const first = await guessAs(friends[0], guessPath, 'Daniel');
-    assert.deepEqual(first.verdict, ['Your score: 20%', '']);
-    assert.equal(first.title, 'Top 5 names for this photo');
-    assert.deepEqual(first.names, ['1. Daniel 20%', '2. Michael 15%', '3. James 8%', '4. Robert 7%', '5. William 6%'], "only men's names, as its owner answered");
-    assert.equal(first.news, 'Your guess: Daniel. Your score: 20%. Real name: Rowan. Top 5 names for this photo: 1. Daniel 20%, 2. Michael 15%, 3. James 8%, 4. Robert 7%, 5. William 6%.');
+    // voters === 0 (< MIN_VOTES = 3)
+    await friendA.go(`${server.url}${guessPath}`);
+    await friendA.until(() => !document.getElementById('guess-stage').hidden && document.getElementById('guess-img').complete);
+    await friendA.run(() => document.getElementById('guess').focus());
+    await friendA.type('Maren');
+    await friendA.enter();
+    await friendA.until(() => document.getElementById('tag').dataset.mode === 'reveal');
+    const rev0 = await friendA.run(() => ({
+      verdictPill: document.getElementById('verdict-pill').textContent,
+      verdictExtra: document.getElementById('verdict-extra').textContent,
+      topTitle: document.getElementById('reveal-top-title').textContent,
+      topListHidden: document.getElementById('reveal-top-list').hidden,
+      topItems: document.querySelectorAll('#reveal-top-list .top-item').length,
+      bodyText: document.body.innerText,
+      newsText: document.getElementById('news').textContent
+    }));
+    // Claire answered Woman on the form, and no model runs here: the estimate is what is usual for women's names
+    const owner = { id: 'none', community: true, gender: 'f', name: 'Claire', alsoRight: [] };
+    const shown = guess => (({ score }) => score < 1 ? '<1%' : `${score}%`)(estimateGuess({ person: owner, guess }));
+    assert.deepEqual([rev0.verdictPill, rev0.verdictExtra], [`${shown('Maren')} would guess Maren`, ''], 'the estimate is no count of votes');
+    assert.equal(rev0.topTitle, 'Most likely guesses, estimated until 3 players have guessed');
+    assert.equal(rev0.topListHidden, false);
+    assert.equal(rev0.topItems, 5);
+    assert.ok(rev0.newsText.includes(`An estimated ${shown('Maren')} would guess it.`), rev0.newsText);
+    assert.equal(/AI est\.|AI model top 5 probabilities/i.test(rev0.bodyText + ' ' + rev0.newsText), false);
 
-    const second = await guessAs(friends[1], guessPath, 'Daniel'), share = second.names[0].match(/^1\. Daniel (\d+)% \(1\)$/)?.[1];
-    assert.ok(Number(share) > 20, `the first friend's guess is part of the score now: ${second.names[0]}`);
-    assert.deepEqual(second.verdict, [`Your score: ${share}%`, '']);
-    assert.equal(second.names.filter(name => name.includes('(')).length, 1);
-    for (const { text, news } of [first, second]) assert.equal(/estimat|\bAI\b|players would|voted/i.test(`${text} ${news}`), false, text);
+    // 0 < voters < MIN_VOTES (1 prior vote recorded from friendA)
+    await friendB.go(`${server.url}${guessPath}`);
+    await friendB.until(() => !document.getElementById('guess-stage').hidden && document.getElementById('guess-img').complete);
+    await friendB.run(() => document.getElementById('guess').focus());
+    await friendB.type('Claire');
+    await friendB.enter();
+    await friendB.until(() => document.getElementById('tag').dataset.mode === 'reveal');
+    const rev1 = await friendB.run(() => ({
+      verdictPill: document.getElementById('verdict-pill').textContent,
+      verdictExtra: document.getElementById('verdict-extra').textContent,
+      topTitle: document.getElementById('reveal-top-title').textContent,
+      topListHidden: document.getElementById('reveal-top-list').hidden,
+      topItems: document.querySelectorAll('#reveal-top-list .top-item').length,
+      bodyText: document.body.innerText,
+      newsText: document.getElementById('news').textContent
+    }));
+    assert.deepEqual([rev1.verdictPill, rev1.verdictExtra], [`${shown('Claire')} would guess Claire`, ''], 'one real vote is not yet a score');
+    assert.equal(await friendB.run(() => document.getElementById('reveal-match').checkVisibility()), true);
+    assert.equal(rev1.topTitle, 'Most likely guesses, estimated until 3 players have guessed');
+    assert.equal(rev1.topListHidden, false);
+    assert.equal(rev1.topItems, 5);
+    assert.equal(/AI est\.|AI model top 5 probabilities/i.test(rev1.bodyText + ' ' + rev1.newsText), false);
 
-    for (const page of [ownerPage, ...friends]) assert.deepEqual(page.errors, []);
+    assert.deepEqual(ownerPage.errors, []);
+    assert.deepEqual(friendA.errors, []);
+    assert.deepEqual(friendB.errors, []);
   } finally {
-    for (const page of [ownerPage, ...friends]) await page.close();
+    await ownerPage.close();
+    await friendA.close();
+    await friendB.close();
     await server.close();
   }
 });
 
-test("an uploader sees the scores of their photo, only names of the gender they chose, and below them every real guess", { timeout: 90_000 }, async () => {
-  const server = await startServer({ env: { REVIEW_KEY } });
+test("an uploader sees the names estimated for their photo, only names of the gender they chose, until enough players have guessed", { timeout: 90_000 }, async () => {
+  const server = await startServer({ env: { MIN_VOTES: '3', REVIEW_KEY } });
   const ownerPage = await chrome.open(`${server.url}/evaluate.html`, { width: 1280, height: 800 });
   const resultsPage = await chrome.open(server.url, { width: 1280, height: 800 });
   const card = () => ownerPage.run(() => document.querySelector('#eval-list .eval-card').innerText);
@@ -352,43 +371,38 @@ test("an uploader sees the scores of their photo, only names of the gender they 
     await ownerPage.until(() => document.querySelector('#sample-preview img')?.complete);
     await fillAndSubmitFree(ownerPage, { name: 'Rowan', gender: 'm' });
     await ownerPage.until(() => !document.getElementById('free-success').hidden);
-    assert.equal((await card()).includes('Your top name'), false, 'a photo that waits for approval has no scores');
+    assert.equal((await card()).includes('Estimated'), false, 'nothing is estimated for a photo that waits for approval');
 
     // What the name model stored for the photo: men's names, a woman's, one that both carry and one that nobody has
     const { id, resultsUrl } = await approveNewest(server, ownerPage);
     assert.equal(server.votes.setProfileAiPriors(id, { top: MODEL_ANSWER.top, tries: 1 }), true);
     await clickVisible(ownerPage, '#refresh-evals');
-    await ownerPage.until(() => document.querySelector('#eval-list .eval-card')?.innerText.includes('Your top name'));
-    assert.ok((await card()).includes('Your top name is Daniel (20%), followed by Michael (15%).'), await card());
-    assert.deepEqual(await ownerPage.run(() => [...document.querySelectorAll('#eval-list .rank-top')].map(el => el.textContent.trim().replace(/\s+/g, ' '))), ['01Daniel20%', '02Michael15%', '03James8%', '04Robert7%', '05William6%']);
+    await ownerPage.until(() => document.querySelector('#eval-list .eval-card')?.innerText.includes('Estimated'));
+    assert.ok((await card()).includes('Estimated until 3 players have guessed: Daniel 20%, Michael 15%, James 8%'), await card());
 
     await resultsPage.go(resultsUrl);
-    await resultsPage.until(() => document.querySelector('.eval-list-title'));
+    await resultsPage.until(() => document.querySelector('.res-list-title'));
     const shown = () => resultsPage.run(() => ({
-      lists: [...document.querySelectorAll('.eval-estimate')].map(section => [
-        section.querySelector('.eval-list-title').textContent,
-        ...[...section.querySelectorAll('.rank-top')].map(el => el.textContent.trim().replace(/\s+/g, ' '))
-      ]),
-      note: document.querySelector('.eval-estimate .muted-copy')?.textContent ?? null,
+      title: document.querySelector('.res-list-title')?.textContent ?? null,
+      names: [...document.querySelectorAll('.reveal-top-list[aria-label^="Estimated"] .top-item')].map(el => el.textContent.trim().replace(/\s+/g, ' ')),
+      note: [...document.querySelectorAll('.res-note')].map(el => el.textContent).find(text => text.startsWith('An estimated')) ?? null,
       text: document.querySelector('main').innerText
     }));
     const before = await shown();
-    assert.deepEqual(before.lists, [['Top 5 names for your photo', '01Daniel20%', '02Michael15%', '03James8%', '04Robert7%', '05William6%']]);
-    assert.match(before.note, /^Score for Rowan: (<1|1)%$/, 'a rare name that the model did not list scores low');
+    assert.equal(before.title, 'Most likely guesses, estimated until 3 players have guessed');
+    assert.deepEqual(before.names, ['1. Daniel 20%', '2. Michael 15%', '3. James 8%', '4. Robert 7%', '5. William 6%']);
+    assert.equal(before.note, 'An estimated 1% would guess Rowan.', 'a rare name that the model did not list stays a rare guess');
     assert.equal(/Claire|Ashley|Osmira/.test(before.text), false, "a woman's name, one that both carry or one that nobody has is shown to a man");
 
-    // Real guesses move the scores, and stand below them as they were made
+    // Once enough players have guessed, their guesses take the place of the estimate
     for (const [number, typed] of [[1, 'Daniel'], [2, 'Daniel'], [3, 'Rowan']]) assert.equal((await guess(id, number, typed)).status, 200);
-    await resultsPage.go(resultsUrl.replace('#', '?again#'));
+    await resultsPage.click('#refresh-results');
     await resultsPage.until(() => document.querySelector('main').innerText.includes('3 strangers guessed'));
     const after = await shown();
-    assert.deepEqual(after.lists.map(([title]) => title), ['Top 5 names for your photo', 'Guesses so far']);
-    const share = Number(after.lists[0][1].match(/^01Daniel(\d+)% \(2\)$/)?.[1]);
-    assert.ok(share > 20 && share < 67, `two of three guesses raise the score, but they are not the score: ${after.lists[0][1]}`);
-    assert.deepEqual(after.lists[1].slice(1), ['01Daniel67% (2)', '02Rowan ✓ Real name33% (1)']);
-    const rowan = after.note?.match(/^Score for Rowan: (\d+)%$/) ?? after.lists[0].join(' ').match(/Rowan ✓ Real name(\d+)% \(1\)/);
-    assert.ok(Number(rowan?.[1]) > 1, 'one real guess of the own name lifts it, in the list or right below it');
-    assert.equal(/estimat|\bAI\b/i.test(before.text + after.text), false);
+    assert.deepEqual([after.title, after.names, after.note], ['What players guessed', [], null], 'the estimate makes way for the real guesses');
+    await clickVisible(ownerPage, '#refresh-evals');
+    await ownerPage.until(() => document.querySelector('#eval-list .eval-card')?.innerText.includes('3 strangers guessed'));
+    assert.equal((await card()).includes('Estimated'), false);
 
     assert.deepEqual(ownerPage.errors, []);
     assert.deepEqual(resultsPage.errors, []);
@@ -412,10 +426,8 @@ test('/evaluate.html, /guess/:id, /results/:id, /privacy.html, and /attribution.
     await ownerPage.until(() => !document.getElementById('free-success').hidden);
     const { guessPath, resultsUrl } = await approveNewest(server, ownerPage);
     await clickVisible(ownerPage, '#refresh-evals');
-    await ownerPage.until(() => document.querySelector('#eval-list .eval-card')?.innerText.includes('Live in rotation'));
-
-    await clickVisible(ownerPage, '#restore-key-toggle');
-    await assertPrivacyFooter(ownerPage, '/evaluate.html');
+    await ownerPage.until(() => document.querySelector('#eval-list .eval-card')?.innerText.includes('In the game'));
+    await assertPrivacyTab(ownerPage, '/evaluate.html');
     for (const vp of VIEWPORTS) {
       for (const dark of [false, true]) {
         await ownerPage.look({ width: vp.width, height: vp.height, touch: vp.touch, dark });
@@ -426,7 +438,7 @@ test('/evaluate.html, /guess/:id, /results/:id, /privacy.html, and /attribution.
 
     await friendPage.go(`${server.url}${guessPath}`);
     await friendPage.until(() => !document.getElementById('guess-stage').hidden && document.getElementById('guess-img').complete);
-    await assertPrivacyFooter(friendPage, '/guess/:id');
+    await assertPrivacyTab(friendPage, '/guess/:id');
     for (const vp of VIEWPORTS) {
       for (const dark of [false, true]) {
         await friendPage.look({ width: vp.width, height: vp.height, touch: vp.touch, dark });
@@ -449,7 +461,7 @@ test('/evaluate.html, /guess/:id, /results/:id, /privacy.html, and /attribution.
 
     await resultsPage.go(resultsUrl);
     await resultsPage.until(() => !document.getElementById('results-panel').hidden);
-    await assertPrivacyFooter(resultsPage, '/results/:id');
+    await assertPrivacyTab(resultsPage, '/results/:id');
     for (const vp of VIEWPORTS) {
       for (const dark of [false, true]) {
         await resultsPage.look({ width: vp.width, height: vp.height, touch: vp.touch, dark });
@@ -477,7 +489,7 @@ test('/evaluate.html, /guess/:id, /results/:id, /privacy.html, and /attribution.
     await ownerPage.go(`${server.url}/attribution.html`);
     await ownerPage.until(() => document.querySelectorAll('.attr-table tbody tr').length >= 3);
     assert.equal(await ownerPage.run(() => document.querySelectorAll('.attr-item, main img').length), 0, 'the credits page pairs no face or name with a credit');
-    await assertPrivacyFooter(ownerPage, '/attribution.html');
+    await assertPrivacyTab(ownerPage, '/attribution.html');
     for (const vp of VIEWPORTS) {
       for (const dark of [false, true]) {
         await ownerPage.look({ width: vp.width, height: vp.height, touch: vp.touch, dark });
@@ -506,6 +518,7 @@ test('/evaluate.html mobile dashboard buttons do not shrink/clip text and restor
     await fillAndSubmitFree(page, { name: 'Claire' });
     await page.until(() => !document.getElementById('free-success').hidden && document.querySelectorAll('#eval-list .eval-card').length === 1);
     const savedKey = await page.run(() => localStorage.getItem('profile_owner'));
+    await another(page);
 
     // Invalid/short restore key must show inline error without overwriting existing key or dashboard
     await clickVisible(page, '#restore-key-toggle');
@@ -531,17 +544,18 @@ test('/evaluate.html mobile dashboard buttons do not shrink/clip text and restor
     });
     assert.equal(await freshPage.run(() => localStorage.getItem('profile_owner')), savedKey);
     assert.equal(await freshPage.run(() => document.querySelector('#eval-list .eval-card img.eval-thumb').getAttribute('alt')), 'Submitted portrait for Claire');
-    assert.ok((await freshPage.run(() => document.querySelector('#eval-list .eval-card').innerText)).includes('Friend link live · Public review'));
+    assert.ok((await freshPage.run(() => document.querySelector('#eval-list .eval-card').innerText)).includes('Waiting for approval'));
     assert.ok((await freshPage.run(() => document.getElementById('payment-banner').textContent)).includes('for that private link'));
     assert.deepEqual(freshPage.errors, []);
 
-    // Mobile viewports: verify no button text clips or encroaches its horizontal padding (catches squished #refresh-evals in .section-head)
+    // Phones: no button cuts off its words, on either screen
+    await page.click('#show-photos');
     for (const width of [390, 320]) {
       await page.look({ width, height: 844, touch: true, dark: false });
       await page.until(w => innerWidth === w, width);
       const clipped = await page.run(() => {
         const issues = [];
-        for (const el of document.querySelectorAll('button, .nav-pill, .action-link-btn, .file-btn')) {
+        for (const el of document.querySelectorAll('button, .btn')) {
           if (!el.checkVisibility() || el.closest('.unseen')) continue;
           const cs = getComputedStyle(el);
           const padL = parseFloat(cs.paddingLeft);
@@ -566,139 +580,6 @@ test('/evaluate.html mobile dashboard buttons do not shrink/clip text and restor
   } finally {
     await freshPage.close();
     await page.close();
-    await server.close();
-  }
-});
-
-test('/guess/:id immediate friend sharing in review, MIN_VOTES=1 singular/plural grammar, Report photo visibility & quarantine, and touch/WCAG checks', { timeout: 90_000 }, async () => {
-  const server = await startServer({ env: { MIN_VOTES: '1', REVIEW_KEY } });
-  const ownerPage = await chrome.open(`${server.url}/evaluate.html`, { width: 1280, height: 800 });
-  const friend1 = await chrome.open(server.url, { width: 1280, height: 800 });
-  const friend2 = await chrome.open(server.url, { width: 1280, height: 800 });
-  const friend3 = await chrome.open(server.url, { width: 1280, height: 800 });
-
-  try {
-    // 1. Curated portrait /guess/c01 hides Report photo control
-    await friend1.go(`${server.url}/guess/c01`);
-    await friend1.until(() => !document.getElementById('guess-stage').hidden && document.getElementById('guess-img').complete);
-    assert.equal(await friend1.run(() => document.getElementById('report-box').hidden), true);
-
-    // 2. Owner uploads portrait (stays in 'review' — NOT approved yet)
-    await ownerPage.until(() => document.querySelector('#sample-preview img')?.complete);
-    await fillAndSubmitFree(ownerPage, { name: 'Claire' });
-    await ownerPage.until(() => !document.getElementById('free-success').hidden);
-    const guessUrl = await ownerPage.run(() => document.getElementById('free-guess-url').textContent);
-    const personId = guessUrl.match(/\/guess\/(u_[0-9a-f]{16})$/)[1];
-    assert.equal(server.votes.profileStatus(personId), 'review');
-
-    // Audit #free-success touch targets & contrast across light & dark desktop/mobile
-    for (const vp of VIEWPORTS) {
-      for (const dark of [false, true]) {
-        await ownerPage.look({ width: vp.width, height: vp.height, touch: vp.touch, dark });
-        await ownerPage.until(w => innerWidth === w, vp.width);
-        await auditPage(ownerPage, `/evaluate.html #free-success (${vp.name}, ${dark ? 'dark' : 'light'})`);
-      }
-    }
-
-    // 3. Friend 1 guesses while photo is still in 'review' -> MIN_VOTES = 1 first-vote copy
-    await friend1.go(guessUrl);
-    await friend1.until(() => !document.getElementById('guess-stage').hidden && document.getElementById('guess-img').complete);
-    assert.equal(await friend1.run(() => document.getElementById('report-box').hidden), false);
-    await friend1.run(() => document.getElementById('guess').focus());
-    await friend1.type('Clara');
-    await friend1.enter();
-    await friend1.until(() => document.getElementById('tag').dataset.mode === 'reveal');
-    const firstReveal = await friend1.run(() => ({
-      verdictExtra: document.getElementById('verdict-extra').textContent,
-      topTitle: document.getElementById('reveal-top-title').textContent,
-      news: document.getElementById('news').textContent
-    }));
-    assert.equal(firstReveal.verdictExtra, 'First vote recorded');
-    assert.equal(firstReveal.topTitle, 'Crowd shares start with the next vote.');
-    assert.ok(firstReveal.news.includes('First vote recorded. Crowd shares start with the next vote.'), firstReveal.news);
-
-    // 4. Friend 2 guesses -> singular "1 vote" / "1/1 vote"
-    await friend2.go(guessUrl);
-    await friend2.until(() => !document.getElementById('guess-stage').hidden && document.getElementById('guess-img').complete);
-    await friend2.run(() => document.getElementById('guess').focus());
-    await friend2.type('Clara');
-    await friend2.enter();
-    await friend2.until(() => document.getElementById('tag').dataset.mode === 'reveal');
-    const secondReveal = await friend2.run(() => ({
-      verdictPill: document.getElementById('verdict-pill').textContent,
-      verdictExtra: document.getElementById('verdict-extra').textContent,
-      topTitle: document.getElementById('reveal-top-title').textContent,
-      news: document.getElementById('news').textContent
-    }));
-    assert.equal(secondReveal.verdictPill, '100% guessed Clara');
-    assert.equal(secondReveal.verdictExtra, '1/1 vote');
-    assert.equal(secondReveal.topTitle, 'Top 5 community guesses (1 vote)');
-    assert.ok(secondReveal.news.includes('100% of 1 community vote (1 of 1).'), secondReveal.news);
-
-    // 5. Friend 3 guesses -> plural "2 votes" / "1/2 votes" + open Report photo UI and audit touch/WCAG across viewports
-    await friend3.go(guessUrl);
-    await friend3.until(() => !document.getElementById('guess-stage').hidden && document.getElementById('guess-img').complete);
-    await friend3.run(() => document.getElementById('guess').focus());
-    await friend3.type('Claire');
-    await friend3.enter();
-    await friend3.until(() => document.getElementById('tag').dataset.mode === 'reveal');
-    const thirdReveal = await friend3.run(() => ({
-      verdictExtra: document.getElementById('verdict-extra').textContent,
-      topTitle: document.getElementById('reveal-top-title').textContent,
-      news: document.getElementById('news').textContent
-    }));
-    assert.equal(thirdReveal.verdictExtra, '0/2 votes');
-    assert.equal(thirdReveal.topTitle, 'Top 5 community guesses (2 votes)');
-    assert.ok(thirdReveal.news.includes('Name match! '), thirdReveal.news);
-
-    await clickVisible(friend3, '#report-toggle');
-    await friend3.until(() => !document.getElementById('report-panel').hidden);
-    for (const vp of VIEWPORTS) {
-      for (const dark of [false, true]) {
-        await friend3.look({ width: vp.width, height: vp.height, touch: vp.touch, dark });
-        await friend3.until(w => innerWidth === w, vp.width);
-        await auditPage(friend3, `/guess/:id report panel (${vp.name}, ${dark ? 'dark' : 'light'})`);
-      }
-    }
-
-    // 6. Submitting report on 'review' portrait shows confirmation, hides #guess-stage, and quarantines it (404 on reload)
-    await clickVisible(friend3, '#report-submit');
-    await friend3.until(() => !document.getElementById('report-error').hidden);
-    assert.equal(await friend3.run(() => document.getElementById('report-error').textContent), 'Choose a reason first.');
-    await friend3.run(() => { document.getElementById('report-reason').value = 'unclear'; });
-    await clickVisible(friend3, '#report-submit');
-    await friend3.until(() => document.getElementById('guess-stage').hidden && !document.getElementById('guess-missing').hidden);
-    assert.equal(await friend3.run(() => document.getElementById('missing-copy').textContent), 'Report received. This photo has been flagged for review.');
-    assert.equal(server.votes.profileStatus(personId), 'quarantined');
-
-    const reloadRes = await fetch(`${server.url}/api/person/${personId}`);
-    assert.equal(reloadRes.status, 404);
-    await friend3.go(guessUrl);
-    await friend3.until(() => !document.getElementById('guess-missing').hidden);
-    assert.equal(await friend3.run(() => document.getElementById('missing-title').textContent), 'Portrait not found');
-    friend3.errors.length = 0;
-
-    // 7. Reporting an already-approved ('active') portrait displays confirmation without hiding #guess-stage
-    assert.equal(server.votes.approvePhoto(personId), true);
-    await friend3.go(guessUrl);
-    await friend3.until(() => !document.getElementById('guess-stage').hidden && document.getElementById('guess-img').complete);
-    await clickVisible(friend3, '#report-toggle');
-    await friend3.run(() => { document.getElementById('report-reason').value = 'group'; });
-    await clickVisible(friend3, '#report-submit');
-    await friend3.until(() => !document.getElementById('report-done').hidden);
-    assert.equal(await friend3.run(() => document.getElementById('report-done').textContent), 'Report received. This photo has been flagged for review.');
-    assert.equal(await friend3.run(() => document.getElementById('guess-stage').hidden), false);
-    assert.equal(server.votes.profileStatus(personId), 'active');
-
-    assert.deepEqual(ownerPage.errors, []);
-    assert.deepEqual(friend1.errors, []);
-    assert.deepEqual(friend2.errors, []);
-    assert.deepEqual(friend3.errors, []);
-  } finally {
-    await ownerPage.close();
-    await friend1.close();
-    await friend2.close();
-    await friend3.close();
     await server.close();
   }
 });

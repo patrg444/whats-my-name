@@ -1,8 +1,9 @@
 // The private page where submitted photos are approved or turned down. The review key stays in this browser tab and is only ever sent in a header.
 import { dayOf, showPhoto } from './photo.js';
+import { followScreen } from './screen.js';
 
-// What the sender answered to woman or man, in the words of what it decides: whose names the photo is scored with.
-const WHO = { f: "Women's names", m: "Men's names" };
+// What a photo's sender answered to woman or man. It decides whose names the photo's estimate uses.
+const WHO = { f: "Women's names", m: "Men's names" };   // what the sender chose, in the words of what it decides
 
 const $ = id => document.getElementById(id);
 const keySection = $('key-section'), keyForm = $('key-form'), keyInput = $('review-key'), keyError = $('key-error');
@@ -97,30 +98,9 @@ function card(photo, live) {
     fail("That didn't go through. Check your connection and try again.");
   }
 
-  const reports = Array.isArray(photo.reports) ? photo.reports : [];
-  const hasReports = Boolean(photo.quarantined) || reports.length > 0;
-  const totalReports = reports.reduce((sum, rep) => sum + (Number(rep.count) || 0), 0);
-  const reportSummary = reports.length
-    ? reports.map(rep => `${rep.text} (${rep.count})`).join(', ')
-    : 'Flagged by a player.';
-  const chips = [
-    ...(hasReports ? [make('span', 'status-chip reported', 'Reported')] : []),
-    ...(photo.quarantined ? [make('span', 'status-chip skip', 'Paused from friend link')] : []),
-    make('span', 'status-chip skip', PLANS[photo.plan] ?? photo.plan),
-    ...(WHO[photo.gender] ? [make('span', 'status-chip skip', WHO[photo.gender])] : [])
-  ];
-  const reportBox = hasReports
-    ? make('div', 'review-report-box',
-        make('p', 'review-report-title', totalReports > 0
-          ? `Flagged for review (${totalReports} ${totalReports === 1 ? 'report' : 'reports'})`
-          : 'Flagged for review'),
-        make('p', 'review-report-reasons', `Reasons: ${reportSummary}`))
-    : null;
-
   const el = make('article', 'prose-card review-card', image, make('div', 'review-facts',
-    make('div', 'eval-chips', ...chips),
+    make('div', 'eval-chips', make('span', 'status-chip skip', PLANS[photo.plan] ?? photo.plan), ...(WHO[photo.gender] ? [' ', make('span', 'status-chip skip', WHO[photo.gender])] : [])),
     make('h3', '', photo.name),
-    ...(reportBox ? [reportBox] : []),
     ...(photo.alsoRight.length ? [make('p', 'muted-copy', `Also accepted: ${photo.alsoRight.join(', ')}`)] : []),
     make('p', 'muted-copy', photo.agreedAt ? `Sent ${dayOf(photo.sentAt)}. They confirmed it's their own photo and that they're 18 or older.` : `Sent ${dayOf(photo.sentAt)}, before confirmations were saved.`),
     make('div', 'eval-actions', ...(live ? [] : [approve]), refuse),
@@ -150,7 +130,7 @@ async function load(message = '') {
   say(message);
   if (message) {
     $('waiting-title').focus({ preventScroll: true });
-    scrollTo({ top: 0 });
+    $('queue-scroll').scrollTo({ top: 0 });
   }
 }
 
@@ -165,3 +145,6 @@ refreshBtn.addEventListener('click', () => load());
 lockBtn.addEventListener('click', () => lock());
 
 if (key) load(); else lock();
+
+// The page stays inside the visible part of the window, also while a phone's keyboard is open.
+followScreen();

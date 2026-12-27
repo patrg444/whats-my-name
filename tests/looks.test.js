@@ -38,10 +38,12 @@ async function visit(people, env, use) {
 async function resize(page, look) {
   await page.look(look);
   await page.until(
-    (width, height) => innerWidth === width && Math.abs(document.getElementById('play').getBoundingClientRect().height - height) < 1,
+    (width, height) => innerWidth === width && Math.abs(document.body.getBoundingClientRect().height - height) < 1,
     look.width,
     look.height
   );
+  // Only what stays is measured, not a face or a sticker on its way in.
+  await page.run(() => Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {}))).then(() => true));
 }
 
 /** Submits a guess and stops at the in-place reveal. */
@@ -120,7 +122,7 @@ test('the nametag and primary button stay anchored in place across turns', { tim
   })
 );
 
-test('the end of a round fits cleanly at every size without horizontal overflow', { timeout: 60_000 }, () =>
+test('the end of a round fills the screen at every size, and only its panels scroll', { timeout: 60_000 }, () =>
   visit([long, short], { MIN_VOTES: '1' }, async (page, server) => {
     server.votes.take({ ...server.settings, person: long, player: 'x', by: 'player', typed: 'Jean-Christopha' });
     await answerAndAdvance(page, 'Jean-Christopha');
@@ -128,23 +130,23 @@ test('the end of a round fits cleanly at every size without horizontal overflow'
     await page.until(() => document.getElementById('end').checkVisibility());
 
     for (const { width, height, touch = false } of SCREENS) {
-      await page.look({ width, height, touch });
-      await page.until(wide => innerWidth === wide, width);
+      await resize(page, { width, height, touch });
       const found = await page.run(() => {
         const cards = [...document.querySelectorAll('#list .card')];
         const inside = cards.every(card => {
           const box = card.getBoundingClientRect();
           return [...card.querySelectorAll('p')].every(line => line.getBoundingClientRect().right <= box.right + 1.5);
         });
-        const picture = document.querySelector('#list img');
+        const pictures = [...document.querySelectorAll('#list img')].map(picture => ({ box: picture.getBoundingClientRect(), fit: getComputedStyle(picture).objectFit }));
         return {
           sideways: document.documentElement.scrollWidth > innerWidth + 1,
           count: cards.length,
           inside,
-          shape: Math.round((picture.width / picture.height) * 100)
+          whole: pictures.every(({ box, fit }) => fit === 'cover' && box.width >= 80 && box.height >= Math.min(80, innerHeight - 60)),
+          page: document.documentElement.scrollHeight > innerHeight + 1
         };
       });
-      assert.deepEqual(found, { sideways: false, count: 2, inside: true, shape: 80 }, `${width}x${height}`);
+      assert.deepEqual(found, { sideways: false, count: 2, inside: true, whole: true, page: false }, `${width}x${height}`);
     }
   })
 );
@@ -185,7 +187,7 @@ for (const dark of [false, true]) for (const touch of [false, true]) {
       const revealText = await page.run(() => document.body.innerText);
       assert.equal(/Missed|Spot on|\+100 pts|AI est\./i.test(revealText), false);
       assert.ok(revealText.includes('Your guess:'));
-      assert.ok(revealText.includes(`Real name: ${shownPerson.name}`));
+      assert.ok(await page.run(name => document.getElementById('sticker').checkVisibility() && document.getElementById('reveal-sub').textContent === `Real name: ${name}`, shownPerson.name));
 
       await page.click('#next');
       await page.until(() => document.getElementById('tag').dataset.mode === 'guess');
@@ -216,8 +218,9 @@ test('keyboard focus rings and forced-colors outlines remain clearly visible', {
     await page.tab();
     assert.equal(await page.focused(), 'skip');
 
-    await page.tab();
-    assert.equal(await page.focused(), 'zoom-btn');
+    // The button on the photo comes before the field.
+    await page.run(() => document.getElementById('zoom-btn').focus());
+    assert.equal(await page.run(() => getComputedStyle(document.getElementById('zoom-btn')).outlineStyle), 'solid');
 
     await page.look({ forced: true });
     await page.run(() => document.getElementById('next').focus());

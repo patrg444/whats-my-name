@@ -2,145 +2,99 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="robots" content="noindex">
 <title>Guess This Name · What's My Name?</title>
-<meta name="description" content="Guess this person's first name from their portrait, then see their real name and the top names for the photo.">
+<meta name="description" content="Guess this person's first name from their photo, then see their real name and what everybody else guessed.">
+<meta name="theme-color" content="#121214">
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/style.css">
-<link rel="stylesheet" href="/community.css">
 <script type="module" src="/guess.js"></script>
 </head>
 <body>
-<main class="guess-page">
-  <nav class="app-bar eval-nav" aria-label="Site">
-    <a class="app-brand" href="/">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <span>What's My Name?</span>
-    </a>
-    <div class="eval-nav-links">
-      <a class="nav-pill" href="/">Play</a>
-      <a class="nav-pill" href="/evaluate.html">Upload<span class="nav-more"> your photo</span></a>
-      <a class="nav-pill" href="/privacy.html">Privacy<span class="nav-more"> &amp; photo removal</span></a>
-    </div>
-  </nav>
+<header id="topbar" class="bar">
+  <a class="brand" href="/">What's My Name?</a>
+</header>
 
-  <section id="guess-loading" class="prose-card state-card">
-    <p class="end-brand">What's My Name?</p>
-    <h1>Loading portrait…</h1>
+<nav class="tabs" aria-label="Site">
+  <a href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg><span>Play</span></a>
+  <a href="/evaluate.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg><span>Upload<span class="more"> your photo</span></span></a>
+  <a href="/privacy.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 5 3 8 7 10 4-2 7-5 7-10V6z"/></svg><span>Privacy<span class="more"> &amp; photo removal</span></span></a>
+</nav>
+
+<main>
+  <section id="guess-loading" class="message">
+    <h1>Loading the photo…</h1>
   </section>
 
-  <section id="guess-missing" class="prose-card state-card" hidden>
-    <p class="end-brand">What's My Name?</p>
-    <h1 id="missing-title">Portrait not found</h1>
-    <p id="missing-copy" class="muted-copy">This portrait link may be invalid or no longer active.</p>
-    <div class="guess-cta-row">
-      <a class="action-link-btn is-primary" href="/">Play What's My Name? →</a>
-      <a class="action-link-btn" href="/evaluate.html">Upload your photo →</a>
+  <section id="guess-missing" class="message" hidden>
+    <h1 id="missing-title">Photo not found</h1>
+    <p id="missing-copy">This link may be incomplete, or the photo is no longer in the game.</p>
+    <div class="message-row">
+      <a class="btn" href="/">Play the game</a>
+      <a class="btn" href="/evaluate.html">Upload your photo</a>
     </div>
   </section>
 
-  <section id="owner-notice" class="prose-card state-card" hidden>
-    <p class="end-brand">Your Portrait</p>
-    <h1>This is your own portrait</h1>
-    <p class="muted-copy">You sent this photo from this browser, so your own guess doesn't count. See what others have guessed, or copy the link to send to friends.</p>
-    <div class="guess-cta-row">
-      <a id="owner-results-link" class="action-link-btn is-primary" href="/evaluate.html">See your results →</a>
-      <button id="owner-copy-share" class="secondary small-btn" type="button">Copy link for friends</button>
+  <section id="owner-notice" class="message" hidden>
+    <h1>This is your own photo</h1>
+    <p>You sent it from this browser, so your own guess wouldn't count. See what others guessed, or send the link to friends.</p>
+    <div class="message-row">
+      <a id="owner-results-link" class="btn" href="/evaluate.html">See your results</a>
+      <button id="owner-copy-share" class="btn" type="button">Copy link for friends</button>
     </div>
   </section>
 
-  <form id="guess-stage" class="guess-stage" novalidate hidden>
-    <div class="guess-photo-wrap">
-      <img id="guess-img" class="guess-photo" alt="" width="800" height="1000">
+  <form id="guess-stage" class="split" novalidate hidden>
+    <div class="stage">
+      <img id="guess-img" alt="" width="800" height="1000">
+      <div id="sticker" class="sticker" hidden>
+        <p class="sticker-hello" aria-hidden="true"><b>HELLO</b> my name is</p>
+        <p id="reveal-sub" class="sticker-name"></p>
+      </div>
     </div>
 
-    <div class="guess-console">
-      <header class="guess-head">
-        <div>
-          <p class="end-brand">Friend Challenge</p>
-          <h1>What's this person's first name?</h1>
-        </div>
-        <span id="portrait-badge" class="status-chip agree" hidden>Community portrait</span>
-      </header>
-
+    <div class="side">
       <div id="tag" data-mode="guess">
-        <div class="tag-head">
-          <p id="note" hidden></p>
-          <p class="hello" id="hello-band">First name</p>
-          <p class="verdict" id="verdict-band" hidden>
-            <span id="verdict-pill"></span>
-            <span id="verdict-extra"></span>
-          </p>
-        </div>
-
-        <label class="tag-body" id="guess-wrap">
+        <h1 class="unseen">What's this person's first name?</h1>
+        <p class="hello" id="hello-band"><b>HELLO</b> <span>my name is</span></p>
+        <label class="write" id="guess-wrap">
           <span class="unseen">First name</span>
           <input id="guess" type="text" maxlength="40" placeholder="Type a first name…" aria-label="First name" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="go">
         </label>
+        <p id="note" class="note" hidden></p>
 
-        <div class="tag-body reveal-body" id="reveal" hidden>
-          <div class="reveal-summary">
+        <div id="reveal" class="board" hidden>
+          <div class="said">
             <p id="reveal-match" class="reveal-match" hidden>Name match</p>
             <p class="reveal-guess"><span class="reveal-kicker">Your guess:</span> <span id="reveal-name"></span></p>
-            <p id="reveal-sub"></p>
           </div>
-          <div id="reveal-top" class="reveal-top" hidden>
-            <p id="reveal-top-title" class="reveal-top-title"></p>
-            <ol id="reveal-top-list" class="reveal-top-list"></ol>
+          <div class="others">
+            <p id="verdict-band" class="verdict" hidden><span id="verdict-pill"></span> <span id="verdict-extra"></span></p>
+            <div id="reveal-top" class="reveal-top" hidden>
+              <p id="reveal-top-title" class="reveal-top-title"></p>
+              <div id="vote-meter" class="vote-meter" aria-hidden="true" hidden></div>
+              <ol id="reveal-top-list" class="reveal-top-list" hidden></ol>
+            </div>
           </div>
         </div>
       </div>
 
-      <div id="guess-row" class="row">
-        <button id="next" class="primary" type="submit" aria-disabled="true">
+      <div id="guess-row" class="dock">
+        <button id="next" class="go" type="submit" aria-disabled="true">
           <span class="words" id="next-words">Guess</span>
           <kbd class="keycap" aria-hidden="true">↵</kbd>
-          <span class="arrow"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+          <span class="arrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
         </button>
       </div>
-
-      <section id="guess-ctas" class="guess-cta-card" aria-live="polite" hidden>
-        <h2>Keep playing</h2>
-        <p class="muted-copy">Guess today's shared 8-face set or upload your photo to see what name strangers give you.</p>
-        <div class="guess-cta-row">
-          <a id="play-daily-cta" class="action-link-btn is-primary" href="/">Play Today's 8-Face Daily →</a>
-          <a class="action-link-btn" href="/evaluate.html">Upload your photo →</a>
-        </div>
-      </section>
-
-      <div id="report-box" class="report-box" hidden>
-        <div class="report-bar">
-          <button id="report-toggle" class="secondary small-btn report-toggle" type="button" aria-expanded="false" aria-controls="report-panel">Report photo</button>
-          <p id="report-done" class="report-done" role="status" hidden></p>
-        </div>
-        <div id="report-panel" class="report-panel" hidden>
-          <label for="report-reason">Why are you reporting this photo?</label>
-          <select id="report-reason" class="text-input">
-            <option value="">Choose a reason…</option>
-            <option value="not-you">It may not be a photo of the sender</option>
-            <option value="unclear">Face isn't clear enough to guess from</option>
-            <option value="group">It shows more than one person</option>
-            <option value="under-18">It may show someone under 18</option>
-            <option value="unsuitable">The photo or name isn't suitable for this game</option>
-          </select>
-          <p id="report-error" class="form-error" role="alert" hidden></p>
-          <div class="report-actions">
-            <button id="report-submit" class="primary small-btn" type="button">Submit report</button>
-            <button id="report-cancel" class="secondary small-btn" type="button">Cancel</button>
-          </div>
-        </div>
+      <div id="guess-ctas" class="dock" hidden>
+        <a href="/evaluate.html">Upload your photo</a>
+        <a id="play-daily-cta" class="go" href="/">Play the game</a>
       </div>
     </div>
   </form>
-
-  <footer class="end-foot">
-    <div class="foot-links">
-      <a class="foot-link privacy-link" href="/privacy.html">Privacy &amp; photo removal</a>
-    </div>
-  </footer>
-
-  <p id="news" class="unseen" role="status" aria-live="polite"></p>
 </main>
+
+<p id="news" class="unseen" role="status" aria-live="polite"></p>
 </body>
 </html>

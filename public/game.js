@@ -5,25 +5,19 @@ import {
   renderStreakCard,
   utcToday
 } from './daily-ui.js';
-import { countOf, hasEstimate, listOf, listTitle, percentOf, spokenCount } from './estimate.js';
-import { isName } from './names.js';
-import { typeInto } from './typing.js';
+import { askName, fitResult, fitText, hasEstimate, hasScore, isName, make, nameHint, percentOf, showResult } from './board.js';
+import { copyText, followScreen, touch, typeInto } from './screen.js';
 
 const $ = id => document.getElementById(id);
 const play = $('play'), photo = $('photo'), tag = $('tag');
 const field = $('guess'), guessWrap = $('guess-wrap');
-const note = $('note'), helloBand = $('hello-band'), verdictBand = $('verdict-band');
-const verdictPill = $('verdict-pill'), verdictExtra = $('verdict-extra');
-const reveal = $('reveal'), revealMatch = $('reveal-match'), revealName = $('reveal-name');
-const revealSub = $('reveal-sub'), revealTop = $('reveal-top');
-const revealTopTitle = $('reveal-top-title'), revealTopList = $('reveal-top-list');
+const note = $('note');
 const next = $('next'), nextWords = $('next-words'), skip = $('skip'), zoomBtn = $('zoom-btn');
-const playBlurb = play.querySelector('.play-blurb'), news = $('news');
-const stepEl = $('step'), tallyDotEl = $('tally-dot'), tallyEl = $('tally'), pipsEl = $('pips');
+const news = $('news'), meta = $('meta'), list = $('list');
+const stepEl = $('step'), tallyEl = $('tally'), pipsEl = $('pips');
 const zoomModal = $('zoom-modal'), zoomImg = $('zoom-img'), zoomClose = $('zoom-close');
 const againBtn = $('again'), againWords = $('again-words'), shareBtn = $('share-result'), shareX = $('share-x'), shareToast = $('share-toast');
 const streakCard = $('streak-card'), streakSummary = $('streak-summary');
-const touch = matchMedia('(pointer: coarse)');
 
 const BOUNCE_GUARD_MS = 140;
 const ROUND_SIZE = 8;
@@ -46,16 +40,10 @@ let me = null;
 let zoomTrigger = null;
 let lastShareText = '';
 
-function make(tagName, className = '', ...content) {
-  const element = document.createElement(tagName);
-  if (className) element.className = className;
-  element.append(...content);
-  return element;
-}
-
 /** Shows one of the three screens: play, end or trouble. */
 function show(part) {
   for (const id of ['play', 'end', 'trouble']) $(id).hidden = id !== part;
+  meta.hidden = part !== 'play';
   if (part !== 'end' && countdownTimer) {
     clearInterval(countdownTimer);
     countdownTimer = null;
@@ -71,12 +59,11 @@ const canSend = () => phase === 'guessing' && isName(field.value);
 function setNote(message = '') {
   note.textContent = message;
   note.hidden = !message;
-  helloBand.hidden = Boolean(message) || phase === 'revealing';
 }
 
 function syncControls() {
   if (phase === 'revealing') {
-    nextWords.textContent = turn + 1 >= round.length ? 'See results' : 'Next';
+    nextWords.textContent = turn + 1 >= round.length ? 'See your score' : 'Next face';
     next.setAttribute('aria-disabled', 'false');
     skip.hidden = true;
     zoomBtn.hidden = false;
@@ -89,47 +76,23 @@ function syncControls() {
   }
 }
 
-function resolveResultSource(result) {
-  if (
-    result?.source === 'votes' &&
-    typeof result.score === 'number' &&
-    Number.isFinite(result.score) &&
-    Number.isFinite(result.voters) &&
-    result.voters > 0 &&
-    Number.isFinite(result.same)
-  ) return 'votes';
-  return hasEstimate(result) ? 'estimate' : 'unavailable';
-}
-
-const hasVoteProgress = result =>
-  Number.isFinite(result?.voters) && result.voters >= 0 &&
-  Number.isFinite(result?.minVotes) && result.minVotes > 0;
-
-/** The average over the faces that have a score, as it is shown. */
+/** The average over the faces that have a score, and whether part of it is an estimate. */
 function average(items) {
-  const results = items.filter(item => !item.skipped && resolveResultSource(item.result) !== 'unavailable').map(item => item.result);
+  const results = items.map(item => item.result).filter(result => hasScore(result) || hasEstimate(result));
   if (!results.length) return null;
-  const percent = Math.round(results.reduce((sum, { score }) => sum + score, 0) / results.length);
-  return percent < 1 && results.some(hasEstimate) ? '<1%' : `${percent}%`;
+  return { percent: Math.round(results.reduce((sum, { score }) => sum + score, 0) / results.length), estimated: results.some(hasEstimate) };
 }
-
-const isCrowdLeader = result =>
-  resolveResultSource(result) === 'votes' &&
-  result.same > 0 &&
-  result.same >= (result.topGuesses?.[0]?.count ?? 0);
 
 function syncProgress() {
   const score = average(history);
   const shownTurn = Math.min(turn + 1, Math.max(1, round.length));
   stepEl.textContent = round.length ? `${shownTurn} / ${round.length}` : '0 / 0';
   if (score) {
-    tallyEl.textContent = `${score} avg`;
+    tallyEl.textContent = `Score ${score.percent}%`;
     tallyEl.hidden = false;
-    tallyDotEl.hidden = false;
   } else {
     tallyEl.textContent = '';
     tallyEl.hidden = true;
-    tallyDotEl.hidden = true;
   }
   pipsEl.replaceChildren(...round.map((_, index) => {
     const entry = history[index];
@@ -148,7 +111,7 @@ async function submitOrAdvance() {
   }
   if (phase !== 'guessing') return;
   if (!isName(field.value)) {
-    const hint = field.value.trim() ? 'Use letters for a first name.' : 'Type a first name, or press Skip.';
+    const hint = nameHint(field.value, true);
     setNote(hint);
     news.textContent = hint;
     tag.classList.remove('nudge');
@@ -173,7 +136,7 @@ async function submitOrAdvance() {
   if (result) {
     delete person.broken;
     history.push({ person, skipped: false, result });
-    showReveal(person, result);
+    showReveal(result);
   } else if (person.broken) {
     delete person.broken;
     phase = 'guessing';
@@ -188,101 +151,15 @@ async function submitOrAdvance() {
   }
 }
 
-/** Shows the community agreement, Top 5 guesses/probabilities, and real name in place on the nametag (player-paced). */
-function showReveal(_person, result) {
+/** The real name and everybody's guesses stay up until the player moves on. */
+function showReveal(result) {
   phase = 'revealing';
   phaseAt = performance.now();
-  tag.dataset.mode = 'reveal';
-  helloBand.hidden = true;
-  note.hidden = true;
-  verdictBand.hidden = false;
-
-  const source = resolveResultSource(result);
-  verdictBand.dataset.source = source;
-  const guess = result?.guess ?? '';
-  const name = result?.name ?? '';
-  const showProgress = hasVoteProgress(result);
-
-  let newsText;
-  if (source === 'votes') {
-    const voteWord = result.voters === 1 ? 'vote' : 'votes';
-    verdictPill.textContent = `${result.score}% guessed ${guess}`;
-    verdictExtra.textContent = `${result.same}/${result.voters} ${voteWord}`;
-    newsText = `Your guess: ${guess}. ${result.score}% of ${result.voters} community ${voteWord} (${result.same} of ${result.voters}). Real name: ${name}.`;
-  } else if (source === 'estimate') {
-    verdictPill.textContent = `Your score: ${percentOf(result)}`;
-    verdictExtra.textContent = '';
-    newsText = `Your guess: ${guess}. Your score: ${percentOf(result)}. Real name: ${name}.`;
-  } else {
-    verdictPill.textContent = result.right ? 'Name match' : 'Real name revealed';
-    if (showProgress && result.minVotes === 1) {
-      verdictExtra.textContent = 'First vote recorded';
-      newsText = `Your guess: ${guess}. Real name: ${name}. First vote recorded. Crowd shares start with the next vote.`;
-    } else {
-      verdictExtra.textContent = showProgress ? `${result.voters}/${result.minVotes} community votes` : '';
-      newsText = showProgress
-        ? `Your guess: ${guess}. Real name: ${name}. ${result.voters} of ${result.minVotes} community votes collected.`
-        : `Your guess: ${guess}. Real name: ${name}.`;
-    }
-  }
-
-  revealMatch.hidden = result.right !== true;
-  revealName.textContent = guess;
-  revealSub.textContent = `Real name: ${name}`;
-
-  const topList = listOf(result);
-  if (topList.length) {
-    const titleText = listTitle(result);
-    revealTopTitle.textContent = titleText;
-    const items = topList.map((item, idx) => {
-      const rank = make('span', 'top-rank', `${idx + 1}.`);
-      const topName = make('span', 'top-name', item.name);
-      const pctVal = Math.max(0, Math.min(100, Number(item.percent) || 0));
-      const meta = make('span', 'top-meta', countOf(item));
-      const rowHead = make('span', 'top-row-head', rank, ' ', topName, ' ', meta);
-      const fill = make('span', 'top-bar-fill');
-      fill.style.setProperty('--bar-w', `${pctVal}%`);
-      const bar = make('span', 'top-bar-track', fill);
-      bar.setAttribute('aria-hidden', 'true');
-      const isGuess = item.name.toLowerCase() === guess.toLowerCase();
-      const isReal = item.name.toLowerCase() === name.toLowerCase();
-      const li = make('li', `top-item${idx === 0 ? ' is-leader' : ''}${isGuess ? ' is-you' : ''}${isReal ? ' is-real' : ''}`, rowHead, bar);
-      li.setAttribute('aria-label', `${idx + 1}. ${item.name}, ${spokenCount(item)}`);
-      return li;
-    });
-    revealTopList.replaceChildren(...items);
-    revealTopList.hidden = false;
-    revealTop.hidden = false;
-
-    const spokenTop = topList.map((item, idx) => `${idx + 1}. ${item.name} ${countOf(item)}`).join(', ');
-    newsText += ` ${titleText}: ${spokenTop}.`;
-  } else if (source === 'votes') {
-    revealTopList.replaceChildren();                       // only words that are not listed were guessed: the score stands alone
-    revealTop.hidden = true;
-  } else {
-    const statusText = showProgress && result.minVotes === 1
-      ? 'Crowd shares start with the next vote.'
-      : (showProgress && result.voters === 0
-        ? `No community votes yet. Scores appear once ${result.minVotes} votes are collected.`
-        : (showProgress
-          ? `Community guesses are still being collected (${result.voters}/${result.minVotes} community votes).`
-          : 'Community guesses are still being collected.'));
-    revealTopTitle.textContent = statusText;
-    revealTopList.replaceChildren();
-    revealTopList.hidden = true;
-    revealTop.hidden = false;
-    if (!(source !== 'votes' && showProgress && result.minVotes === 1)) {
-      newsText += ` ${statusText}`;
-    }
-  }
-
-  guessWrap.hidden = true;
-  reveal.hidden = false;
-
+  field.blur();
+  const spoken = showResult(result);
   syncProgress();
   syncControls();
-
-  news.textContent = newsText;
+  news.textContent = spoken;
 }
 
 function advanceFromReveal() {
@@ -380,8 +257,6 @@ async function load({ daily = true, skipReturningCheck = false } = {}) {
     currentDate = sent.date ?? utcToday();
     currentResetsAt = sent.resetsAt ?? null;
   }
-  playBlurb.textContent = "Guess each person's first name in an 8-portrait round.";
-
   if (!sent.people.length) {
     fail('No portraits yet.', false);
     return;
@@ -452,30 +327,18 @@ function deal() {
   if (!person) { finish(); return; }
   phase = 'guessing';
   phaseAt = performance.now();
-  tag.dataset.mode = 'guess';
   tag.classList.remove('nudge');
-  verdictBand.hidden = true;
-  delete verdictBand.dataset.source;
-  helloBand.hidden = false;
+  askName();
   setNote('');
-  reveal.hidden = true;
-  revealMatch.hidden = true;
-  revealTop.hidden = true;
-  revealTopTitle.textContent = '';
-  revealTopList.replaceChildren();
-  revealTopList.hidden = true;
-  guessWrap.hidden = false;
   field.readOnly = false;
 
   const img = face(person);
   photo.replaceChildren(img);
-  play.style.setProperty('--shape', person.width / person.height);
   round.slice(turn + 1, turn + 3).forEach(face);
 
   syncProgress();
   syncControls();
   show('play');
-  play.scrollTo(0, 0);
   fit();
 }
 
@@ -530,56 +393,35 @@ function creditNode(credit) {
 function summaryCard(entry) {
   const { person, skipped, result } = entry;
   const thumb = face(person).cloneNode(false);
-  if (skipped) {
-    return make('li', 'card is-skip',
-      thumb,
-      make('div', 'card-body',
-        make('div', 'card-top', make('span', 'status-chip skip', 'Skipped')),
-        make('p', 'card-detail', 'Skipped this turn. Play again to guess')
-      )
-    );
-  }
-  const { score, voters, same, credit } = result;
+  if (skipped) return make('li', 'card is-skip', thumb, make('div', 'card-body', make('p', 'card-name', 'Skipped')));
+  const { score, credit } = result;
   const guess = result?.guess ?? '';
   const name = result?.name ?? '';
-  const source = resolveResultSource(result);
   const isRight = result?.right === true;
-
-  let badge = '';
-  if (isRight) {
-    badge = make('span', 'status-chip right', 'Matched');
-  } else if (source === 'votes') {
-    const voteWord = voters === 1 ? 'vote' : 'votes';
-    badge = make(
-      'span',
-      'status-chip agree',
-      isCrowdLeader(result) ? `#1 crowd · ${score}% (${same}/${voters})` : `${score}% (${same}/${voters} ${voteWord})`
-    );
-  } else if (source === 'estimate') {
-    badge = make('span', 'status-chip agree', percentOf(result));
-  }
-
-  const detail = isRight && source === 'votes'
-    ? `Your guess: ${guess} · ${score}% agreed (${same}/${voters})`
-    : isRight && source === 'estimate' ? `Your guess: ${guess} · ${percentOf(result)}`
-    : `Your guess: ${guess}`;
-
   return make('li', `card${isRight ? ' is-right' : ''}`,
     thumb,
     make('div', 'card-body',
-      make('div', 'card-top', make('p', 'card-name', `Real name: ${name}`), badge),
-      make('p', 'card-detail', detail),
+      make('p', 'card-name', make('span', 'unseen', 'Real name: '), name),
+      make('p', 'card-detail', `Your guess: ${guess}`),
+      isRight ? make('p', 'status-chip right', 'Name match') : '',
+      hasScore(result) ? make('p', 'card-agree', `${score}% agreed`) : hasEstimate(result) ? make('p', 'card-agree', `${percentOf(result)} would agree`) : '',
       creditNode(credit)
     )
   );
 }
 
-/** The score of the round. How many faces were guessed or matched isn't counted up here: every face below says it for itself. */
-function showScore(words = '', more = '') {
-  for (const [id, text] of [['count', words], ['subcount', more]]) {
-    $(id).textContent = text;
-    $(id).hidden = !text;
-  }
+/** Lays the faces of a round out so that they fill their half of the screen. */
+function showTiles(cards) {
+  list.style.setProperty('--cols', cards.length < 4 ? Math.max(1, cards.length) : Math.ceil(cards.length / 2));
+  list.replaceChildren(...cards);
+}
+
+/** The score, with its number large. How many faces were guessed or matched isn't counted up here: every face below says it for itself. With no score there is no box. */
+function showScore(big = '', words = '', more = '') {
+  $('count').replaceChildren(...(big ? [make('b', '', big), ' '] : []), words);
+  $('subcount').textContent = more;
+  $('subcount').hidden = !more;
+  $('end-score').hidden = !big && !words;
 }
 
 function applyEndHeadingAndCta() {
@@ -647,14 +489,14 @@ function showReturningDailyEnd(stats) {
   const total = stats.roundSize || ROUND_SIZE;
   applyEndHeadingAndCta();
 
-  if (typeof run.avgVoteShare === 'number') showScore(`Your average score: ${run.avgVoteShare < 1 ? '<1' : run.avgVoteShare}%`);
-  else if (run.guessedCount === 0) showScore(`You skipped all ${total} portraits.`, "Play again while you wait for tomorrow's round.");
+  if (typeof run.avgVoteShare === 'number') showScore(`${run.avgVoteShare}%`, 'of players agreed with you');
+  else if (run.guessedCount === 0) showScore('', `You skipped all ${total} portraits.`, "Play again while you wait for tomorrow's round.");
   else showScore();
 
-  $('list').replaceChildren();
+  showTiles(people.map(person => make('li', 'card', face(person).cloneNode(false))));
   renderEndSuites(stats);
   show('end');
-  scrollTo(0, 0);
+  $('end').scrollTo(0, 0);
   againBtn.focus({ preventScroll: true });
 }
 
@@ -670,11 +512,11 @@ async function finish() {
 
   applyEndHeadingAndCta();
 
-  if (!guessed.length) showScore(`You skipped all ${total} portraits.`, 'Play again whenever you want to take a guess.');
-  else if (score) showScore(`Your average score: ${score}`);
+  if (!guessed.length) showScore('', `You skipped all ${total} portraits.`, 'Play again whenever you want to take a guess.');
+  else if (score) showScore(`${score.percent}%`, score.estimated ? 'of players would agree with you' : 'of players agreed with you', score.estimated ? 'Estimated until more players have guessed.' : '');
   else showScore();
 
-  $('list').replaceChildren(...history.map(summaryCard));
+  showTiles(history.map(summaryCard));
 
   let stats = null;
   if (isDailyRound) {
@@ -682,14 +524,13 @@ async function finish() {
     stats = await ask('/api/daily/complete', {
       date: currentDate,
       mode: 'daily',
-      player: player(),
-      ids: history.map(entry => entry.person.id)
+      player: player()
     }).catch(() => null);
   }
 
   renderEndSuites(stats);
   show('end');
-  scrollTo(0, 0);
+  $('end').scrollTo(0, 0);
   againBtn.focus({ preventScroll: true });
 }
 
@@ -703,18 +544,7 @@ function handleAgain() {
 
 async function copyShareResult() {
   if (!lastShareText) return;
-  try {
-    await navigator.clipboard.writeText(lastShareText);
-  } catch {
-    const helper = document.createElement('textarea');
-    helper.value = lastShareText;
-    helper.setAttribute('readonly', '');
-    helper.className = 'unseen';
-    document.body.append(helper);
-    helper.select();
-    try { document.execCommand('copy'); } catch { /* ignore */ }
-    helper.remove();
-  }
+  await copyText(lastShareText);
   shareToast.hidden = false;
   if (toastTimer) clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { shareToast.hidden = true; }, 2500);
@@ -809,33 +639,17 @@ document.addEventListener('keydown', event => {
   }
 }, true);
 
+typeInto(field, () => phase === 'guessing' && zoomModal.hidden);
+
 // Ensures iOS Safari clears :active highlight promptly after touch release.
 document.addEventListener('touchstart', () => {}, { passive: true });
 
 /* Fitting & viewport tracking */
 
-/** Shrinks extra-long typed names smoothly so they never clip horizontally, never below 16px. */
 function fit() {
-  field.style.fontSize = '';
-  if (guessWrap.hidden) return;
-  let size = parseFloat(getComputedStyle(field).fontSize);
-  while (size > 16 && field.scrollWidth > field.clientWidth) {
-    size = Math.max(16, Math.min(size - 1, Math.floor(size * field.clientWidth / field.scrollWidth)));
-    field.style.fontSize = `${size}px`;
-  }
+  if (guessWrap.hidden) fitResult();
+  else fitText(field);
 }
 
-/** Tracks visualViewport on mobile so an open on-screen keyboard never covers the nametag or buttons. */
-function fill() {
-  const { height, offsetTop, scale } = visualViewport;
-  if (scale > 1.01) return;
-  document.documentElement.style.setProperty('--h', `${height}px`);
-  document.documentElement.style.setProperty('--y', `${offsetTop}px`);
-  fit();
-}
-
-visualViewport.addEventListener('resize', fill);
-visualViewport.addEventListener('scroll', fill);
-fill();
-typeInto(field, () => phase === 'guessing' && zoomModal.hidden);
+followScreen(fit);
 load({ daily: true });

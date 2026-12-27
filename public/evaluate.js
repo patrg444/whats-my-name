@@ -1,22 +1,22 @@
-// Interactive 4:5 portrait cropper, Free Community Share / Stripe Checkout launcher, and live Name-Evaluation Dashboard.
+// Sending a photo of yourself: choose it, frame it, say your name. Then the photos you sent, with what people guessed.
+import { guessRow, make } from './board.js';
 import { CONSENT } from './consent.js';
-import { countOf, headlineOf, scoresOf } from './estimate.js';
 import { isName } from './names.js';
-import { STAGES, showPhoto, whyGone } from './photo.js';
+import { PLANS, STAGES, showPhoto, whyGone } from './photo.js';
+import { copyText, followScreen, touch } from './screen.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('crop-canvas'), ctx = canvas.getContext('2d');
 const frame = $('crop-frame'), photoInput = $('photo-input'), zoomWrap = $('zoom-wrap'), zoomSlider = $('zoom-slider');
 const realNameInput = $('real-name'), aliasesInput = $('also-right'), consentBox = $('consent-box');
 const formError = $('form-error'), submitBtn = $('submit-btn'), submitLabel = $('submit-label');
+const chooseBtn = $('choose-photo'), changeBtn = $('change-photo'), builder = $('builder-section'), stage = $('drop-stage');
+const views = $('views'), showPhotosBtn = $('show-photos'), showNewBtn = $('show-new');
 const evalSection = $('my-evaluations'), evalList = $('eval-list'), banner = $('payment-banner'), copyKeyBtn = $('copy-key');
 const planFieldset = $('plan-fieldset'), monthlyPlan = $('monthly-plan'), passPanel = $('pass-panel');
 const builderTitle = $('builder-title'), builderLede = $('builder-lede');
 const NEW_TITLE = builderTitle.textContent, NEW_LEDE = builderLede.textContent;
-const freeSuccess = $('free-success'), freeGuessUrl = $('free-guess-url'), freeResultsUrl = $('free-results-url');
-const evalForm = $('eval-form'), guidelines = $('photo-guidelines'), notices = $('notices'), replacementNote = $('replacement-note');
-const copyFreeGuess = $('copy-free-guess'), openFreeGuess = $('open-free-guess');
-const copyFreeResults = $('copy-free-results'), openFreeResults = $('open-free-results');
+const evalForm = $('eval-form'), guidelines = $('photo-guidelines'), notices = $('notices'), replacementNote = $('replacement-note'), sent = $('free-success');
 const restoreToggle = $('restore-key-toggle'), restorePanel = $('restore-key-panel');
 const restoreInput = $('restore-key-input'), restoreError = $('restore-key-error');
 
@@ -25,7 +25,7 @@ let panX = 0, panY = 0, zoom = 1;
 let dragging = false, lastPt = null;
 let hasPass = false, passPhotoLive = false, canManagePass = false, replacementDue = false;
 let busy = false;
-let lastGuessUrl = '', lastResultsUrl = '';
+let taking = true;                                         // whether a photo can be sent right now
 
 $('consent-text').textContent = CONSENT.photo;
 
@@ -45,35 +45,6 @@ function ownerToken() {
   return token;
 }
 
-function make(tag, className = '', ...children) {
-  const el = document.createElement(tag);
-  if (className) el.className = className;
-  el.append(...children);
-  return el;
-}
-
-async function copyText(text) {
-  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch { /* fallback below */ }
-  }
-  try {
-    const helper = document.createElement('textarea');
-    helper.value = text;
-    helper.className = 'unseen';
-    helper.setAttribute('readonly', '');
-    document.body.append(helper);
-    helper.select();
-    const ok = document.execCommand('copy');
-    helper.remove();
-    return ok;
-  } catch {
-    return false;
-  }
-}
-
 function showError(msg = '') {
   formError.textContent = msg;
   formError.hidden = !msg;
@@ -85,19 +56,34 @@ function setBanner(msg = '', tone = 'info') {
   banner.hidden = !msg;
 }
 
-/** 'f' or 'm' once the sender has said woman or man. It decides whose names the photo is scored with. */
+const selectedPlan = () => document.querySelector('input[name="plan"]:checked')?.value ?? 'free';
+/** 'f' or 'm' once the sender has said woman or man. It decides whose names the photo's estimate uses. */
 const selectedGender = () => document.querySelector('input[name="gender"]:checked')?.value ?? '';
 
-function selectedPlan() {
-  return document.querySelector('input[name="plan"]:checked')?.value ?? 'free';
+/** One of two screens: the photos that were sent, or sending one. */
+function showView(name) {
+  const photos = name === 'photos';
+  evalSection.hidden = !photos;
+  builder.hidden = photos;
+  showPhotosBtn.setAttribute('aria-pressed', String(photos));
+  showNewBtn.setAttribute('aria-pressed', String(!photos));
+}
+
+/** First a photo, then the details that go with it. */
+function syncStep() {
+  const details = taking && sourceImage !== null;
+  for (const id of ['sample-preview', 'choose-step']) $(id).hidden = details;
+  for (const part of [evalForm, frame, zoomWrap, submitBtn, changeBtn]) part.hidden = !details;
+  guidelines.hidden = !taking;
+  chooseBtn.hidden = details || !taking;
 }
 
 function syncSubmitLabel() {
   if (busy) return;
-  if (hasPass) submitLabel.textContent = passPhotoLive ? 'Send a swap for approval (Included) →' : 'Send photo for approval (Included) →';
-  else if (selectedPlan() === 'free') submitLabel.textContent = 'Send free photo for approval →';
-  else if (selectedPlan() === 'single' && replacementDue) submitLabel.textContent = 'Send photo for approval (Already paid) →';
-  else submitLabel.textContent = 'Continue to Stripe Checkout →';
+  if (hasPass) submitLabel.textContent = passPhotoLive ? 'Send this swap (included)' : 'Send for approval (included)';
+  else if (selectedPlan() === 'free') submitLabel.textContent = 'Send for approval';
+  else if (selectedPlan() === 'single' && replacementDue) submitLabel.textContent = 'Send for approval (already paid)';
+  else submitLabel.textContent = 'Continue to payment';
 }
 
 /* 4:5 Portrait Canvas Cropper (800x1000) */
@@ -132,15 +118,11 @@ function resetCropper() {
   panY = 0;
   zoomSlider.value = '1';
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  $('crop-empty').hidden = false;
-  zoomWrap.hidden = true;
-  $('file-btn-label').textContent = 'Choose photo…';
+  syncStep();
 }
 
-photoInput.addEventListener('change', () => {
-  const file = photoInput.files?.[0];
-  photoInput.value = '';
-  if (!file) return;
+function loadPhoto(file) {
+  if (!file || !taking) return;
   const url = URL.createObjectURL(file);
   const img = new Image();
   img.onload = () => {
@@ -152,17 +134,33 @@ photoInput.addEventListener('change', () => {
     const extraH = Math.max(0, img.naturalHeight * baseScale - canvas.height);
     panY = extraH * 0.25;
     zoomSlider.value = '1';
-    $('crop-empty').hidden = true;
-    zoomWrap.hidden = false;
-    $('file-btn-label').textContent = 'Change photo…';
     showError('');
+    if (evalForm.hidden) { syncStep(); evalForm.scrollTop = 0; }
     drawCrop();
+    if (!touch.matches) realNameInput.focus({ preventScroll: true });
   };
   img.onerror = () => {
     URL.revokeObjectURL(url);
-    showError('Could not read that image. Please choose a JPEG, PNG, or WebP photo.');
+    showError("That file didn't open as a photo. Choose a JPEG, PNG or WebP.");
   };
   img.src = url;
+}
+
+photoInput.addEventListener('change', () => {
+  const file = photoInput.files?.[0];
+  photoInput.value = '';
+  loadPhoto(file);
+});
+for (const button of [chooseBtn, changeBtn]) button.addEventListener('click', () => photoInput.click());
+
+// A photo can also be dropped anywhere on the screen.
+for (const kind of ['dragover', 'dragleave', 'drop']) document.addEventListener(kind, event => {
+  if (![...event.dataTransfer?.types ?? []].includes('Files')) return;
+  event.preventDefault();
+  stage.classList.toggle('is-over', kind === 'dragover' && taking);
+  if (kind !== 'drop' || !taking) return;
+  showView('new');
+  loadPhoto(event.dataTransfer.files[0]);
 });
 
 zoomSlider.addEventListener('input', () => {
@@ -171,7 +169,7 @@ zoomSlider.addEventListener('input', () => {
 });
 
 frame.addEventListener('pointerdown', event => {
-  if (!sourceImage) { photoInput.click(); return; }
+  if (!sourceImage) return;
   dragging = true;
   lastPt = { x: event.clientX, y: event.clientY };
   try { frame.setPointerCapture(event.pointerId); } catch { /* ignore */ }
@@ -191,6 +189,15 @@ for (const evt of ['pointerup', 'pointercancel']) {
   frame.addEventListener(evt, () => { dragging = false; lastPt = null; });
 }
 
+frame.addEventListener('keydown', event => {
+  const [x, y] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key] ?? [];
+  if (x === undefined) return;
+  event.preventDefault();
+  panX += x * 20;
+  panY += y * 20;
+  drawCrop();
+});
+
 for (const radio of document.querySelectorAll('input[name="plan"]')) {
   radio.addEventListener('change', syncSubmitLabel);
 }
@@ -200,39 +207,28 @@ for (const radio of document.querySelectorAll('input[name="plan"]')) {
 function renderProfileCard(item) {
   const token = ownerToken();
   const stage = STAGES[item.status] ?? STAGES.paused;
-  const planText = item.plan === 'monthly'
-    ? 'Unlimited Pass'
-    : (item.plan === 'single' ? 'Single Priority' : 'Free Community');
-  const planBadge = make('span', 'status-chip skip', planText);
+  const planBadge = make('span', 'status-chip skip', PLANS[item.plan] ?? PLANS.free);
 
   const statsLine = make('p', 'eval-stats',
     `${item.voters} ${item.voters === 1 ? 'stranger guessed' : 'strangers guessed'} · `,
     `${item.rightCount} guessed ${item.name} (${item.rightPercent}%)`
   );
 
-  const scores = scoresOf(item), rows = scores ?? item.breakdown;
-  const bars = make('ol', 'rank-list');
-  bars.setAttribute('aria-label', scores ? `Top names for the photo of ${item.name}` : `Guessed name breakdown for ${item.name}`);
-  rows.forEach((row, index) => {
-    const rankStr = String(index + 1).padStart(2, '0');
-    const label = make('span', 'rank-label', make('span', 'rank-num', rankStr), row.name);
-    if (row.isRight) label.append(' ', make('span', 'rank-match-mark', '✓ Real name'));
-    const pctValue = Math.max(0, Math.min(100, Number(row.percent) || 0));
-    const stat = make('span', 'rank-stat', countOf(row));
-    const fill = make('span', 'rank-fill');
-    fill.style.setProperty('--bar-w', `${pctValue}%`);
-    const meter = make('span', 'rank-meter', fill);
-    meter.setAttribute('aria-hidden', 'true');
-    const rowClass = `rank-row${index === 0 ? ' is-top' : ''}${row.isRight ? ' is-right' : ''}`;
-    bars.append(make('li', rowClass, make('div', 'rank-top', label, stat), meter));
-  });
+  // Until enough players have guessed, the names they are likely to guess, and that it is an estimate
+  const likely = item.status === 'active' && item.voters < item.minVotes && item.estimate?.topGuesses?.length
+    ? make('p', 'eval-note', `Estimated until ${item.minVotes} players have guessed: ${item.estimate.topGuesses.slice(0, 3).map(({ name, percent }) => `${name} ${percent}%`).join(', ')}`)
+    : '';
+
+  const bars = make('ol', 'reveal-top-list');
+  bars.setAttribute('aria-label', `Names people guessed for ${item.name}`);
+  bars.append(...item.breakdown.slice(0, 5).map((row, index) => guessRow(row, index + 1, { theirs: row.isRight })));
 
   const guessPath = item.guessUrl || `/guess/${item.id}`;
   const resultsPath = `${item.resultsUrl || `/results/${item.id}`}#key=${token}`;
 
   const actions = [];
-  if (item.status === 'active' || item.status === 'review') {
-    const copyGuessBtn = make('button', 'secondary small-btn', 'Copy link for friends');
+  if (item.status === 'active') {
+    const copyGuessBtn = make('button', 'btn', 'Copy link for friends');
     copyGuessBtn.type = 'button';
     copyGuessBtn.setAttribute('aria-label', `Copy the link to send to friends, where they guess ${item.name}'s name`);
     copyGuessBtn.addEventListener('click', async () => {
@@ -245,11 +241,11 @@ function renderProfileCard(item) {
     actions.push(copyGuessBtn);
   }
 
-  const openResultsLink = make('a', 'action-link-btn', 'Open results page');
+  const openResultsLink = make('a', 'btn is-quiet action-link-btn', 'Open results page');
   openResultsLink.href = resultsPath;
   actions.push(openResultsLink);
 
-  const removeBtn = make('button', 'secondary small-btn danger-btn', 'Remove photo');
+  const removeBtn = make('button', 'btn is-quiet danger-btn', 'Remove photo');
   removeBtn.type = 'button';
   const removeError = make('p', 'form-error');
   removeError.setAttribute('role', 'alert');
@@ -265,7 +261,7 @@ function renderProfileCard(item) {
     removeError.hidden = true;
     if (removeBtn.dataset.confirm !== 'yes') {
       removeBtn.dataset.confirm = 'yes';
-      removeBtn.textContent = 'Click again to delete photo and report';
+      removeBtn.textContent = 'Click again to delete photo and results';
       undoConfirm = setTimeout(resetRemove, 3500);
       return;
     }
@@ -287,8 +283,8 @@ function renderProfileCard(item) {
     let note = '';
     if (hasPass) note = ` Your Unlimited Pass is still active${canManagePass ? ', and you can cancel it below' : ''}.`;
     else if (replacementDue && item.status === 'review' && item.plan === 'single') note = ' You can send another one without paying again.';
-    setBanner(`Photo and report deleted.${note}`, 'success');
-    scrollTo({ top: 0, behavior: 'smooth' });
+    setBanner(`Photo and results deleted.${note}`, 'success');
+    $('photos-scroll').scrollTo(0, 0);
   });
   actions.push(removeBtn);
 
@@ -298,19 +294,20 @@ function renderProfileCard(item) {
   thumb.width = 800;
   thumb.height = 1000;
 
-  const card = make('article', 'prose-card eval-card',
-    make('div', 'eval-card-head',
-      thumb,
-      make('div', 'eval-card-meta',
+  const card = make('article', 'eval-card',
+    make('div', 'eval-thumb-box', thumb),
+    make('div', 'eval-side',
+      make('div', 'eval-intro',
         make('div', 'eval-chips', make('span', `status-chip ${stage.tone}`, stage.label), planBadge),
-        make('h3', 'eval-headline', headlineOf(item)),
-        item.status === 'active' || item.status === 'review' || item.voters ? statsLine : '',
-        item.alsoRight.length ? make('p', 'muted-copy', `Also accepted: ${item.alsoRight.join(', ')}`) : ''
-      )
-    ),
-    make('div', 'eval-actions', ...actions),
-    removeError,
-    rows.length ? bars : ''
+        make('h2', 'eval-headline', item.headline),
+        item.status === 'active' || item.voters ? statsLine : '',
+        likely,
+        item.alsoRight.length ? make('p', 'eval-note', `Also right: ${item.alsoRight.join(', ')}`) : ''
+      ),
+      item.breakdown.length ? bars : '',
+      make('div', 'eval-actions', ...actions),
+      removeError
+    )
   );
   return card;
 }
@@ -318,8 +315,8 @@ function renderProfileCard(item) {
 /** Tells the owner about a photo that is gone. One that comes with a replacement stays until that is used. */
 function renderNotice(notice) {
   const text = make('p', '', whyGone(notice));
-  if (notice.replacement) return make('div', 'banner notice', text);
-  const dismiss = make('button', 'secondary small-btn', 'OK');
+  if (notice.replacement) return make('div', 'strip is-red notice', text);
+  const dismiss = make('button', 'btn', 'OK');
   dismiss.type = 'button';
   dismiss.setAttribute('aria-label', 'Dismiss this message');
   dismiss.addEventListener('click', async () => {
@@ -331,7 +328,7 @@ function renderNotice(notice) {
     }).catch(() => null);
     if (!await refreshDashboard()) dismiss.disabled = false;
   });
-  return make('div', 'banner notice', text, dismiss);
+  return make('div', 'strip is-red notice', text, dismiss);
 }
 
 async function refreshDashboard() {
@@ -343,10 +340,13 @@ async function refreshDashboard() {
   hasPass = data.pass?.active === true;
   passPhotoLive = profiles.some(p => p.plan === 'monthly' && p.status === 'active');
   canManagePass = Boolean(manageUrl);
-  const waitingOnPass = hasPass && profiles.some(p => p.plan === 'monthly' && (p.status === 'review' || p.status === 'quarantined'));
+  const waitingOnPass = hasPass && profiles.some(p => p.plan === 'monthly' && p.status === 'review');
   const wasDue = replacementDue;
   replacementDue = !hasPass && data.replacementDue === true;
-  evalSection.hidden = profiles.length === 0;
+  const something = profiles.length > 0 || hasPass || Boolean(data.notices?.length);
+  views.hidden = !something;
+  showPhotosBtn.textContent = profiles.length ? `Your photos (${profiles.length})` : 'Your photos';
+  if (!something) showView('new');
   copyKeyBtn.hidden = profiles.length === 0 && !hasPass && !data.replacementDue && !data.notices?.length;
   evalList.replaceChildren(...profiles.map(renderProfileCard));
   notices.replaceChildren(...(data.notices ?? []).map(renderNotice));
@@ -364,7 +364,8 @@ async function refreshDashboard() {
   replacementNote.hidden = !replacementDue;
   if (replacementDue && !wasDue) document.querySelector('input[name="plan"][value="single"]').checked = true;
 
-  evalForm.hidden = guidelines.hidden = !data.open || waitingOnPass;
+  taking = Boolean(data.open) && !waitingOnPass;
+  syncStep();
   if (!data.open) {
     builderTitle.textContent = NEW_TITLE;
     builderLede.textContent = "We're not taking new photos right now. Please check back soon.";
@@ -373,28 +374,16 @@ async function refreshDashboard() {
     builderLede.textContent = NEW_LEDE;
   } else if (waitingOnPass) {
     builderTitle.textContent = 'Your Unlimited Pass photo is waiting for approval';
-    builderLede.textContent = 'You can send another one once this one is checked. To send a different one now, remove it above first.';
+    builderLede.textContent = 'You can send another one once this one is checked. To send a different one now, remove it first under "Your photos".';
   } else if (passPhotoLive) {
     builderTitle.textContent = 'Swap your active Unlimited Pass photo';
-    builderLede.textContent = 'Your Unlimited Pass is active! Send a new portrait anytime to start a new report. Your current one stays live until the new one is approved.';
+    builderLede.textContent = 'Send a new photo anytime. Your current one stays in the game until the new one is approved, and its results stay under "Your photos".';
   } else {
     builderTitle.textContent = 'Add a photo to your Unlimited Pass';
-    builderLede.textContent = 'Your Unlimited Pass is active, but no photo is live. Upload a portrait to start a new report.';
+    builderLede.textContent = 'Your Unlimited Pass is active, but no photo of yours is in the game.';
   }
   syncSubmitLabel();
   return data;
-}
-
-function showSent(id) {
-  const guessPath = `/guess/${id}`;
-  const resultsPath = `/results/${id}#key=${ownerToken()}`;
-  lastGuessUrl = `${location.origin}${guessPath}`;
-  lastResultsUrl = `${location.origin}${resultsPath}`;
-  freeGuessUrl.textContent = lastGuessUrl;
-  openFreeGuess.href = guessPath;
-  freeResultsUrl.textContent = lastResultsUrl;
-  openFreeResults.href = resultsPath;
-  freeSuccess.hidden = false;
 }
 
 /* Checkout / Free Submission / Swap Submission */
@@ -422,7 +411,7 @@ evalForm.addEventListener('submit', async event => {
     return;
   }
   if (!selectedGender()) {
-    showError('Choose woman or man, so that the names fit you.');
+    showError('Choose woman or man, so that your name estimate uses the right names.');
     document.querySelector('input[name="gender"]').focus();
     return;
   }
@@ -435,7 +424,7 @@ evalForm.addEventListener('submit', async event => {
   busy = true;
   submitBtn.disabled = true;
   const plan = selectedPlan(), usingPass = hasPass;
-  submitLabel.textContent = usingPass || plan === 'free' || (plan === 'single' && replacementDue) ? 'Sending portrait…' : 'Preparing Stripe Checkout…';
+  submitLabel.textContent = usingPass || plan === 'free' || (plan === 'single' && replacementDue) ? 'Sending…' : 'Opening the payment page…';
 
   try {
     const imageBase64 = exportCroppedJpeg();
@@ -463,14 +452,15 @@ evalForm.addEventListener('submit', async event => {
 
     if (payload.status === 'review') {
       setBanner('');
-      showSent(payload.id);
       resetCropper();
       realNameInput.value = '';
       aliasesInput.value = '';
       consentBox.checked = false;
       for (const choice of document.querySelectorAll('input[name="gender"]')) choice.checked = false;
       await refreshDashboard();
-      scrollTo({ top: 0, behavior: 'smooth' });
+      sent.hidden = false;
+      showView('photos');
+      $('photos-scroll').scrollTo(0, 0);
       return;
     }
 
@@ -480,7 +470,7 @@ evalForm.addEventListener('submit', async event => {
     }
 
     await refreshDashboard();
-    setBanner('Draft saved! Stripe checkout link is being finalized.', 'info');
+    setBanner("Your photo is saved, but the payment page didn't open. Please try again in a moment.", 'info');
   } catch {
     showError('Network error. Please check your connection and try again.');
   } finally {
@@ -491,6 +481,17 @@ evalForm.addEventListener('submit', async event => {
 });
 
 $('refresh-evals').addEventListener('click', () => refreshDashboard());
+for (const [button, view] of [[showPhotosBtn, 'photos'], [showNewBtn, 'new'], [$('another-photo'), 'new']]) button.addEventListener('click', () => {
+  setBanner('');
+  if (view === 'new') sent.hidden = true;
+  showView(view);
+  if (button.id === 'another-photo' && !chooseBtn.hidden) chooseBtn.focus({ preventScroll: true });
+});
+realNameInput.addEventListener('keydown', event => {
+  if (event.key !== 'Enter' || !touch.matches) return;
+  event.preventDefault();                                  // on a phone this only puts the keyboard away
+  realNameInput.blur();
+});
 
 copyKeyBtn.addEventListener('click', async () => {
   const url = `${location.origin}/evaluate.html#key=${ownerToken()}`;
@@ -501,20 +502,6 @@ copyKeyBtn.addEventListener('click', async () => {
   } else {
     location.hash = `key=${ownerToken()}`;
   }
-});
-
-copyFreeGuess.addEventListener('click', async () => {
-  if (!lastGuessUrl) return;
-  const ok = await copyText(lastGuessUrl);
-  copyFreeGuess.textContent = ok ? '✓ Link copied' : 'Copy link for friends';
-  setTimeout(() => { copyFreeGuess.textContent = 'Copy link for friends'; }, 2500);
-});
-
-copyFreeResults.addEventListener('click', async () => {
-  if (!lastResultsUrl) return;
-  const ok = await copyText(lastResultsUrl);
-  copyFreeResults.textContent = ok ? '✓ Copied!' : 'Copy results link';
-  setTimeout(() => { copyFreeResults.textContent = 'Copy results link'; }, 2500);
 });
 
 function parseRestoreKey(raw) {
@@ -549,6 +536,7 @@ restorePanel.addEventListener('submit', async event => {
   restorePanel.hidden = true;
   restoreToggle.setAttribute('aria-expanded', 'false');
   restoreInput.value = '';
+  if (!views.hidden) showView('photos');
   const count = data?.profiles?.length ?? 0;
   setBanner(
     count > 0
@@ -560,16 +548,20 @@ restorePanel.addEventListener('submit', async event => {
 
 /* Post-checkout polling when returning from Stripe (?paid=1) */
 async function init() {
+  followScreen();
   syncSubmitLabel();
   const params = new URLSearchParams(location.search);
+  setTimeout(() => document.body.classList.remove('loading'), 1500);   // on a slow connection it doesn't stay empty
   const data = await refreshDashboard();
+  if (!views.hidden) showView('photos');
+  document.body.classList.remove('loading');
   if (params.get('paid') === '1') {
     setBanner('Confirming your Stripe payment…', 'info');
     for (let attempt = 0; attempt < 8; attempt++) {
       const latest = attempt === 0 ? data : await refreshDashboard();
       const newest = latest?.profiles?.find(p => p.plan !== 'free');
       if (newest && newest.status !== 'pending') {
-        setBanner(newest.status === 'review' ? 'Payment confirmed. Your friend link is ready now, and we check every photo before it joins the public game.' : 'Payment confirmed.', 'success');
+        setBanner(newest.status === 'review' ? 'Payment confirmed. We check every photo before it goes live, and yours is waiting for approval.' : 'Payment confirmed.', 'success');
         history.replaceState(null, '', '/evaluate.html');
         return;
       }
@@ -579,4 +571,6 @@ async function init() {
   }
 }
 
+// Nothing shows for a moment, so that somebody with photos doesn't see the empty screen first.
+document.body.classList.add('loading');
 init();
