@@ -7,7 +7,7 @@ A widescreen and mobile interactive portrait-guessing web app: see a real portra
 ## How It Works
 
 - **8-portrait rounds:** Opening `/` deals today's 8-portrait round, and pressing **Play again** deals fresh rounds from approved player uploads and curated portraits without repeats.
-- **Your own photo (`/evaluate.html`):** adults 18+ crop a portrait of themselves and send it for free, two at a time. It joins the game once a person has approved it at `/review.html`. Its owner sees the guesses at `/results/:id`, and can delete the photo and its guesses anytime.
+- **Your own photo (`/evaluate.html`):** adults 18+ crop a portrait of themselves and send it for free, two at a time. It joins the game once a person has approved it at `/review.html`. At most 100 photos wait for approval at a time; while that list is full, no photos are taken. Its owner sees the guesses at `/results/:id`, and can delete the photo and its guesses anytime.
 
 ## Local Quickstart
 

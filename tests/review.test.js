@@ -424,6 +424,60 @@ both('without a review key that is hard to guess, no photos are taken and nobody
   }
 });
 
+both('a private key costs nothing, so the list of photos that wait for approval has a ceiling', async backend => {
+  const site = openSite(backend);
+  const CLOSED = "We're not taking new photos right now. Please check back soon.", MOST = 100;
+  const send = number => draft(site, { ownerToken: player(number) });
+  const waiting = async () => (await site.toCheck()).waiting.length;
+  const stored = () => site.rows('SELECT COUNT(*) AS count FROM profiles')[0].count;
+  try {
+    // Two from when sending a photo cost money, which don't wait for anybody yet, and two that do.
+    const left = await neverPaid(site), paying = await neverPaid(site, { ownerToken: SOMEBODY_ELSE });
+    const first = await sent(site, { ownerToken: player(1) }), second = await sent(site, { ownerToken: player(2) });
+    // The rest of the list is written straight into the database, each photo under a key of its own, until one place is left.
+    site.write(`INSERT INTO profiles (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg, gender)
+      SELECT printf('u_%016x', 4096 + more.value), one.created_at, one.updated_at, printf('%032x', 4096 + more.value), one.name, one.also_right, one.plan, one.status, one.image_jpeg, one.gender
+      FROM profiles one, (WITH RECURSIVE up(value) AS (SELECT 1 UNION ALL SELECT value + 1 FROM up WHERE value < ?) SELECT value FROM up) more
+      WHERE one.id = ?`, MOST - 3, first);
+    assert.deepEqual([await waiting(), stored()], [MOST - 1, MOST + 1]);
+    assert.equal((await dashboard(site, player(3))).open, true);
+
+    // Several senders at the same moment can't share the last place.
+    const atOnce = await Promise.all([3, 4, 5, 6, 7, 8].map(send));
+    assert.deepEqual(atOnce.map(reply => reply.status).sort(), [201, 503, 503, 503, 503, 503]);
+    assert.deepEqual([...new Set(atOnce.filter(reply => reply.status === 503).map(reply => reply.body.error))], [CLOSED]);
+    assert.deepEqual([await waiting(), stored()], [MOST, MOST + 2]);
+
+    const refused = await send(9);
+    assert.deepEqual([refused.status, refused.body.error], [503, CLOSED]);
+    assert.deepEqual([(await dashboard(site, player(9))).open, (await dashboard(site)).open], [false, false], 'the page says so before anybody fills in the form');
+    const unsent = await site.call('/api/profile/send', { id: left, ownerToken: OWNER });
+    assert.deepEqual([unsent.status, unsent.body.error], [503, CLOSED], 'nor does an older photo join the list');
+    assert.deepEqual([await waiting(), stored()], [MOST, MOST + 2], 'nothing more was stored');
+    assert.equal((await site.call('/api/people')).status, 200, 'the game goes on');
+
+    assert.equal((await remove(site, second, player(2))).status, 200, 'a photo can still be removed');
+    const ninth = await send(9);
+    assert.equal(ninth.status, 201, 'which makes room for one');
+    assert.equal((await send(10)).status, 503);
+    assert.equal((await site.approve(first)).status, 200);
+    assert.equal((await dashboard(site, player(10))).open, true, 'it opens again once a photo is approved');
+    assert.equal((await send(10)).status, 201);
+    assert.equal((await send(11)).status, 503);
+    assert.equal((await site.reject(ninth.body.id)).status, 200);
+    assert.equal((await site.call('/api/profile/send', { id: left, ownerToken: OWNER })).status, 200, 'or declined');
+    assert.equal((await send(11)).status, 503);
+    assert.equal(await waiting(), MOST);
+
+    // A payment that was under way when sending became free still puts its photo up for approval.
+    assert.equal((await site.pay(paying)).status, 200);
+    assert.equal(await waiting(), MOST + 1);
+    assert.equal((await send(11)).status, 503);
+  } finally {
+    site.close();
+  }
+});
+
 /** The pages in a browser, with a drawn shape as the photo. `use` gets the site and a way to open pages on it. */
 async function onPages(env, use) {
   const chrome = await openChrome();

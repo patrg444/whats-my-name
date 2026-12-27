@@ -20,7 +20,7 @@ const LONGEST_GUESS = 40, LONGEST_GUESS_REQ = 1_000, LONGEST_DAILY_REQ = 10_000,
 const HEX_32 = /^[0-9a-f]{32}$/;
 const PERSON_ID_RE = /^[a-zA-Z0-9_-]{1,40}$/;
 const CLOSED = "We're not taking new photos right now. Please check back soon.";
-const PHOTOS_EACH = 2;
+const PHOTOS_EACH = 2, MOST_WAITING = 100;
 const ENOUGH = `You already have ${PHOTOS_EACH} photos in the game or waiting for approval. Remove one to send another.`;
 const NOT_AGREED = 'Please tick the box to agree before sending your photo. If you already have, reload the page and try again.';
 const NO_GENDER = 'Choose woman or man before sending your photo. If you already have, reload the page and try again.';
@@ -140,6 +140,11 @@ export function createApp({
 
   /** Sending a photo is free, so everybody gets the same number at a time, and nobody fills the game with theirs. */
   const hasEnough = ownerToken => votes.countActiveFreeProfiles(ownerToken) >= PHOTOS_EACH;
+  /**
+   * Whether photos are taken right now. A private key costs nothing, so the number each sender may have doesn't keep one of them
+   * from filling the list that a person has to check. That list has a ceiling instead, and it opens again as photos are checked.
+   */
+  const taking = () => Boolean(reviewKey) && (votes.waitingCount?.() ?? 0) < MOST_WAITING;
 
   /** An owner's key or the review key, sent in a header so that it stays out of addresses and logs. */
   const keyOf = request => (request.headers.get('Authorization') ?? '').replace(/^Bearer /, '');
@@ -381,7 +386,7 @@ export function createApp({
     const owner = new URL(request.url).searchParams.get('owner') ?? '';
     if (!HEX_32.test(owner)) return json({ error: 'Invalid owner token.' }, 400);
     return json({
-      open: Boolean(reviewKey),
+      open: taking(),
       enough: hasEnough(owner),
       notices: votes.notices(owner),
       profiles: withEstimates(votes.ownerEvaluations(owner, groupAccents))
@@ -403,7 +408,7 @@ export function createApp({
   }
 
   async function createDraft(request) {
-    if (!reviewKey) return json({ error: CLOSED }, 503);
+    if (!taking()) return json({ error: CLOSED }, 503);       // before reading a photo that can't be taken anyway
     if (!/^application\/json\b/i.test(request.headers.get('Content-Type') ?? '')) return json({ error: 'Send JSON.' }, 415);
     const text = await request.text();
     if (text.length > LONGEST_PROFILE_REQ) return json({ error: 'Too long.' }, 413);
@@ -421,6 +426,8 @@ export function createApp({
     const imageBytes = decodeJpegBase64(imageBase64);
     if (!imageBytes) return json({ error: 'Upload a valid cropped JPEG portrait under 350 KB.' }, 400);
     if (hasEnough(ownerToken)) return json({ error: ENOUGH }, 429);
+    // Asked again, because other requests came in while this one's photo was read. From here to the insert nothing waits, so two can't take the last place.
+    if (!taking()) return json({ error: CLOSED }, 503);
 
     const name = written(rawName);
     const alsoRight = parseAliases(rawAliases, name);
@@ -487,7 +494,7 @@ export function createApp({
 
   /** A photo from when sending one cost money, whose owner left the payment page: they can still send it, for free. */
   const sendUnpaid = forOwner(photo => {
-    if (!reviewKey) return json({ error: CLOSED }, 503);
+    if (!taking()) return json({ error: CLOSED }, 503);
     if (hasEnough(photo.ownerToken)) return json({ error: ENOUGH }, 429);
     if (!votes.sendUnpaid(photo)) return json({ error: 'Profile not found.' }, 404);
     notifyReview({ event: 'photo_submitted', id: photo.id });

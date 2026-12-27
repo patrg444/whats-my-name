@@ -132,6 +132,9 @@ export function reviewStore({ all, transaction, erased = () => {} }) {
       ? first('SELECT id FROM photo_records WHERE id = ? AND ai_ok = 1', id)
       : first('SELECT id FROM photo_records WHERE id = ? AND ai_ok = 1 AND consent_version = ?', id, version)) !== null,
 
+    /** How many photos wait for a person to check them. */
+    waitingCount: () => Number(first("SELECT COUNT(*) AS count FROM profiles WHERE status IN ('review', 'quarantined')").count),
+
     /** Oldest first (with quarantined items surfaced first in the review queue). `status` is 'review' for waiting/quarantined and 'active' for live. */
     photosToCheck: status => {
       const rows = status === 'review'
