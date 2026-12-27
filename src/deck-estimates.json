@@ -1,0 +1,37 @@
+{
+  "faces": {
+    "c01": {"gender":"m","names":[["David",20],["Michael",15],["Robert",10],["John",10],["Richard",8],["James",7],["William",6],["Paul",6],["Steven",5],["Charles",5],["Thomas",4],["Brian",4]]},
+    "c02": {"gender":"f","names":[["Karen",20],["Susan",15],["Barbara",10],["Linda",10],["Patricia",8],["Dorothy",7],["Carol",6],["Judith",6],["Sharon",5],["Margaret",5],["Deborah",4],["Betty",4]]},
+    "c03": {"gender":"f","names":[["Karen",15],["Susan",12],["Linda",10],["Debra",8],["Patricia",7],["Carol",6],["Barbara",6],["Diane",5],["Judith",5],["Laura",5],["Sharon",4],["Nancy",4]]},
+    "c07": {"gender":"m","names":[["Michael",20],["David",15],["Robert",10],["John",10],["Richard",8],["Steven",7],["James",7],["Paul",6],["Kenneth",5],["William",5],["Charles",4],["Daniel",3]]},
+    "c08": {"gender":"f","names":[["Carol",15],["Susan",12],["Debra",10],["Linda",10],["Karen",8],["Barbara",7],["Patricia",7],["Diane",6],["Nancy",6],["Laura",5],["Sandra",5],["Judith",4]]},
+    "c09": {"gender":"m","names":[["Michael",15],["David",12],["John",10],["Paul",8],["Robert",7],["Steven",6],["Mark",6],["Richard",6],["Kenneth",5],["James",5],["Brian",4],["Daniel",4]]},
+    "c10": {"gender":"f","names":[["Barbara",15],["Karen",12],["Susan",10],["Patricia",8],["Dorothy",7],["Carol",6],["Judith",6],["Sharon",5],["Margaret",5],["Betty",5],["Linda",5],["Nancy",5]]},
+    "c11": {"gender":"f","names":[["Karen",20],["Susan",15],["Linda",10],["Debra",8],["Patricia",7],["Barbara",6],["Sharon",6],["Donna",5],["Carol",5],["Nancy",4],["Judith",4],["Sandra",4]]},
+    "c12": {"gender":"m","names":[["David",20],["Robert",15],["Michael",12],["Richard",10],["John",10],["James",8],["William",7],["Thomas",5],["Charles",4],["Joseph",4],["Paul",3],["Kenneth",2]]},
+    "c13": {"gender":"m","names":[["John",20],["Michael",15],["Robert",10],["David",8],["James",7],["William",6],["Richard",5],["Joseph",5],["Charles",4],["Thomas",4],["Christopher",3],["Daniel",3]]},
+    "c14": {"gender":"f","names":[["Susan",20],["Karen",15],["Debra",10],["Laura",8],["Linda",8],["Patricia",7],["Elizabeth",6],["Barbara",6],["Nancy",5],["Carol",5],["Donna",4],["Judith",4]]},
+    "c19": {"gender":"m","names":[["Michael",20],["David",15],["John",12],["Robert",10],["James",8],["Christopher",7],["Daniel",6],["Richard",5],["Paul",5],["Mark",4],["Steven",4],["Kenneth",4]]},
+    "c20": {"gender":"f","names":[["Doris",15],["Betty",10],["Barbara",10],["Patricia",10],["Carol",10],["Shirley",10],["Margaret",10],["Helen",8],["Joan",5],["Dorothy",5],["Evelyn",5],["Ruth",2]]},
+    "c21": {"gender":"f","names":[["Barbara",15],["Susan",12],["Carol",10],["Judith",8],["Patricia",7],["Dorothy",6],["Margaret",6],["Sharon",6],["Linda",6],["Karen",6],["Nancy",6],["Betty",6]]},
+    "c22": {"gender":"m","names":[["Robert",15],["David",12],["John",10],["Michael",10],["Richard",8],["James",8],["William",7],["Paul",6],["Charles",6],["Thomas",5],["Joseph",5],["Kenneth",4]]},
+    "c23": {"gender":"f","names":[["Dorothy",15],["Betty",10],["Margaret",10],["Barbara",10],["Patricia",10],["Helen",8],["Carol",8],["Shirley",8],["Joan",7],["Evelyn",7],["Doris",5],["Edna",2]]},
+    "c24": {"gender":"f","names":[["Dorothy",15],["Margaret",12],["Helen",10],["Betty",8],["Joan",7],["Evelyn",6],["Patricia",6],["Edna",5],["Ruth",5],["Marjorie",4],["Barbara",4],["Shirley",4]]},
+    "c28": {"gender":"m","names":[["David",15],["Michael",12],["John",10],["Robert",8],["James",7],["Christopher",6],["Daniel",6],["Paul",5],["Mark",5],["Steven",5],["Richard",4],["Joseph",4]]},
+    "c30": {"gender":"f","names":[["Barbara",15],["Susan",12],["Karen",10],["Patricia",8],["Linda",8],["Dorothy",7],["Carol",6],["Nancy",6],["Judith",5],["Sharon",5],["Betty",4],["Margaret",4]]},
+    "c31": {"gender":"m","names":[["Robert",20],["David",15],["Michael",12],["James",10],["John",8],["Richard",7],["William",6],["Joseph",5],["Thomas",5],["Charles",4],["Daniel",4],["Anthony",4]]},
+    "c32": {"gender":"m","names":[["James",15],["Michael",12],["Christopher",10],["David",8],["John",7],["Robert",6],["William",5],["Richard",5],["Joseph",4],["Anthony",4],["Charles",3],["Daniel",3]]},
+    "c37": {"gender":"m","names":[["John",20],["Robert",15],["James",10],["Michael",10],["David",8],["Richard",7],["Charles",6],["Joseph",6],["Thomas",5],["William",5],["Daniel",4],["Paul",4]]},
+    "c38": {"gender":"f","names":[["Margaret",20],["Dorothy",15],["Betty",10],["Evelyn",8],["Helen",7],["Ruth",6],["Shirley",6],["Edna",5],["Marjorie",5],["Joan",5],["Virginia",4],["Doris",4]]},
+    "c39": {"gender":"f","names":[["Rose",20],["Dorothy",15],["Betty",10],["Margaret",10],["Evelyn",8],["Helen",7],["Doris",6],["Frances",6],["Ruth",5],["Edna",5],["Mildred",4],["Virginia",4]]},
+    "c40": {"gender":"f","names":[["Anna",15],["Maria",12],["Elena",10],["Olga",8],["Tatiana",7],["Svetlana",6],["Nina",6],["Lydia",5],["Galina",5],["Valentina",4]]},
+    "c41": {"gender":"f","names":[["Betty",20],["Judy",15],["Doris",10],["Patricia",10],["Dorothy",10],["Barbara",10],["Carol",5],["Margaret",5],["Helen",5],["Shirley",5],["Joan",5]]},
+    "c43": {"gender":"m","names":[["Harold",20],["Arthur",15],["Theodore",10],["Walter",8],["Bernard",7],["Frederick",6],["Howard",6],["Victor",5],["Edgar",5],["Leonard",4],["Clarence",4],["Russell",4]]},
+    "c44": {"gender":"m","names":[["Ivan",24],["Vladimir",14],["Alexei",9],["Sergei",9],["Nikolai",7],["Mikhail",6],["Andrei",4],["Pavel",4],["Viktor",4],["Dmitri",3],["Boris",3]]},
+    "c46": {"gender":"m","names":[["Harold",15],["Frank",12],["Henry",10],["Clarence",8],["Earl",7],["Leonard",6],["Walter",6],["Arthur",5],["Clyde",5],["Roy",5],["Raymond",5],["Lloyd",4]]}
+  },
+  "general": {
+    "f": [["Karen",7],["Susan",7],["Barbara",7],["Patricia",6],["Dorothy",6],["Carol",5],["Margaret",5],["Betty",5],["Linda",4],["Helen",3],["Judith",2],["Sharon",2],["Debra",2],["Nancy",2],["Doris",2],["Shirley",2],["Evelyn",2],["Laura",1],["Joan",1],["Ruth",1],["Edna",1],["Rose",1],["Anna",1],["Judy",1]],
+    "m": [["David",10],["Michael",10],["Robert",9],["John",9],["James",6],["Richard",5],["William",3],["Paul",3],["Charles",2],["Thomas",2],["Daniel",2],["Joseph",2],["Harold",2],["Steven",1],["Kenneth",1],["Mark",1],["Christopher",1],["Arthur",1],["Walter",1],["Ivan",1],["Vladimir",1]]
+  }
+}

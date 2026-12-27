@@ -1,4 +1,5 @@
 // Dedicated private owner results page (/results/:id).
+import { looseKey } from '/names.js';
 import { STAGES, showPhoto, whyGone } from '/photo.js';
 
 const $ = id => document.getElementById(id);
@@ -172,21 +173,33 @@ function renderResults(item) {
     ? [copyShareBtn, copyPrivateBtn, openGuessLink]
     : [copyPrivateBtn];
 
-  const bars = make('ol', 'rank-list');
-  bars.setAttribute('aria-label', `Guessed name breakdown for ${item.name}`);
-  item.breakdown.forEach((row, index) => {
-    const rankStr = String(index + 1).padStart(2, '0');
-    const label = make('span', 'rank-label', make('span', 'rank-num', rankStr), row.name);
-    if (row.isRight) label.append(' ', make('span', 'rank-match-mark', '✓ Real name'));
-    const pctValue = Math.max(0, Math.min(100, Number(row.percent) || 0));
-    const stat = make('span', 'rank-stat', `${pctValue}% (${row.count})`);
-    const fill = make('span', 'rank-fill');
-    fill.style.setProperty('--bar-w', `${pctValue}%`);
-    const meter = make('span', 'rank-meter', fill);
-    meter.setAttribute('aria-hidden', 'true');
-    const rowClass = `rank-row${index === 0 ? ' is-top' : ''}${row.isRight ? ' is-right' : ''}`;
-    bars.append(make('li', rowClass, make('div', 'rank-top', label, stat), meter));
-  });
+  const listNames = (rows, words) => {
+    const list = make('ol', 'rank-list');
+    list.setAttribute('aria-label', words);
+    rows.forEach((row, index) => {
+      const rankStr = String(index + 1).padStart(2, '0');
+      const label = make('span', 'rank-label', make('span', 'rank-num', rankStr), row.name);
+      if (row.isRight) label.append(' ', make('span', 'rank-match-mark', '✓ Real name'));
+      const pctValue = Math.max(0, Math.min(100, Number(row.percent) || 0));
+      const stat = make('span', 'rank-stat', Number.isFinite(row.count) ? `${pctValue}% (${row.count})` : `${pctValue}%`);
+      const fill = make('span', 'rank-fill');
+      fill.style.setProperty('--bar-w', `${pctValue}%`);
+      const meter = make('span', 'rank-meter', fill);
+      meter.setAttribute('aria-hidden', 'true');
+      const rowClass = `rank-row${index === 0 ? ' is-top' : ''}${row.isRight ? ' is-right' : ''}`;
+      list.append(make('li', rowClass, make('div', 'rank-top', label, stat), meter));
+    });
+    return list;
+  };
+  const bars = listNames(item.breakdown, `Guessed name breakdown for ${item.name}`);
+
+  // Until enough players have guessed, the results also show which names players are likely to guess, and say that it is an estimate.
+  const estimate = item.status === 'active' && item.voters < item.minVotes && item.estimate?.topGuesses?.length ? item.estimate : null;
+  const own = new Set([item.name, ...item.alsoRight].map(looseKey));
+  const likely = estimate ? make('section', 'eval-estimate',
+    make('h2', 'eval-list-title', `Most likely guesses, estimated until ${item.minVotes} players have guessed`),
+    listNames(estimate.topGuesses.map(entry => ({ ...entry, isRight: own.has(looseKey(entry.name)) })), `Estimated guesses for ${item.name}`),
+    make('p', 'muted-copy', `An estimated ${estimate.percent < 1 ? '<1%' : `${estimate.percent}%`} would guess ${item.name}.`)) : '';
 
   const emptyNote = !item.breakdown.length && canShare
     ? make('p', 'muted-copy', item.status === 'review'
@@ -207,6 +220,7 @@ function renderResults(item) {
     make('div', 'eval-actions', ...actionItems),
     emptyNote,
     item.breakdown.length ? bars : '',
+    likely,
     make('div', 'withdraw-section', withdrawBtn)
   );
   showPanel('results');

@@ -23,8 +23,36 @@ const ENV = {
   REVIEW_KEY
 };
 
-/** What the page sends once the box is ticked. */
-export const AGREED = { consent: true, consentVersion: CONSENT.version };
+/** What the page sends with every photo once the box is ticked: the agreement, and whether the sender said woman or man. */
+export const AGREED = { consent: true, consentVersion: CONSENT.version, gender: 'm' };
+/** The site asks the name model after it has answered, so a test has to wait for it: `done` looks, and says when it is so. */
+export async function eventually(done, ms = 3000) {
+  for (const end = Date.now() + ms; Date.now() < end;) {
+    if (await done()) return true;
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  return false;
+}
+/** What a made-up name model answers: men's names, a woman's, one that both carry and one that nobody has. */
+export const MODEL_ANSWER = { age: 41, top: [
+  { name: 'Daniel', score: 20 }, { name: 'Michael', score: 15 }, { name: 'Claire', score: 14 }, { name: 'Ashley', score: 9 },
+  { name: 'Osmira', score: 9 }, { name: 'James', score: 8 }, { name: 'Robert', score: 7 }, { name: 'William', score: 6 }
+] };
+/** The names of MODEL_ANSWER that a man's photo keeps, as the game shows them. */
+export const MENS_NAMES = [['Daniel', 20], ['Michael', 15], ['James', 8], ['Robert', 7], ['William', 6]].map(([name, percent]) => ({ name, percent, count: null }));
+/** A made-up name model that notes what it is sent. `answer` can be changed, and `null` stands for no answer. */
+export function madeUpModel() {
+  const model = {
+    asked: [],
+    answer: MODEL_ANSWER,
+    run: async (id, input) => {
+      model.asked.push({ id, input, text: JSON.stringify(input) });
+      if (!model.answer) throw new Error('no answer');
+      return { response: model.answer };
+    }
+  };
+  return model;
+}
 /** Not a picture anybody could look at, only something the server takes for a JPEG and that can be recognised again. */
 export const photo = mark => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from(mark.repeat(400))]).toString('base64');
 export const bearer = key => ({ Authorization: `Bearer ${key}` });

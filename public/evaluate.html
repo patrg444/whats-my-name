@@ -135,6 +135,15 @@
             </div>
           </div>
 
+          <fieldset class="who-picker" aria-describedby="who-note">
+            <legend>I'm a</legend>
+            <div class="who-choices">
+              <label><input type="radio" name="gender" value="f" required> Woman</label>
+              <label><input type="radio" name="gender" value="m" required> Man</label>
+            </div>
+            <p id="who-note" class="muted-copy">So the estimated names fit you.</p>
+          </fieldset>
+
           <div class="field-group">
             <label for="also-right">Nicknames or alternate spellings to count as right <span class="optional">(optional)</span></label>
             <input id="also-right" class="text-input" type="text" maxlength="120" placeholder="e.g. Mike, Mikey" autocomplete="off" autocapitalize="words">

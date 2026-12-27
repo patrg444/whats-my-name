@@ -12,7 +12,7 @@ import { openVotes } from '../src/votes.js';
 import { openDurableVotes } from '../src/worker.js';
 import { openChrome } from './chrome.js';
 import { colours } from './measure.js';
-import { AGREED, PORTAL, REVIEW_KEY, backends, openSite, photo as pictureOf } from './sites.js';
+import { AGREED, MENS_NAMES, PORTAL, REVIEW_KEY, backends, eventually, madeUpModel, openSite, photo as pictureOf } from './sites.js';
 
 const OWNER = 'a'.repeat(32), SOMEBODY_ELSE = 'e'.repeat(32), CURATED = madeUp.people[0].id;
 const player = number => number.toString(16).padStart(32, '0');
@@ -217,26 +217,48 @@ both('the monthly pass is not offered or sold while there is nowhere to cancel i
   }
 });
 
-both('Workers AI is never invoked on draft, approval, or guess, and removing a photo leaves nothing behind', async backend => {
-  let aiCalls = 0;
-  const ai = { run: async () => { aiCalls += 1; return { response: JSON.stringify({ cohort: 'any', top: [{ name: 'Osmira', score: 20 }] }) }; } };
-  const site = openSite(backend, { ai });
+both('removing a photo leaves nothing behind, also not the names that the model estimated for it', async backend => {
+  const model = madeUpModel();
+  const site = openSite(backend, { ai: model });
+  const estimated = () => site.rows('SELECT ai_priors FROM profiles')[0]?.ai_priors ?? '';
   try {
-    const id = await submit(site, { aiConsent: true });
-    assert.equal(site.rows('SELECT ai_ok FROM photo_records WHERE id = ?', id)[0].ai_ok, 0);
+    const id = await submit(site);
+    assert.deepEqual([site.rows('SELECT ai_ok FROM photo_records WHERE id = ?', id)[0].ai_ok, model.asked.length], [1, 0], 'agreed to, but nothing goes while the photo waits');
     await goLive(site, id);
+    assert.equal(await eventually(() => estimated().includes('Daniel')), true);
     const g = await guess(site, id, 1);
     assert.equal(g.status, 200);
-    assert.equal(g.body.source, 'unavailable');
-    assert.equal(g.body.score, null);
-    assert.equal(g.body.same, null);
-    assert.deepEqual(g.body.topGuesses, []);
-    assert.equal(g.body.topGuessesSource, 'unavailable');
+    assert.deepEqual([g.body.source, g.body.same, g.body.topGuessesSource], ['estimate', null, 'estimate']);
+    assert.deepEqual(g.body.topGuesses, MENS_NAMES);
     assert.equal('calibrated' in g.body, false);
-    assert.equal(aiCalls, 0);
+    assert.equal(model.asked.length, 1);
 
     await remove(site, id);
     assert.deepEqual([site.rows('SELECT * FROM guesses'), site.rows('SELECT id FROM profiles')], [[], []]);
+    for (const { name } of site.rows("SELECT name FROM sqlite_master WHERE type = 'table'")) {
+      assert.equal(JSON.stringify(site.rows(`SELECT * FROM "${name}"`)).includes('Daniel'), false, `${name} still holds the estimate`);
+    }
+  } finally {
+    site.close();
+  }
+});
+
+both('the model answering after a photo was removed changes nothing', async backend => {
+  let answer;
+  const asked = [], waiting = new Promise(resolve => { answer = resolve; });
+  const model = { run: async (id, input) => { asked.push(input); return waiting; } };
+  const site = openSite(backend, { ai: model });
+  try {
+    const id = await submit(site);
+    await goLive(site, id);
+    assert.equal(await eventually(() => asked.length === 1), true);
+    await remove(site, id);
+    answer({ response: { age: 30, top: [{ name: 'Daniel', score: 20 }] } });
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.deepEqual(site.rows('SELECT id FROM profiles'), []);
+    for (const { name } of site.rows("SELECT name FROM sqlite_master WHERE type = 'table'")) {
+      assert.equal(JSON.stringify(site.rows(`SELECT * FROM "${name}"`)).includes('Daniel'), false, `${name} holds an estimate for a photo that is gone`);
+    }
   } finally {
     site.close();
   }

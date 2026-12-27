@@ -1,4 +1,5 @@
-// Daily round streaks, crowd histogram, countdown, and share card rendering.
+// Daily round streaks, countdown, and the text to share.
+import { hasEstimate } from './estimate.js';
 
 const STREAK_KEY = 'wmn_streak';
 const DAY_MS = 86_400_000;
@@ -77,6 +78,9 @@ function isCrowdLeaderResult(result) {
     result.same >= (result.topGuesses?.[0]?.count ?? 0);
 }
 
+/** The same for an estimate: a guess that is as likely as the likeliest name. */
+const isLikeliest = result => result.score > 0 && result.score >= (result.topGuesses?.[0]?.percent ?? 0);
+
 export function buildShareText({ date, history = [], stats = null, roundSize = 8, origin } = {}) {
   const day = date || utcToday();
   const lines = [`What's My Name? (${day})`];
@@ -89,6 +93,7 @@ export function buildShareText({ date, history = [], stats = null, roundSize = 8
         if (isCrowdLeaderResult(res) || res.right) return '🟩';
         return res.score > 0 ? '🟨' : '⬛';
       }
+      if (hasEstimate(res)) return res.right || isLikeliest(res) ? '🟩' : res.score > 0 ? '🟨' : '⬛';
       return res?.right ? '🟩' : '⬛';
     }).join('');
     lines.push(grid);
@@ -105,7 +110,18 @@ export function buildShareText({ date, history = [], stats = null, roundSize = 8
     Number.isFinite(item.result.score)
   );
 
-  if (voteScored.length > 0) {
+  const estimated = guessedList.filter(item => hasEstimate(item.result));
+
+  if (estimated.length > 0) {
+    // As on the page: the average of the round, and it is called an estimate as long as part of it is one.
+    const scores = [...voteScored, ...estimated].map(item => item.result.score);
+    const avg = Math.round(scores.reduce((sum, score) => sum + score, 0) / scores.length), bestScore = Math.max(...scores);
+    lines.push(
+      `${avg < 1 ? '<1' : avg}% of players would agree with me (estimate)` +
+      `${bestScore > avg ? ` · best guess ${bestScore}%` : ''}` +
+      `${matches > 0 ? ` · ${matches} exact ${matches === 1 ? 'hit' : 'hits'}` : ''}`
+    );
+  } else if (voteScored.length > 0) {
     const avg = Math.round(voteScored.reduce((sum, item) => sum + item.result.score, 0) / voteScored.length);
     const leaderHits = voteScored.filter(item => isCrowdLeaderResult(item.result)).length;
     const bestScore = Math.max(...voteScored.map(item => item.result.score));
@@ -136,81 +152,14 @@ export function buildShareText({ date, history = [], stats = null, roundSize = 8
   return lines.join('\n');
 }
 
-function make(tagName, className = '', ...content) {
-  const el = document.createElement(tagName);
-  if (className) el.className = className;
-  el.append(...content);
-  return el;
-}
-
-export function renderStreakCard({ streakCard, streakSummary, streakDots, date, resetsAt, statsRun }) {
+/** One line after a daily round: the streak, and when the next daily round starts. */
+export function renderStreakCard({ streakCard, streakSummary, resetsAt, statsRun }) {
   const streak = readStreak();
-  const historySet = new Set(streak.history);
-  if (statsRun) historySet.add(date);
   const displayStreak = Math.max(streak.current, statsRun ? 1 : 0);
-  const nextStreak = displayStreak + 1;
   const countdown = formatCountdown(resetsAt);
 
   streakSummary.textContent = displayStreak > 0
-    ? `${displayStreak} day streak · New daily round in ${countdown}. Play tomorrow to make it ${nextStreak}.`
-    : `New daily round in ${countdown}. Play tomorrow to build a streak.`;
-
-  const dots = [];
-  let cursor = date;
-  const days = [];
-  for (let i = 0; i < 14; i++) {
-    days.unshift(cursor);
-    cursor = utcPrevDay(cursor);
-  }
-  for (const day of days) {
-    const isDone = historySet.has(day);
-    const isToday = day === date;
-    const dot = make('li', `streak-dot${isDone ? ' is-done' : ''}${isToday ? ' is-today' : ''}`);
-    dot.title = `${day}${isDone ? ' (completed)' : ''}`;
-    dot.setAttribute('aria-label', `${day}${isDone ? ' completed' : ' not played'}`);
-    dots.push(dot);
-  }
-  streakDots.replaceChildren(...dots);
+    ? `${displayStreak} day streak · New daily round in ${countdown}`
+    : `New daily round in ${countdown}`;
   streakCard.hidden = false;
-}
-
-export function renderDailyStats({ dailyStats, statsHeadline, statsSub, histogramDetails, histogramBars, stats }) {
-  if (!stats) {
-    dailyStats.hidden = true;
-    return;
-  }
-
-  if (stats.metricPoolCount > 1 && typeof stats.aheadPercent === 'number') {
-    statsHeadline.textContent = stats.metric === 'vote_share'
-      ? `Ahead of ${stats.aheadPercent}% of ${stats.metricPoolCount} scored players today`
-      : `Ahead of ${stats.aheadPercent}% of ${stats.metricPoolCount} players today`;
-  } else {
-    statsHeadline.textContent = stats.totalPlayers <= 1
-      ? 'First player today'
-      : `${stats.totalPlayers} players completed today`;
-  }
-
-  statsSub.textContent = stats.metric === 'vote_share'
-    ? `Scored across ${stats.metricPoolCount} players with human-vote consensus (${stats.totalPlayers} total completions)`
-    : `${stats.totalPlayers} ${stats.totalPlayers === 1 ? 'player' : 'players'} completed today`;
-
-  const buckets = Array.isArray(stats.buckets) ? stats.buckets : [];
-  const maxCount = Math.max(1, ...buckets.map(b => b.count || 0));
-
-  histogramBars.replaceChildren(...buckets.map(bucket => {
-    const pct = bucket.count > 0 ? Math.max(6, Math.round((bucket.count / maxCount) * 100)) : 0;
-    const fill = make('span', 'histogram-fill');
-    fill.style.setProperty('--bar-w', `${pct}%`);
-    const track = make('span', 'histogram-track', fill);
-    const labelChildren = [bucket.label];
-    if (bucket.isPlayer) {
-      labelChildren.push(' ', make('span', 'your-bar-badge', 'Your bar'));
-    }
-    const label = make('span', 'histogram-label', ...labelChildren);
-    const count = make('span', 'histogram-count', String(bucket.count));
-    return make('li', `histogram-row${bucket.isPlayer ? ' is-player' : ''}`, label, track, count);
-  }));
-
-  histogramDetails.hidden = buckets.length === 0;
-  dailyStats.hidden = false;
 }

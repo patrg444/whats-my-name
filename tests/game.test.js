@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer, request } from 'node:http';
 import { after, before, describe, test } from 'node:test';
 import { selectDailyDeck, utcToday } from '../src/daily.js';
+import { estimateGuess } from '../src/estimate.js';
 import { madeUp } from '../src/people.js';
 import { startServer } from '../src/server.js';
 import { openChrome } from './chrome.js';
@@ -10,6 +11,20 @@ import { openChrome } from './chrome.js';
 const everybody = selectDailyDeck({ people: madeUp.people, date: utcToday(), mode: 'daily', size: 8 }), [first, second, third] = everybody;
 const WRONG = 'Osmira';                                    // nobody in the game has this name
 const COMPUTER = { width: 1280, height: 800 }, PHONE = { width: 402, height: 714, touch: true };
+
+/** What the screen shows for a face of the deck until enough players have guessed it: the estimate that was saved for it. */
+function estimated(person, guess) {
+  const { score, top } = estimateGuess({ person, guess }), shown = score < 1 ? '<1%' : `${score}%`;
+  return {
+    score,
+    shown,
+    pill: `${shown} would guess ${guess}`,
+    items: top.map(({ name, percent }, index) => `${index + 1}. ${name} ${percent}%`),
+    said: top.map(({ name, percent }, index) => `${index + 1}. ${name} ${percent}%`).join(', ')
+  };
+}
+const untilVotes = minVotes => `Most likely guesses, estimated until ${minVotes} players have guessed`;
+const mean = scores => (share => (share < 1 ? '<1%' : `${share}%`))(Math.round(scores.reduce((sum, score) => sum + score, 0) / scores.length));
 
 let chrome;
 before(async () => { chrome = await openChrome(); });
@@ -82,22 +97,22 @@ const WAYS = [
 ];
 
 for (const [way, look, act] of WAYS) {
-  game(`${way} reveals real name and vote collection status in place on the nametag without AI estimates and advances cleanly when requested`, look, async (page, server) => {
+  game(`${way} reveals the real name and the likeliest names with an estimate in place on the nametag, and advances cleanly when requested`, look, async (page, server) => {
     await write(page, WRONG);
     await act(page);
     await revealed(page, 'reveal');
 
-    const firstReveal = await now(page);
+    const firstReveal = await now(page), firstLikely = estimated(first, WRONG);
     assert.equal(firstReveal.face, first.face, 'portrait stays on screen while revealing');
-    assert.equal(firstReveal.verdictPill, 'Real name revealed');
-    assert.equal(firstReveal.verdictExtra, 'First vote recorded');
+    assert.equal(firstReveal.verdictPill, firstLikely.pill, 'before there are enough votes the score is an estimate');
+    assert.equal(firstReveal.verdictExtra, 'Estimate');
     assert.equal(firstReveal.revealGuessText, `Your guess: ${WRONG}`);
     assert.equal(firstReveal.revealName, WRONG);
     assert.equal(firstReveal.revealSub, `Real name: ${first.name}`);
     assert.equal(firstReveal.revealTopHidden, false);
-    assert.equal(firstReveal.revealTopTitle, 'Crowd shares start with the next vote.');
-    assert.equal(firstReveal.revealTopListHidden, true);
-    assert.equal(firstReveal.revealTopItems.length, 0);
+    assert.equal(firstReveal.revealTopTitle, untilVotes(server.settings.estimateUntil));
+    assert.equal(firstReveal.revealTopListHidden, false);
+    assert.deepEqual(firstReveal.revealTopItems.map(({ text }) => text), firstLikely.items);
     assert.equal(/AI est\.|AI model top 5 probabilities/i.test(await page.run(() => document.body.innerText)), false);
     await assertNoSlop(page);
 
@@ -109,25 +124,26 @@ for (const [way, look, act] of WAYS) {
     const onSecond = await now(page);
     assert.equal(onSecond.typed, '');
     assert.equal(onSecond.step, `2 / ${everybody.length}`);
-    assert.equal(onSecond.tallyHidden, true, 'pre-minVotes rounds never show vote avg');
+    assert.equal(onSecond.tallyHidden, false, 'the score so far is the estimate');
+    assert.equal(await page.run(() => document.getElementById('tally').textContent), `${mean([firstLikely.score])} avg`);
     assert.equal(onSecond.hasLastEl, false, 'no #last recap strip under next portrait');
     await assertNoSlop(page);
     if (look === COMPUTER) assert.equal(await page.focused(), 'guess');
 
-    // Guess second person's real name before minVotes: must show Name match and vote progress without AI est. scalar
+    // The second person's real name: a match, and still an estimate
     await write(page, second.name);
     await act(page);
     await revealed(page, 'reveal');
-    const secondReveal = await now(page);
-    assert.equal(secondReveal.verdictPill, 'Name match');
-    assert.equal(secondReveal.verdictExtra, 'First vote recorded');
+    const secondReveal = await now(page), secondLikely = estimated(second, second.name);
+    assert.equal(await page.run(() => document.getElementById('reveal-match').checkVisibility()), true);
+    assert.equal(secondReveal.verdictPill, secondLikely.pill);
+    assert.equal(secondReveal.verdictExtra, 'Estimate');
     assert.equal(secondReveal.revealGuessText, `Your guess: ${second.name}`);
     assert.equal(secondReveal.revealName, second.name);
     assert.equal(secondReveal.revealSub, `Real name: ${second.name}`);
-    assert.equal(secondReveal.revealTopTitle, 'Crowd shares start with the next vote.');
-    assert.equal(secondReveal.revealTopListHidden, true);
-    assert.equal(secondReveal.revealTopItems.length, 0);
-    assert.equal(secondReveal.tallyHidden, true);
+    assert.equal(secondReveal.revealTopTitle, untilVotes(server.settings.estimateUntil));
+    assert.deepEqual(secondReveal.revealTopItems.map(({ text }) => text), secondLikely.items);
+    assert.equal(await page.run(() => document.getElementById('tally').textContent), `${mean([firstLikely.score, secondLikely.score])} avg`);
     assert.equal(/AI est\.|AI model top 5 probabilities/i.test(await page.run(() => document.body.innerText)), false);
     await assertNoSlop(page);
 
@@ -252,11 +268,8 @@ game('screen readers hear every landmark, control, answer reveal and next portra
   await page.enter();
   await revealed(page, 'reveal');
   const announcement = await page.run(() => document.getElementById('news').textContent);
-  assert.equal(
-    announcement,
-    `Your guess: ${WRONG}. Real name: ${first.name}. First vote recorded. Crowd shares start with the next vote.`,
-    `unexpected reveal announcement: ${announcement}`
-  );
+  const likely = estimated(first, WRONG);
+  assert.equal(announcement, `Your guess: ${WRONG}. An estimated ${likely.shown} would guess it. Real name: ${first.name}. ${untilVotes(server.settings.estimateUntil)}: ${likely.said}.`);
   assert.equal(/AI est\.|AI model top 5|Uncalibrated/i.test(announcement), false);
   await assertNoSlop(page);
   await page.click('#next');
@@ -340,7 +353,7 @@ for (const [look, press] of [[COMPUTER, 'click'], [PHONE, 'tap']]) {
   });
 }
 
-game('completing a pre-community round hides AI estimate scalars, declutters credits, shows onboarding, and Enter starts a shuffled round', COMPUTER, async (page, server) => {
+game('a finished round shows its score as an estimate, every face with its name, one button to upload, and Enter starts a shuffled round', COMPUTER, async (page, server) => {
   for (const [turn, person] of everybody.entries()) {
     if (turn === 1 || turn === 4) {
       await page.click('#skip');
@@ -355,18 +368,20 @@ game('completing a pre-community round hides AI estimate scalars, declutters cre
   }
   await page.until(() => document.getElementById('end').checkVisibility());
 
-  assert.equal(await page.run(() => document.getElementById('count').textContent), 'You guessed 6 of 8 portraits.');
-  assert.equal(await page.run(() => document.getElementById('subcount').textContent), '2 of 8 name matches · 2 skipped');
+  const played = everybody.flatMap((person, turn) => turn === 1 || turn === 4 ? [] : [estimated(person, turn === 0 || turn === 2 ? (person.alsoRight[0] || person.name) : WRONG)]);
+  assert.equal(await page.run(() => document.getElementById('count').textContent), `${mean(played.map(({ score }) => score))} of players would agree with you`);
+  assert.equal(await page.run(() => document.getElementById('subcount').textContent), 'Estimated until more players have guessed.');
   assert.equal(await page.run(() => document.querySelectorAll('#list .card').length), 8, 'all 8 portraits accounted for');
   assert.equal(await page.run(() => document.querySelectorAll('#list .card.is-skip').length), 2);
   assert.equal(await page.run(() => document.querySelectorAll('#list .card .status-chip.right').length), 2);
-  assert.equal(await page.run(() => document.querySelectorAll('#list .card .status-chip.estimate').length), 0);
+  assert.equal(await page.run(() => [...document.querySelectorAll('#list .card .status-chip.agree')].every(el => /^(<1|\d+)% \(estimate\)$/.test(el.textContent))), true);
   assert.equal(await page.run(() => [...document.querySelectorAll('#list .card:not(.is-skip) .card-name')].every(el => el.textContent.startsWith('Real name: '))), true);
   assert.equal(await page.run(() => [...document.querySelectorAll('#list .card:not(.is-skip) .card-detail')].every(el => el.textContent.startsWith('Your guess: '))), true);
   assert.equal(await page.run(() => [...document.querySelectorAll('#list .card:not(.is-skip) .credit-link')].every(el => el.textContent === 'Photo origin ↗')), true);
   const endText = await page.run(() => document.getElementById('end').innerText);
   assert.equal(/AI est\.|uncalibrated|Wikimedia Commons|cropped/i.test(endText), false, `Unexpected clutter on Round complete: ${endText}`);
-  assert.ok(endText.includes('no account signup needed'));
+  assert.equal(/you guessed|name match(es)? ·|skipped ·|round summary|no account|players today|score distribution/i.test(endText), false, `Round complete counts or explains too much: ${endText}`);
+  assert.equal(await page.run(() => document.getElementById('end-promo-card').innerText.trim()), 'Upload your photo');
   assert.equal(await page.run(() => document.querySelector('.end-foot a[href="/privacy.html"]')?.textContent.trim()), 'Privacy & photo removal');
   assert.equal(await page.run(() => document.querySelector('.end-foot a[href="/attribution.html"]')?.textContent.trim()), 'Photo attribution & licenses');
   await assertNoSlop(page);
@@ -471,8 +486,7 @@ game('below minVotes, the UI surfaces honest vote-collection progress for 0 and 
   assert.equal(rev2.tallyHidden, true);
   await page.click('#next');
   await page.until(() => document.getElementById('end').checkVisibility());
-  assert.equal(await page.run(() => document.getElementById('count').textContent), 'You guessed 2 of 2 portraits.');
-  assert.equal(await page.run(() => document.getElementById('subcount').textContent), 'First guesses recorded · crowd shares start with the next vote');
+  assert.deepEqual(await page.run(() => ['count', 'subcount'].map(id => document.getElementById(id).checkVisibility())), [false, false], 'without a score nothing stands in for it');
   assert.equal(await page.run(() => document.querySelectorAll('#list .card .status-chip').length), 0);
 }, {
   env: { MIN_VOTES: '5' },

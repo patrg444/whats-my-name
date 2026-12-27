@@ -4,7 +4,9 @@ import { test } from 'node:test';
 import { startServer } from '../src/server.js';
 import { openChrome } from './chrome.js';
 import { colours } from './measure.js';
-import { AGREED, PORTAL, REVIEW_KEY, backends, bearer, openSite, photo } from './sites.js';
+import { DatabaseSync } from 'node:sqlite';
+import { nameGender } from '../src/estimate.js';
+import { AGREED, MENS_NAMES, PORTAL, REVIEW_KEY, backends, bearer, eventually, madeUpModel, openSite, photo } from './sites.js';
 
 const OWNER = 'a'.repeat(32), SOMEBODY_ELSE = 'e'.repeat(32), PICTURE = photo('a picture ');
 const player = number => number.toString(16).padStart(32, '0');
@@ -167,32 +169,133 @@ both('no photo is taken without agreeing to the wording on the page, and what wa
 
     const plain = await sent(site), withAi = await sent(site, { aiConsent: true });
     const kept = id => site.rows('SELECT consent_version, consented_at, ai_ok, approved_at FROM photo_records WHERE id = ?', id)[0];
-    assert.deepEqual([kept(plain).consent_version, kept(plain).ai_ok, kept(withAi).ai_ok], [AGREED.consentVersion, 0, 0]);
+    assert.deepEqual([kept(plain).consent_version, kept(plain).ai_ok, kept(withAi).ai_ok], [AGREED.consentVersion, 1, 1], 'the wording covers the name estimate, whatever else is sent along');
     assert.ok(Math.abs(Date.parse(kept(plain).consented_at) - Date.now()) < 60_000);
     await site.approve(plain);
     assert.ok(Date.parse(kept(plain).approved_at) >= Date.parse(kept(plain).consented_at));
-    assert.deepEqual((await site.toCheck()).waiting.map(({ id, ai }) => [id, ai]), [[withAi, false]]);
+    assert.deepEqual((await site.toCheck()).waiting.map(({ id, ai }) => [id, ai]), [[withAi, true]]);
   } finally {
     site.close();
   }
 });
 
-both('submitted photos never call Workers AI on approval or guess even if aiConsent is sent', async backend => {
-  let asked = 0;
-  const ai = { run: async () => { asked += 1; return { response: JSON.stringify({ cohort: 'neutral', top: [{ name: 'Osmira', score: 21 }] }) }; } };
-  const site = openSite(backend, { ai });
+both('no photo is taken without the answer to woman or man, and only its reviewer gets to see the answer', async backend => {
+  const site = openSite(backend);
   try {
-    const no = await sent(site), yes = await sent(site, { aiConsent: true }), paid = await sent(site, { plan: 'single', aiConsent: true });
-    await site.pay(paid);
-    assert.equal(asked, 0, 'nothing is sent while they wait');
-    await site.approve(no);
-    assert.deepEqual([(await guess(site, no)).body.source, asked], ['unavailable', 0]);
-    await site.approve(yes);
-    assert.equal(asked, 0, 'Workers AI is never called on approval');
-    const { body } = await guess(site, yes);
-    assert.deepEqual([body.source, body.score, asked], ['unavailable', null, 0], 'community-only results below minVotes');
-    await site.reject(paid);
-    assert.equal(asked, 0);
+    for (const wrong of [undefined, null, '', 'x', 'F', 'woman', 1, true, ['f']]) {
+      for (const reply of [await draft(site, { gender: wrong }), await draft(site, { plan: 'single', gender: wrong }), await swap(site, { gender: wrong })]) {
+        assert.deepEqual([reply.status, /woman or man/.test(reply.body.error)], [400, true], JSON.stringify(wrong));
+      }
+    }
+    assert.deepEqual([site.rows('SELECT id FROM profiles'), site.rows('SELECT id FROM photo_records')], [[], []]);
+
+    const hers = await sent(site, { gender: 'f' }), his = await sent(site, { gender: 'm' });
+    assert.deepEqual(site.rows('SELECT gender FROM profiles ORDER BY created_at, rowid').map(({ gender }) => gender), ['f', 'm']);
+    assert.deepEqual((await site.toCheck()).waiting.map(({ id, gender }) => [id, gender]), [[hers, 'f'], [his, 'm']], 'the reviewer sees it before the photo goes live');
+    await site.approve(hers);
+    for (const path of ['/api/people', `/api/person/${hers}`, `/api/profile?owner=${player(5)}`]) {
+      assert.equal(JSON.stringify((await site.call(path)).body).includes('gender'), false, `${path} gives the answer away`);
+    }
+    assert.equal(JSON.stringify((await guess(site, hers)).body).includes('gender'), false);
+    await remove(site, hers);
+    assert.deepEqual(site.rows('SELECT id, gender FROM profiles'), [{ id: his, gender: 'm' }], 'the answer goes with the photo');
+  } finally {
+    site.close();
+  }
+});
+
+both('a submitted photo goes to the name model once, after it is approved, and never with its name', async backend => {
+  const model = madeUpModel();
+  const site = openSite(backend, { ai: model });
+  const stored = id => JSON.parse(site.rows('SELECT ai_priors FROM profiles WHERE id = ?', id)[0]?.ai_priors ?? 'null');
+  try {
+    const his = await sent(site), refused = await sent(site, { plan: 'single' }), unpaid = await sent(site, { plan: 'single' });
+    await site.pay(refused);
+    assert.equal(model.asked.length, 0, 'nothing is sent while photos wait');
+    await site.reject(refused);
+    assert.equal(model.asked.length, 0, 'a photo that is turned down never goes');
+
+    assert.equal((await site.approve(his)).status, 200);
+    assert.equal(await eventually(() => stored(his)?.top?.length > 0), true, 'the names are stored with the photo');
+    assert.equal(model.asked.length, 1);
+    const [{ id, input, text }] = model.asked;
+    assert.equal(id, '@cf/mistralai/mistral-small-3.1-24b-instruct');
+    assert.deepEqual(input.messages[0].content.map(part => part.type), ['image_url', 'text']);
+    assert.equal(input.messages[0].content[0].image_url.url, `data:image/jpeg;base64,${PICTURE}`, 'it gets the cropped photo');
+    assert.match(input.messages[0].content[1].text, /^This is a portrait of a man\. .* Choose only men's names, and ones that were common/, 'and what its owner answered');
+    assert.match(input.messages[0].content[1].text, /Each score is the percentage of strangers you expect to guess that name/);
+    for (const secret of ['Zebulon', 'Zeb', his, OWNER, REVIEW_KEY]) assert.equal(text.includes(secret), false, `the model must not get ${secret}`);
+
+    // What players see: only the men's names of the answer, marked as an estimate, and never the woman's name in it.
+    for (let turn = 1; turn <= 3; turn++) {
+      const { body } = await guess(site, his, turn);
+      assert.deepEqual([body.source, body.topGuessesSource, body.same, body.score], ['estimate', 'estimate', null, 0]);
+      assert.deepEqual(body.topGuesses, MENS_NAMES);
+    }
+    assert.equal((await guess(site, his, 4, 'Michael')).body.score, 15, 'a name in the list gets its share');
+    assert.equal((await guess(site, his, 5, 'Claire')).body.score, 0, "a woman's name gets nothing for a man, whatever the model said");
+    assert.equal(model.asked.length, 1, 'guesses never ask the model again once it has answered');
+    assert.equal(stored(unpaid), null, 'a photo that is not in the game has no estimate');
+
+    // The same answer for a woman's photo: the men's names in it are dropped, and common women's names fill the list.
+    const hers = await sent(site, { gender: 'f' });
+    await site.approve(hers);
+    assert.equal(await eventually(() => stored(hers)?.top?.length > 0), true);
+    assert.match(model.asked[1].input.messages[0].content[1].text, /^This is a portrait of a woman\. .* Choose only women's names, and ones that were common/);
+    const { topGuesses } = (await guess(site, hers)).body;
+    assert.deepEqual(topGuesses[0], { name: 'Claire', percent: 14, count: null });
+    assert.deepEqual([topGuesses.length, topGuesses.some(({ name }) => nameGender(name) === 'm')], [5, false], "no man's name for a woman");
+    assert.ok(topGuesses.every(({ percent }) => percent <= 14), 'a name the model did not give never ranks above one it gave');
+
+    // Its owner's results show the same estimate, until enough players have guessed.
+    const { profiles } = await dashboard(site);
+    const mine = profiles.find(({ id: one }) => one === his);
+    assert.deepEqual([mine.minVotes > mine.voters, mine.estimate.topGuesses], [true, MENS_NAMES]);
+    assert.equal(profiles.find(({ id: one }) => one === unpaid).estimate, null);
+
+    // Removing the photo deletes the names that were estimated for it.
+    await remove(site, his);
+    assert.equal(site.rows('SELECT id FROM profiles WHERE id = ?', his).length, 0);
+    assert.equal(JSON.stringify(site.rows('SELECT * FROM photo_records WHERE id = ?', his)).includes('Daniel'), false);
+  } finally {
+    site.close();
+  }
+});
+
+both('without an answer the model is asked once more and then never again, and the game goes on', async backend => {
+  const model = madeUpModel();
+  model.answer = null;
+  const site = openSite(backend, { ai: model });
+  const tries = id => JSON.parse(site.rows('SELECT ai_priors FROM profiles WHERE id = ?', id)[0]?.ai_priors ?? 'null')?.tries;
+  try {
+    const id = await sent(site);
+    assert.equal((await site.approve(id)).status, 200, 'approving never fails because of the model');
+    assert.equal(await eventually(() => model.asked.length === 1 && tries(id) === 1), true);
+    const first = (await guess(site, id, 1)).body;
+    assert.deepEqual([first.source, first.topGuesses.length, first.topGuesses.some(({ name }) => nameGender(name) === 'f')], ['estimate', 5, false], 'the usual names for men, as an estimate');
+    assert.equal(await eventually(() => model.asked.length === 2 && tries(id) === 2), true, 'one more try with the next guess');
+    for (let turn = 2; turn <= 4; turn++) await guess(site, id, turn);
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.equal(model.asked.length, 2, 'and then never again');
+    assert.equal((await dashboard(site)).profiles[0].estimate, null, "its owner's results don't show names that the model never gave");
+  } finally {
+    site.close();
+  }
+});
+
+both('a photo sent under the earlier wording never goes to the name model', async backend => {
+  const model = madeUpModel();
+  const site = openSite(backend, { ai: model });
+  try {
+    const id = await sent(site);
+    const earlier = new DatabaseSync(site.file);
+    earlier.prepare('UPDATE photo_records SET consent_version = ? WHERE id = ?').run('2026-12-26', id);
+    earlier.close();
+    await site.approve(id);
+    for (let turn = 1; turn <= 3; turn++) assert.equal((await guess(site, id, turn)).body.source, 'estimate', 'it still gets the usual names, without the model');
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.equal(model.asked.length, 0);
+    assert.equal(site.rows('SELECT ai_priors FROM profiles WHERE id = ?', id)[0].ai_priors, null);
   } finally {
     site.close();
   }
@@ -264,10 +367,10 @@ async function onPages(env, use) {
     });
     let count = 0;
     /** A photo that is waiting for approval. */
-    const waiting = ({ plan = 'free', name = 'Zebulon', alsoRight = [], ai = false, ownerToken = OWNER, subscriptionId = null } = {}) => {
+    const waiting = ({ plan = 'free', name = 'Zebulon', alsoRight = [], gender = 'm', ai = false, ownerToken = OWNER, subscriptionId = null } = {}) => {
       const id = `u_${(++count).toString(16).padStart(16, '0')}`;
       server.votes.saveConsent({ id, version: AGREED.consentVersion, ai });
-      server.votes.createProfileDraft({ id, ownerToken, name, alsoRight, plan, imageBytes: Buffer.from(shape.split(',')[1], 'base64') });
+      server.votes.createProfileDraft({ id, ownerToken, name, alsoRight, gender, plan, imageBytes: Buffer.from(shape.split(',')[1], 'base64') });
       server.votes.markPaid({ id, sessionId: 'cs_test', subscriptionId });
       return id;
     };
@@ -323,7 +426,7 @@ test('the review page opens with the key only, and approves, turns down and take
   await page.until(() => [...document.querySelectorAll('#waiting-list img')].every(image => image.naturalWidth === 800));
   assert.deepEqual([await says(page, '#waiting-title'), await says(page, '#live-title'), await says(page, '#live-list')], ['Waiting for approval (2)', 'Live now (0)', 'No submitted photos are live.']);
   const facts = await says(page, '#waiting-list .review-card');
-  for (const fact of ['Free', 'Zebulon', 'Also accepted: Zeb', "confirmed it's their own photo"]) assert.ok(facts.includes(fact), fact);
+  for (const fact of ['Free', "Men's names", 'Zebulon', 'Also accepted: Zeb', "confirmed it's their own photo"]) assert.ok(facts.includes(fact), fact);
   assert.equal(facts.includes('Wants an AI estimate') || facts.includes('No AI estimate'), false);
   assert.deepEqual(await page.run(() => [location.search, location.hash, Object.keys(localStorage)]), ['', '', []], 'the key is neither in the address nor kept for good');
   await legible(page, 'two waiting');
@@ -402,8 +505,12 @@ test("the owner's pages follow a photo from sending it to approval, or say why i
     document.getElementById('real-name').value = 'Zebulon';
   }, shape);
   await page.until(() => document.getElementById('crop-empty').hidden);
+  assert.deepEqual(await page.run(() => [...document.querySelectorAll('input[name="gender"]')].map(one => [one.value, one.checked, one.required])), [['f', false, true], ['m', false, true]], 'nothing is chosen for them');
   await press(page, '#submit-btn');
-  assert.equal(await says(page, '#form-error'), 'Please tick the first box to agree before continuing.');
+  assert.equal(await says(page, '#form-error'), 'Choose woman or man, so that your name estimate uses the right names.');
+  await press(page, 'input[name="gender"][value="m"]');
+  await press(page, '#submit-btn');
+  assert.equal(await says(page, '#form-error'), 'Please tick the box to agree before continuing.');
   await press(page, '#consent-box');
   await press(page, '#submit-btn');
   await page.until(() => document.getElementById('free-success').checkVisibility() && document.querySelector('#eval-list img')?.naturalWidth === 800);
@@ -411,7 +518,7 @@ test("the owner's pages follow a photo from sending it to approval, or say why i
   assert.match(await says(page, '#free-guess-url'), /\/guess\/u_[0-9a-f]{16}$/);
   assert.deepEqual(await labels(), [['Friend link live · Public review', 2]], 'friend link can be shared right away');
   const { waiting: [mine] } = { waiting: server.votes.photosToCheck('review') };
-  assert.deepEqual([mine.name, mine.ai], ['Zebulon', false]);
+  assert.deepEqual([mine.name, mine.gender, mine.ai], ['Zebulon', 'm', true]);
   await legible(page, 'one waiting');
 
   const results = await open(`/results/${mine.id}#key=${OWNER}`);

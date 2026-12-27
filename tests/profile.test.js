@@ -144,7 +144,7 @@ test('draft -> signed Stripe webhook payment -> approval -> priority live rotati
     assert.equal(photoRes.headers['content-type'], 'image/jpeg');
     assert.deepEqual(photoRes.buffer, SAMPLE_JPEG);
 
-    // 5. Without Workers AI bound locally (ai = null), guesses honestly report source: 'unavailable' (never hash/cohort faked) while preserving votes
+    // 5. Without Workers AI bound locally (ai = null), guesses get the usual names for the owner's answer, marked as an estimate, while preserving votes
     for (const [idx, [player, typed, expectRight]] of [[STRANGER_1, 'Daniel', false], [STRANGER_2, 'Daniel', false], [STRANGER_3, 'Pat', true]].entries()) {
       const g = await ask(server, '/api/guess', {
         method: 'POST',
@@ -154,8 +154,9 @@ test('draft -> signed Stripe webhook payment -> approval -> priority live rotati
       assert.equal(g.status, 200);
       const body = JSON.parse(g.text);
       assert.equal(body.right, expectRight, typed);
-      assert.equal(body.source, 'unavailable', typed);
-      assert.equal(body.score, null, typed);
+      assert.equal(body.source, 'estimate', typed);
+      assert.ok(Number.isInteger(body.score) && body.score >= 0 && body.score <= 99, typed);
+      assert.deepEqual([body.topGuessesSource, body.topGuesses.length, body.topGuesses.every(({ count }) => count === null)], ['estimate', 5, true], typed);
       assert.equal(body.voters, idx, typed);
       assert.equal(body.same, null, typed);
     }
@@ -224,11 +225,13 @@ test('free tier goes live once approved, needs consent, enforces max-2 cap, rank
       body: JSON.stringify({
         ownerToken: OWNER,
         name: 'Alice',
+        gender: 'f',
         plan: 'free',
         imageBase64: SAMPLE_BASE64
       })
     });
     assert.equal(noConsent.status, 400);
+    assert.match(JSON.parse(noConsent.text).error, /tick the box to agree/);
 
     // 2. First free portrait waits for approval
     const f1Res = await ask(server, '/api/profile/draft', {

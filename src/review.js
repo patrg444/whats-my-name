@@ -126,16 +126,19 @@ export function reviewStore({ all, transaction, erased = () => {} }) {
     saveConsent({ id, version, ai }) {
       all('INSERT INTO photo_records (id, consent_version, consented_at, ai_ok) VALUES (?, ?, ?, ?)', id, version, now(), Number(ai));
     },
-    aiAllowed: id => first('SELECT id FROM photo_records WHERE id = ? AND ai_ok = 1', id) !== null,
+    /** Whether a photo's owner agreed to the estimate. With `version`: only if they agreed to that wording of the agreement. */
+    aiAllowed: (id, version = null) => (version === null
+      ? first('SELECT id FROM photo_records WHERE id = ? AND ai_ok = 1', id)
+      : first('SELECT id FROM photo_records WHERE id = ? AND ai_ok = 1 AND consent_version = ?', id, version)) !== null,
 
     /** Oldest first (with quarantined items surfaced first in the review queue). `status` is 'review' for waiting/quarantined and 'active' for live. */
     photosToCheck: status => {
       const rows = status === 'review'
-        ? all(`SELECT p.id, p.name, p.also_right, p.plan, p.status, p.created_at, r.consented_at, r.ai_ok
+        ? all(`SELECT p.id, p.name, p.also_right, p.gender, p.plan, p.status, p.created_at, r.consented_at, r.ai_ok
                FROM profiles p LEFT JOIN photo_records r ON r.id = p.id
                WHERE p.status IN ('review', 'quarantined')
                ORDER BY CASE WHEN p.status = 'quarantined' THEN 0 ELSE 1 END ASC, p.created_at ASC`)
-        : all(`SELECT p.id, p.name, p.also_right, p.plan, p.status, p.created_at, r.consented_at, r.ai_ok
+        : all(`SELECT p.id, p.name, p.also_right, p.gender, p.plan, p.status, p.created_at, r.consented_at, r.ai_ok
                FROM profiles p LEFT JOIN photo_records r ON r.id = p.id
                WHERE p.status = ?
                ORDER BY p.created_at ASC`, status);
@@ -144,6 +147,7 @@ export function reviewStore({ all, transaction, erased = () => {} }) {
         face: `/api/photo/${row.id}.jpg`,
         name: row.name,
         alsoRight: JSON.parse(row.also_right || '[]'),
+        gender: row.gender === 'f' || row.gender === 'm' ? row.gender : null,   // what the sender answered, so that a wrong click is seen before the photo goes live
         plan: row.plan,
         sentAt: row.created_at,
         agreedAt: row.consented_at ?? null,

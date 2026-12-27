@@ -146,7 +146,7 @@ test('player-paced reveal stays > 2.0s, shows Name match + vote-collection statu
       server.votes.take({ ...server.settings, person: p2, player: String(idx + 1).padStart(32, 'b'), by: 'player', typed });
     }
 
-    // Guess portrait #1 exactly -> honest vote-collection status + Name match + player-paced > 2.0s (no AI probabilities)
+    // Guess portrait #1 exactly -> an estimate that is called one + Name match + player-paced > 2.0s
     await write(page, p1.name);
     await page.enter();
     await revealed(page, 'reveal');
@@ -158,9 +158,9 @@ test('player-paced reveal stays > 2.0s, shows Name match + vote-collection statu
     assert.equal(await page.run(() => document.getElementById('reveal-sub').textContent), `Real name: ${p1.name}`);
     assert.equal(await page.run(() => document.getElementById('reveal-match').hidden), false);
     assert.equal(await page.run(() => document.getElementById('reveal-match').textContent), 'Name match');
-    assert.equal(await page.run(() => document.getElementById('reveal-top-title').textContent), 'No community votes yet. Scores appear once 3 votes are collected.');
-    assert.equal(await page.run(() => document.getElementById('reveal-top-list').hidden), true);
-    assert.equal(await page.run(() => document.querySelectorAll('#reveal-top-list .top-item').length), 0);
+    assert.equal(await page.run(() => document.getElementById('reveal-top-title').textContent), 'Most likely guesses, estimated until 3 players have guessed');
+    assert.equal(await page.run(() => document.getElementById('reveal-top-list').hidden), false);
+    assert.equal(await page.run(() => document.querySelectorAll('#reveal-top-list .top-item').length), 5);
     assert.equal(await page.run(() => /AI est\.|AI model top 5 probabilities/i.test(document.body.innerText)), false);
 
     // Zoom modal: clicking #photo does NOT open modal; #zoom-btn opens, Close/backdrop/Escape close & restore focus
@@ -263,7 +263,7 @@ test('Enter during reveal activates focused #zoom-btn without advancing, Escape 
   }
 });
 
-test('#end daily suite renders share/X, 14-day streak + countdown, percentile + histogram, checklist, promo, and returning view', { timeout: 90_000 }, async () => {
+test('#end daily suite renders share/X, one line with the streak and the countdown, the upload button, and the returning view, and nothing else', { timeout: 90_000 }, async () => {
   const server = await startServer();
   const page = await chrome.open(server.url, COMPUTER);
   try {
@@ -302,34 +302,27 @@ test('#end daily suite renders share/X, 14-day streak + countdown, percentile + 
     assert.ok(decodedShare.includes('0% avg crowd match · 0/1 #1 crowd calls · 2 exact hits'));
     assert.equal(/0\/8 name matches/i.test(decodedShare), false);
 
-    // Streak card (14 dots + UTC countdown)
-    assert.equal(await page.run(() => document.querySelectorAll('#streak-dots .streak-dot').length), 14);
-    assert.equal(await page.run(() => document.querySelectorAll('#streak-dots .streak-dot.is-done.is-today').length), 1);
+    // One line: the streak and the UTC countdown
     assert.match(
       await page.run(() => document.getElementById('streak-summary').textContent),
-      /^1 day streak · New daily round in \d+h \d+m\. Play tomorrow to make it 2\.$/
+      /^1 day streak · New daily round in \d+h \d+m$/
     );
 
-    // Crowd percentile + expandable histogram
-    assert.equal(await page.run(() => document.getElementById('stats-headline').textContent), 'Ahead of 100% of 2 players today');
-    await page.click('#histogram-details summary');
-    await page.until(() => document.getElementById('histogram-details').open);
-    const playerBars = await page.run(() => [...document.querySelectorAll('#histogram-bars .histogram-row.is-player')].map(el => el.textContent));
-    assert.equal(playerBars.length, 1);
-    assert.ok(playerBars[0].includes('2/8') && playerBars[0].includes('Your bar'));
+    // The day dots, the lines about who finished today, the score chart and the mode checklist are gone
+    for (const gone of ['streak-dots', 'daily-stats', 'stats-headline', 'stats-sub', 'histogram-details', 'histogram-bars', 'promo-heading', 'mode-checklist']) {
+      assert.equal(await page.run(id => document.getElementById(id), gone), null, `#${gone} is back on Round complete`);
+    }
 
-    // Promo card present, mode checklist removed
-    assert.equal(await page.run(() => document.getElementById('mode-checklist')), null);
-    assert.equal(await page.run(() => document.getElementById('end-promo-card').checkVisibility()), true);
+    // The way to send a photo is one button, with nothing to read around it
+    assert.equal(await page.run(() => document.getElementById('end-promo-card').innerText.trim()), 'Upload your photo');
     assert.equal(await page.run(() => document.querySelector('#end-promo-card a[href="/evaluate.html"]').checkVisibility()), true);
-    assert.equal(await page.run(() => document.querySelector('#end-promo-card a[href="/evaluate.html"]').textContent), 'Upload your photo & get started →');
 
     // Returning completed player lands straight on #end
     await page.go(server.url);
     await page.until(() => document.getElementById('end').checkVisibility());
     assert.equal(await page.run(() => document.getElementById('play').hidden), true);
     assert.equal(await page.run(() => document.getElementById('again-words').textContent), 'Play again');
-    assert.equal(await page.run(() => document.getElementById('stats-headline').textContent), 'Ahead of 100% of 2 players today');
+    assert.match(await page.run(() => document.getElementById('streak-summary').textContent), /^1 day streak · New daily round in /);
 
     // Clicking Play again starts a replay round
     await page.click('#again');

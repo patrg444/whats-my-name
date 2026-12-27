@@ -1,4 +1,5 @@
 // Dedicated friend-share guessing page (/guess/:id).
+import { countOf, hasEstimate, listOf, listTitle, othersSoFar, percentOf, putTitle, spokenCount } from '/estimate.js';
 import { isName } from '/names.js';
 import { typeInto } from '/typing.js';
 
@@ -9,7 +10,7 @@ const tag = $('tag'), field = $('guess'), guessWrap = $('guess-wrap');
 const note = $('note'), helloBand = $('hello-band'), verdictBand = $('verdict-band');
 const verdictPill = $('verdict-pill'), verdictExtra = $('verdict-extra');
 const reveal = $('reveal'), revealMatch = $('reveal-match'), revealName = $('reveal-name'), revealSub = $('reveal-sub'), revealTop = $('reveal-top');
-const revealTopTitle = $('reveal-top-title'), revealTopList = $('reveal-top-list');
+const revealTopTitle = $('reveal-top-title'), revealTopList = $('reveal-top-list'), revealSoFar = $('reveal-so-far');
 const guessRow = $('guess-row'), next = $('next'), nextWords = $('next-words'), ctas = $('guess-ctas'), news = $('news');
 const reportBox = $('report-box'), reportToggle = $('report-toggle'), reportPanel = $('report-panel');
 const reportReason = $('report-reason'), reportError = $('report-error');
@@ -64,7 +65,7 @@ function resolveResultSource(result) {
     result.voters > 0 &&
     Number.isFinite(result.same)
   ) return 'votes';
-  return 'unavailable';
+  return hasEstimate(result) ? 'estimate' : 'unavailable';
 }
 
 function make(tagName, className = '', ...content) {
@@ -77,33 +78,32 @@ function make(tagName, className = '', ...content) {
 const voteWord = count => (count === 1 ? 'vote' : 'votes');
 
 function renderTopGuesses(result, hasProgress) {
-  const topList = Array.isArray(result?.topGuesses) ? result.topGuesses.slice(0, 5) : [];
-  const topSource = result?.topGuessesSource;
-  if (topList.length > 0 && topSource === 'votes') {
-    const titleText = `Top 5 community guesses (${result.voters} ${voteWord(result.voters)})`;
-    revealTopTitle.textContent = titleText;
+  const topList = listOf(result), others = othersSoFar(result);
+  revealSoFar.textContent = others;
+  revealSoFar.hidden = !others;
+  if (topList.length) {
+    const titleText = listTitle(result);
+    putTitle(revealTopTitle, result);
     const items = topList.map((item, idx) => {
       const rank = make('span', 'top-rank', `${idx + 1}.`);
       const topName = make('span', 'top-name', item.name);
-      const countVal = Number.isFinite(item.count) ? item.count : 0;
       const pctVal = Math.max(0, Math.min(100, Number(item.percent) || 0));
-      const meta = make('span', 'top-meta', `(${countVal})`);
+      const meta = make('span', 'top-meta', countOf(item));
       const rowHead = make('span', 'top-row-head', rank, ' ', topName, ' ', meta);
       const fill = make('span', 'top-bar-fill');
       fill.style.setProperty('--bar-w', `${pctVal}%`);
       const bar = make('span', 'top-bar-track', fill);
       bar.setAttribute('aria-hidden', 'true');
       const li = make('li', `top-item${idx === 0 ? ' is-leader' : ''}`, rowHead, bar);
-      const guessWord = countVal === 1 ? 'guess' : 'guesses';
-      li.setAttribute('aria-label', `${idx + 1}. ${item.name}, ${countVal} ${guessWord}, ${item.percent}%`);
+      li.setAttribute('aria-label', `${idx + 1}. ${item.name}, ${spokenCount(item)}`);
       return li;
     });
     revealTopList.replaceChildren(...items);
     revealTopList.hidden = false;
     revealTop.hidden = false;
 
-    const spokenTop = topList.map((item, idx) => `${idx + 1}. ${item.name} (${item.count ?? 0})`).join(', ');
-    return `${titleText}: ${spokenTop}.`;
+    const spokenTop = topList.map((item, idx) => `${idx + 1}. ${item.name} ${countOf(item)}`).join(', ');
+    return `${titleText}: ${spokenTop}.${others ? ` ${others}.` : ''}`;
   }
 
   let statusText = 'Community guesses are still being collected.';
@@ -175,6 +175,9 @@ function showReveal(result) {
   if (source === 'votes') {
     verdictPill.textContent = `${result.score}% guessed ${guess}`;
     verdictExtra.textContent = `${result.same}/${result.voters} ${voteWord(result.voters)}`;
+  } else if (source === 'estimate') {
+    verdictPill.textContent = `${percentOf(result)} would guess ${guess}`;
+    verdictExtra.textContent = 'Estimate';
   } else {
     verdictPill.textContent = result?.right ? 'Name match' : 'Real name revealed';
     verdictExtra.textContent = hasProgress
@@ -195,6 +198,8 @@ function showReveal(result) {
   let baseNews;
   if (source === 'votes') {
     baseNews = `Your guess: ${guess}. ${result.score}% of ${result.voters} community ${voteWord(result.voters)} (${result.same} of ${result.voters}). Real name: ${name}.`;
+  } else if (source === 'estimate') {
+    baseNews = `Your guess: ${guess}. An estimated ${percentOf(result)} would guess it. Real name: ${name}.`;
   } else if (hasProgress && result.minVotes === 1) {
     baseNews = `Your guess: ${guess}. Real name: ${name}. First vote recorded.`;
   } else {

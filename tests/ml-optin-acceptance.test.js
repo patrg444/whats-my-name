@@ -11,7 +11,9 @@ import { ML_CONSENT_VERSION, sha256Hex } from '../src/evaluation.js';
 import { openVotes } from '../src/votes.js';
 import { openDurableVotes } from '../src/worker.js';
 import { exportConsentedSnapshot } from '../tools/export-consented-calibration.js';
-import { AGREED, backends, openSite, photo } from './sites.js';
+import { estimateGuess } from '../src/estimate.js';
+import { madeUp } from '../src/people.js';
+import { AGREED, MENS_NAMES, backends, eventually, madeUpModel, openSite, photo } from './sites.js';
 
 const ROOT = new URL('..', import.meta.url);
 
@@ -62,6 +64,7 @@ async function submitDraft(site, {
   mark = 'portrait-marker-secret',
   consent = AGREED.consent,
   consentVersion = AGREED.consentVersion,
+  gender = AGREED.gender,
   aiConsent = false,
   mlConsent
 } = {}) {
@@ -69,6 +72,7 @@ async function submitDraft(site, {
     ownerToken,
     name,
     alsoRight,
+    gender,
     plan,
     imageBase64: photo(mark),
     consent,
@@ -487,42 +491,41 @@ test('zero U+2014 em dashes across SPEC-designated site files and pure-JS sha256
   assert.equal(sha256Hex('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
 });
 
-both('community-votes-only scoring below and at minVotes with zero Workers AI invocation on draft, approve, or guess', async backend => {
-  let aiCalls = 0;
-  const ai = {
-    run: async () => {
-      aiCalls += 1;
-      return { response: JSON.stringify({ cohort: 'neutral', top: [{ name: 'Osmira', score: 35 }] }) };
-    }
-  };
-  const site = openSite(backend, { env: { MIN_VOTES: '20' }, ai });
+both('below minVotes a result is an estimate, from minVotes on only votes count, and an approved photo goes to the name model once', async backend => {
+  const model = madeUpModel();
+  const site = openSite(backend, { env: { MIN_VOTES: '20' }, ai: model });
   try {
-    // 1. Curated portrait with stored aiPriors returns source: unavailable below minVotes (0/20 and 1/20)
+    // 1. A face of the deck below minVotes (0/20): the estimate that was saved ahead of time, marked as one, with no counts
+    const likely = estimateGuess({ person: madeUp.people.find(({ id }) => id === 'c01'), guess: 'Jonathan' });
     const curated0 = await site.call('/api/guess', { person: 'c01', player: hexToken('4'), guess: 'Jonathan' });
     assert.equal(curated0.status, 200);
     assert.deepEqual(curated0.body, {
       guess: 'Jonathan',
       name: curated0.body.name,
       right: curated0.body.right,
-      score: null,
-      source: 'unavailable',
+      score: likely.score,
+      source: 'estimate',
       voters: 0,
       minVotes: 20,
       same: null,
-      topGuesses: [],
-      topGuessesSource: 'unavailable',
+      topGuesses: likely.top,
+      topGuessesSource: 'estimate',
       ...(curated0.body.credit ? { credit: curated0.body.credit } : {})
     });
     assert.equal('calibrated' in curated0.body, false);
+    assert.equal(model.asked.length, 0, 'a face of the deck never goes to the model');
 
-    // 2. Submitted portrait with aiConsent: true still records ai_ok = 0, never invokes Workers AI on draft/approve/guess
+    // 2. A submitted photo: nothing goes to the model when it is sent, one request once it is approved, and the unbundled ML choice changes nothing about that
     const draft = await submitDraft(site, { ownerToken: OWNER_A, name: 'Rowan', aiConsent: true, mlConsent: true });
     assert.equal(draft.status, 201);
-    assert.equal(site.rows('SELECT ai_ok FROM photo_records WHERE id = ?', draft.body.id)[0].ai_ok, 0);
+    assert.equal(site.rows('SELECT ai_ok FROM photo_records WHERE id = ?', draft.body.id)[0].ai_ok, 1, 'the agreement covers the name estimate');
+    assert.equal(model.asked.length, 0);
     assert.equal((await site.approve(draft.body.id)).status, 200);
-    assert.equal(aiCalls, 0);
+    assert.equal(await eventually(() => (site.rows('SELECT ai_priors FROM profiles WHERE id = ?', draft.body.id)[0].ai_priors ?? '').includes('Daniel')), true);
+    assert.equal(model.asked.length, 1);
+    for (const secret of ['Rowan', 'Zeb', draft.body.id, OWNER_A]) assert.equal(model.asked[0].text.includes(secret), false, `the model must not get ${secret}`);
 
-    // Collect 19 human guesses below minVotes=20: every response stays unavailable with empty topGuesses
+    // Collect 19 human guesses below minVotes=20: every response is the estimate, with the model's names of the owner's gender
     const seededNames = [
       'Clara', 'Clara', 'Clara', 'Clara', 'Clara',
       'Liam', 'Liam', 'Liam', 'Liam',
@@ -536,21 +539,21 @@ both('community-votes-only scoring below and at minVotes with zero Workers AI in
       const pToken = (i + 10).toString(16).padStart(32, '0');
       const g = await site.call('/api/guess', { person: draft.body.id, player: pToken, guess: seededNames[i] });
       assert.equal(g.status, 200);
-      assert.equal(g.body.source, 'unavailable');
-      assert.equal(g.body.score, null);
+      assert.equal(g.body.source, 'estimate');
+      assert.ok(Number.isInteger(g.body.score) && g.body.score >= 0 && g.body.score <= 6, `${seededNames[i]} is not in the list, so it never gets more than the last name in it`);
       assert.equal(g.body.same, null);
       assert.equal(g.body.voters, i);
       assert.equal(g.body.minVotes, 20);
-      assert.deepEqual(g.body.topGuesses, []);
-      assert.equal(g.body.topGuessesSource, 'unavailable');
+      assert.deepEqual(g.body.topGuesses, MENS_NAMES);
+      assert.equal(g.body.topGuessesSource, 'estimate');
       assert.equal('calibrated' in g.body, false);
     }
-    assert.equal(aiCalls, 0, 'Workers AI must never be invoked');
+    assert.equal(model.asked.length, 1, 'the model is asked once');
 
     // 20th distinct player vote (actually 21st request sees 20 prior votes -> minVotes=20 reached!)
     const g20 = await site.call('/api/guess', { person: draft.body.id, player: hexToken('5'), guess: 'Sora' });
     assert.equal(g20.status, 200);
-    assert.equal(g20.body.source, 'unavailable', '20th voter saw 19 prior votes (< 20)');
+    assert.equal(g20.body.source, 'estimate', '20th voter saw 19 prior votes (< 20)');
 
     const g21 = await site.call('/api/guess', { person: draft.body.id, player: hexToken('6'), guess: 'Clara' });
     assert.equal(g21.status, 200);
@@ -566,7 +569,7 @@ both('community-votes-only scoring below and at minVotes with zero Workers AI in
       { name: 'Noah', percent: 15, count: 3 },
       { name: 'Lucas', percent: 10, count: 2 }
     ]);
-    assert.equal(aiCalls, 0);
+    assert.equal(model.asked.length, 1);
   } finally {
     site.close();
   }

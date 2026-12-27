@@ -65,6 +65,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     workerJs: readFileSync(new URL('src/worker.js', root), 'utf8'),
     gameJs: readFileSync(new URL('game.js', site), 'utf8')
   });
+  // The names a result shows until enough players have guessed: saved for every face, and only names of its own gender.
+  const { FILE, modelAnswers, problems } = await import('./build-estimates.js');
+  wrong.push(...problems({ people: madeUp.people, saved: JSON.parse(readFileSync(FILE, 'utf8')), answers: modelAnswers() }));
   if (look.length) console.log(`Worth a look:\n${look.map(line => `- ${line}`).join('\n')}\n`);
   console.log(wrong.length ? `Not ready to go live:\n${wrong.map(line => `- ${line}`).join('\n')}` : 'Nothing made up or unfinished was found.');
   process.exitCode = wrong.length ? 1 : 0;
