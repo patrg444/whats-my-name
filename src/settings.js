@@ -5,7 +5,7 @@ export function readSettings(env = {}) {
     if (!choices.includes(value)) throw new Error(`${name} has to be ${choices.join(' or ')}.`);
     return value;
   };
-  const minVotes = env.MIN_VOTES || '20';
+  const minVotes = env.MIN_VOTES || '1';
   if (!/^[1-9]\d{0,5}$/.test(minVotes)) throw new Error('MIN_VOTES has to be a whole number, 1 or more.');
   return {
     minVotes: Number(minVotes),
@@ -18,6 +18,7 @@ export function readSettings(env = {}) {
     stripePortalUrl: /^https:\/\//.test(env.STRIPE_PORTAL_LINK ?? '') ? env.STRIPE_PORTAL_LINK : '',
     stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET || '',
     // Opens /review.html, where submitted photos are approved. Without one that is hard to guess, no photos are taken at all.
-    reviewKey: (env.REVIEW_KEY ?? '').length >= 20 ? env.REVIEW_KEY : ''
+    reviewKey: (env.REVIEW_KEY ?? '').length >= 20 ? env.REVIEW_KEY : '',
+    reviewWebhookUrl: /^https?:\/\//.test(env.REVIEW_WEBHOOK_URL ?? '') ? env.REVIEW_WEBHOOK_URL : ''
   };
 }

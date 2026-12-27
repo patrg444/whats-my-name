@@ -90,12 +90,12 @@ for (const [way, look, act] of WAYS) {
     const firstReveal = await now(page);
     assert.equal(firstReveal.face, first.face, 'portrait stays on screen while revealing');
     assert.equal(firstReveal.verdictPill, 'Real name revealed');
-    assert.equal(firstReveal.verdictExtra, `0/${server.settings.minVotes} community votes`);
+    assert.equal(firstReveal.verdictExtra, 'First vote recorded');
     assert.equal(firstReveal.revealGuessText, `Your guess: ${WRONG}`);
     assert.equal(firstReveal.revealName, WRONG);
     assert.equal(firstReveal.revealSub, `Real name: ${first.name}`);
     assert.equal(firstReveal.revealTopHidden, false);
-    assert.equal(firstReveal.revealTopTitle, `No community votes yet. Scores appear once ${server.settings.minVotes} votes are collected.`);
+    assert.equal(firstReveal.revealTopTitle, 'Crowd shares start with the next vote.');
     assert.equal(firstReveal.revealTopListHidden, true);
     assert.equal(firstReveal.revealTopItems.length, 0);
     assert.equal(/AI est\.|AI model top 5 probabilities/i.test(await page.run(() => document.body.innerText)), false);
@@ -120,11 +120,11 @@ for (const [way, look, act] of WAYS) {
     await revealed(page, 'reveal');
     const secondReveal = await now(page);
     assert.equal(secondReveal.verdictPill, 'Name match');
-    assert.equal(secondReveal.verdictExtra, `0/${server.settings.minVotes} community votes`);
+    assert.equal(secondReveal.verdictExtra, 'First vote recorded');
     assert.equal(secondReveal.revealGuessText, `Your guess: ${second.name}`);
     assert.equal(secondReveal.revealName, second.name);
     assert.equal(secondReveal.revealSub, `Real name: ${second.name}`);
-    assert.equal(secondReveal.revealTopTitle, `No community votes yet. Scores appear once ${server.settings.minVotes} votes are collected.`);
+    assert.equal(secondReveal.revealTopTitle, 'Crowd shares start with the next vote.');
     assert.equal(secondReveal.revealTopListHidden, true);
     assert.equal(secondReveal.revealTopItems.length, 0);
     assert.equal(secondReveal.tallyHidden, true);
@@ -252,8 +252,9 @@ game('screen readers hear every landmark, control, answer reveal and next portra
   await page.enter();
   await revealed(page, 'reveal');
   const announcement = await page.run(() => document.getElementById('news').textContent);
-  assert.ok(
-    announcement.startsWith(`Your guess: ${WRONG}. Real name: ${first.name}. 0 of ${server.settings.minVotes} community votes collected. No community votes yet. Scores appear once ${server.settings.minVotes} votes are collected.`),
+  assert.equal(
+    announcement,
+    `Your guess: ${WRONG}. Real name: ${first.name}. First vote recorded. Crowd shares start with the next vote.`,
     `unexpected reveal announcement: ${announcement}`
   );
   assert.equal(/AI est\.|AI model top 5|Uncalibrated/i.test(announcement), false);
@@ -370,6 +371,10 @@ game('completing a pre-community round hides AI estimate scalars, declutters cre
   assert.equal(await page.run(() => document.querySelector('.end-foot a[href="/attribution.html"]')?.textContent.trim()), 'Photo attribution & licenses');
   await assertNoSlop(page);
 
+  const completeReq = page.sent.find(({ path }) => path === '/api/daily/complete');
+  assert.ok(completeReq, 'POST /api/daily/complete should be sent on daily completion');
+  assert.deepEqual(JSON.parse(completeReq.body).ids, everybody.map(p => p.id));
+
   // Seamless Enter key on Round complete starts a clean shuffled round
   await page.wait(160);
   await page.enter();
@@ -467,10 +472,96 @@ game('below minVotes, the UI surfaces honest vote-collection progress for 0 and 
   await page.click('#next');
   await page.until(() => document.getElementById('end').checkVisibility());
   assert.equal(await page.run(() => document.getElementById('count').textContent), 'You guessed 2 of 2 portraits.');
-  assert.equal(await page.run(() => document.getElementById('subcount').textContent), '0 of 2 name matches');
+  assert.equal(await page.run(() => document.getElementById('subcount').textContent), 'First guesses recorded · crowd shares start with the next vote');
   assert.equal(await page.run(() => document.querySelectorAll('#list .card .status-chip').length), 0);
 }, {
   env: { MIN_VOTES: '5' },
+  deck: {
+    sample: true,
+    people: noModelPeople
+  }
+});
+
+game('default MIN_VOTES = 1 shows singular 1-vote reveal, #1 crowd badge, non-discouraging #end copy, and returning #end without 0 of N matches', COMPUTER, async (page, server) => {
+  // Seed 1 prior vote on portrait #1 only; portrait #2 stays at 0 votes.
+  server.votes.take({ ...server.settings, person: noModelPeople[0], player: 'f'.repeat(32), by: 'player', typed: 'Dunvel' });
+
+  // Portrait #1 (2nd voter at MIN_VOTES = 1): singular "vote" copy & #1 crowd call
+  const shownFace = (await now(page)).face;
+  const firstPerson = [noModelPeople[0], noModelPeople[1]].find(p => p.face === shownFace);
+  const secondPerson = [noModelPeople[0], noModelPeople[1]].find(p => p.id !== firstPerson.id);
+
+  await write(page, firstPerson.id === noModelPeople[0].id ? 'Dunvel' : 'Osmira');
+  await page.enter();
+  await revealed(page, 'reveal');
+  const revA = await now(page);
+  if (firstPerson.id === noModelPeople[0].id) {
+    assert.equal(revA.verdictPill, '100% guessed Dunvel');
+    assert.equal(revA.verdictExtra, '1/1 vote');
+    assert.equal(revA.revealTopTitle, 'Top 5 community guesses (1 vote)');
+    assert.equal(
+      await page.run(() => document.getElementById('news').textContent),
+      `Your guess: Dunvel. 100% of 1 community vote (1 of 1). Real name: ${firstPerson.name}. Top 5 community guesses (1 vote): 1. Dunvel (1).`
+    );
+  }
+  await page.click('#next');
+  await upNow(page, secondPerson);
+
+  await write(page, secondPerson.id === noModelPeople[0].id ? 'Dunvel' : 'Osmira');
+  await page.enter();
+  await revealed(page, 'reveal');
+  if (secondPerson.id === noModelPeople[0].id) {
+    const revB = await now(page);
+    assert.equal(revB.verdictPill, '100% guessed Dunvel');
+    assert.equal(revB.verdictExtra, '1/1 vote');
+    assert.equal(revB.revealTopTitle, 'Top 5 community guesses (1 vote)');
+    assert.equal(
+      await page.run(() => document.getElementById('news').textContent),
+      `Your guess: Dunvel. 100% of 1 community vote (1 of 1). Real name: ${secondPerson.name}. Top 5 community guesses (1 vote): 1. Dunvel (1).`
+    );
+  }
+  await page.click('#next');
+  await page.until(() => document.getElementById('end').checkVisibility());
+
+  assert.equal(await page.run(() => document.getElementById('count').textContent), '100% avg community agreement');
+  assert.equal(await page.run(() => document.getElementById('subcount').textContent), '1 of 1 #1 crowd call · 2 guessed');
+  assert.equal(await page.run(() => document.querySelector('#list .status-chip.agree')?.textContent), '#1 crowd · 100% (1/1)');
+  assert.equal(/0 of \d+ name match/i.test(await page.run(() => document.getElementById('end').innerText)), false);
+
+  const completeReq = page.sent.find(({ path }) => path === '/api/daily/complete');
+  assert.ok(completeReq);
+  assert.deepEqual(JSON.parse(completeReq.body).ids, [firstPerson.id, secondPerson.id]);
+
+  // Returning daily end also never shows 0 of N name matches
+  await page.go(server.url);
+  await page.until(() => document.getElementById('end').checkVisibility());
+  assert.equal(await page.run(() => document.getElementById('count').textContent), '100% avg community agreement');
+  assert.equal(await page.run(() => document.getElementById('subcount').textContent), '2 of 2 guessed');
+  assert.equal(/0 of \d+ name match/i.test(await page.run(() => document.getElementById('end').innerText)), false);
+}, {
+  deck: {
+    sample: true,
+    people: noModelPeople
+  }
+});
+
+game('pre-community round with zero exact matches avoids 0 of N name matches copy', COMPUTER, async (page) => {
+  for (let i = 0; i < 2; i++) {
+    await write(page, 'Osmira');
+    await page.enter();
+    await revealed(page, 'reveal');
+    await page.click('#next');
+    if (i === 0) await page.until(() => document.getElementById('step').textContent === '2 / 2');
+  }
+  await page.until(() => document.getElementById('end').checkVisibility());
+  assert.equal(await page.run(() => document.getElementById('count').textContent), 'You guessed 2 of 2 portraits.');
+  assert.equal(await page.run(() => document.getElementById('subcount').textContent), 'First guesses recorded · crowd shares start with the next vote');
+
+  await page.go(await page.run(() => location.origin));
+  await page.until(() => document.getElementById('end').checkVisibility());
+  assert.equal(await page.run(() => document.getElementById('count').textContent), 'You guessed 2 of 2 portraits.');
+  assert.equal(await page.run(() => document.getElementById('subcount').textContent), 'First guesses recorded today · Press Play again for more faces.');
+}, {
   deck: {
     sample: true,
     people: noModelPeople

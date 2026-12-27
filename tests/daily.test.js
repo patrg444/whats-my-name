@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, test } from 'node:test';
+import { buildShareText } from '../public/daily-ui.js';
 import { selectDailyDeck, utcToday } from '../src/daily.js';
 import { madeUp } from '../src/people.js';
 import { startServer } from '../src/server.js';
@@ -296,7 +297,10 @@ test('#end daily suite renders share/X, 14-day streak + countdown, percentile + 
     assert.equal(await page.run(() => document.getElementById('share-toast').textContent), 'Copied!');
     const xHref = await page.run(() => document.getElementById('share-x').getAttribute('href'));
     assert.ok(xHref.startsWith('https://x.com/intent/tweet?text='));
-    assert.ok(decodeURIComponent(xHref).includes(`What's My Name? (${today})`));
+    const decodedShare = decodeURIComponent(xHref.split('text=')[1]);
+    assert.ok(decodedShare.includes(`What's My Name? (${today})`));
+    assert.ok(decodedShare.includes('0% avg crowd match · 0/1 #1 crowd calls · 2 exact hits'));
+    assert.equal(/0\/8 name matches/i.test(decodedShare), false);
 
     // Streak card (14 dots + UTC countdown)
     assert.equal(await page.run(() => document.querySelectorAll('#streak-dots .streak-dot').length), 14);
@@ -416,4 +420,76 @@ test('src/worker.js Game DO SQLite parity matches Node server for topGuesses, co
     close();
     await server.close();
   }
+});
+
+test('buildShareText optimizes for crowd consensus, #1 calls, best %, zero spoilers, and never prints 0/N name matches', () => {
+  // 1. Vote-scored turns with 0 exact hits -> never prints 0/N name matches; uses #1 crowd calls & best %
+  const voteScoredText = buildShareText({
+    date: '2026-12-27',
+    history: [
+      { skipped: false, result: { source: 'votes', score: 67, same: 2, voters: 3, right: false, guess: 'SecretGuessA', name: 'SecretRealA', topGuesses: [{ name: 'SecretGuessA', count: 2 }] } },
+      { skipped: false, result: { source: 'votes', score: 25, same: 1, voters: 4, right: false, guess: 'SecretGuessB', name: 'SecretRealB', topGuesses: [{ name: 'LeaderName', count: 3 }] } },
+      { skipped: false, result: { source: 'votes', score: 0, same: 0, voters: 2, right: false, guess: 'SecretGuessC', name: 'SecretRealC', topGuesses: [{ name: 'LeaderName', count: 2 }] } },
+      { skipped: true },
+      { skipped: false, result: { source: 'unavailable', right: false, guess: 'SecretGuessD', name: 'SecretRealD' } }
+    ],
+    stats: { roundSize: 5, aheadPercent: 75, metricPoolCount: 4, run: { guessedCount: 4, rightCount: 0, avgVoteShare: 31 } }
+  });
+  assert.deepEqual(voteScoredText.split('\n'), [
+    "What's My Name? (2026-12-27)",
+    '🟩🟨⬛⬜⬛',
+    '31% avg crowd match · 1/3 #1 crowd call · best 67%',
+    'Ahead of 75% of 4 players today',
+    'https://namemyface.com'
+  ]);
+  for (const secret of ['SecretGuessA', 'SecretRealA', 'SecretGuessB', 'SecretRealB', 'SecretGuessC', 'SecretRealC', 'SecretGuessD', 'SecretRealD', 'LeaderName']) {
+    assert.equal(voteScoredText.includes(secret), false, `share text leaked ${secret}`);
+  }
+  assert.equal(/name match/i.test(voteScoredText), false);
+
+  // 2. Vote-scored turns with plural #1 crowd calls and 1 exact hit + custom origin
+  const pluralLeaderText = buildShareText({
+    date: '2026-12-27',
+    origin: 'https://custom.example',
+    history: [
+      { skipped: false, result: { source: 'votes', score: 100, same: 2, voters: 2, right: true, topGuesses: [{ name: 'Alex', count: 2 }] } },
+      { skipped: false, result: { source: 'votes', score: 50, same: 2, voters: 4, right: false, topGuesses: [{ name: 'Sam', count: 2 }] } }
+    ],
+    stats: { roundSize: 2, aheadPercent: 100, metricPoolCount: 1, run: { guessedCount: 2, rightCount: 1 } }
+  });
+  assert.deepEqual(pluralLeaderText.split('\n'), [
+    "What's My Name? (2026-12-27)",
+    '🟩🟩',
+    '75% avg crowd match · 2/2 #1 crowd calls · best 100% · 1 exact hit',
+    'https://custom.example'
+  ]);
+
+  // 3. Returning player view (no per-turn history, stats.run.avgVoteShare present, 0 exact matches)
+  const returningScoredText = buildShareText({
+    date: '2026-12-27',
+    history: [],
+    stats: { roundSize: 8, aheadPercent: 60, metricPoolCount: 5, run: { guessedCount: 7, rightCount: 0, avgVoteShare: 48 } }
+  });
+  assert.deepEqual(returningScoredText.split('\n'), [
+    "What's My Name? (2026-12-27)",
+    '48% avg crowd match · 7/8 guessed',
+    'Ahead of 60% of 5 players today',
+    'https://namemyface.com'
+  ]);
+
+  // 4. Cold-start / zero prior votes with 0 exact matches -> never prints 0/N name matches
+  const coldStartText = buildShareText({
+    date: '2026-12-27',
+    history: [
+      { skipped: false, result: { source: 'unavailable', right: false } },
+      { skipped: true }
+    ],
+    stats: { roundSize: 8, run: { guessedCount: 1, rightCount: 0, avgVoteShare: null } }
+  });
+  assert.deepEqual(coldStartText.split('\n'), [
+    "What's My Name? (2026-12-27)",
+    '⬛⬜',
+    '1/8 portraits guessed',
+    'https://namemyface.com'
+  ]);
 });

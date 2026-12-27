@@ -3,9 +3,10 @@
 /** The words and the colour for each stage a photo can be in. */
 export const STAGES = {
   active: { label: '● Live in rotation', tone: 'right' },
-  review: { label: 'Waiting for approval', tone: 'agree' },
+  review: { label: 'Friend link live · Public review', tone: 'agree' },
   pending: { label: 'Awaiting Stripe checkout', tone: 'agree' },
-  paused: { label: 'Paused', tone: 'skip' }
+  paused: { label: 'Paused', tone: 'skip' },
+  quarantined: { label: 'Paused for review', tone: 'skip' }
 };
 
 /** Loads a photo with its owner's key or the review key, because nobody else can open one that isn't live. */

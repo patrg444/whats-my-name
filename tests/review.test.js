@@ -31,25 +31,34 @@ async function seen(site, id) {
   };
 }
 const HIDDEN = { decks: [false, false], link: 404, guess: 404, photo: 404 };
-const SHOWN = { decks: [true, false], link: 200, guess: 200, photo: 200 };
+const UNLISTED = { decks: [false, false], link: 200, guess: 200, photo: 200 };
+const SHOWN = { decks: [true, true], link: 200, guess: 200, photo: 200 };
 
-both('free, paid and swapped photos all stay hidden until they are approved', async backend => {
+both('unlisted friend links work while in review, while public decks strictly require human approval', async backend => {
   const site = openSite(backend);
   try {
     const free = await sent(site), paid = await sent(site, { plan: 'single' }), first = await sent(site, { plan: 'monthly' });
     assert.deepEqual((await site.toCheck()).waiting.map(one => one.id), [free], 'the others are not paid for yet');
+    for (const id of [paid, first]) assert.deepEqual(await seen(site, id), HIDDEN, 'pending photos stay completely hidden');
     await site.pay(paid);
     await site.pay(first, 'sub_1');
     assert.deepEqual((await dashboard(site)).profiles.map(one => one.status), ['review', 'review', 'review']);
     for (const id of [free, paid, first]) {
-      assert.deepEqual(await seen(site, id), HIDDEN);
+      assert.deepEqual(await seen(site, id), UNLISTED);
+      const personRes = await site.call(`/api/person/${id}`);
+      assert.equal(personRes.headers.get('X-Robots-Tag'), 'noindex');
+      assert.equal(personRes.headers.get('Cache-Control'), 'no-store');
+      assert.equal(personRes.body.unlisted, true);
+      const photoRes = await site.call(`/api/photo/${id}.jpg`);
+      assert.equal(photoRes.headers.get('X-Robots-Tag'), 'noindex');
+      assert.equal(photoRes.headers.get('Cache-Control'), 'no-store');
       assert.equal((await site.approve(id)).status, 200);
       assert.deepEqual(await seen(site, id), SHOWN);
       assert.equal((await site.approve(id)).status, 404, 'it is no longer waiting');
     }
 
     const { body: { id: second } } = await swap(site);
-    assert.deepEqual([await seen(site, second), await seen(site, first)], [HIDDEN, SHOWN], 'the photo that is live stays live until the next one is approved');
+    assert.deepEqual([await seen(site, second), await seen(site, first)], [UNLISTED, SHOWN], 'the photo that is live stays live until the next one is approved');
     const again = await swap(site);
     assert.deepEqual([again.status, /still waiting/.test(again.body.error)], [409, true]);
     await site.approve(second);
@@ -57,6 +66,7 @@ both('free, paid and swapped photos all stay hidden until they are approved', as
 
     const { body: { id: third } } = await swap(site);
     await site.endSubscription('sub_1');
+    assert.deepEqual(await seen(site, third), HIDDEN, 'a cancelled pass pauses its waiting photo too');
     assert.equal((await site.approve(third)).status, 404, 'a cancelled pass puts nothing new live');
     assert.deepEqual(site.rows('SELECT person FROM guesses WHERE person = ?', third), []);
   } finally {
@@ -64,17 +74,19 @@ both('free, paid and swapped photos all stay hidden until they are approved', as
   }
 });
 
-both('until a photo is live only its owner and the reviewer can open it', async backend => {
+both('pending and quarantined photos stay restricted to owner and reviewer, while unlisted review photos serve with no-store', async backend => {
   const site = openSite(backend);
   const open = async (id, key) => (await site.call(`/api/photo/${id}.jpg`, undefined, key && bearer(key))).status;
   try {
     const unpaid = await sent(site, { plan: 'single' }), waiting = await sent(site);
-    for (const id of [unpaid, waiting]) {
-      assert.deepEqual([await open(id), await open(id, SOMEBODY_ELSE), await open(id, 'x'), await open(id, OWNER), await open(id, REVIEW_KEY)], [404, 404, 404, 200, 200]);
-    }
+    assert.deepEqual([await open(unpaid), await open(unpaid, SOMEBODY_ELSE), await open(unpaid, 'x'), await open(unpaid, OWNER), await open(unpaid, REVIEW_KEY)], [404, 404, 404, 200, 200]);
+    assert.deepEqual([await open(waiting), await open(waiting, SOMEBODY_ELSE), await open(waiting, OWNER), await open(waiting, REVIEW_KEY)], [200, 200, 200, 200]);
     const own = await site.call(`/api/photo/${waiting}.jpg`, undefined, bearer(OWNER));
     assert.equal(own.headers.get('Cache-Control'), 'no-store');
+    assert.equal(own.headers.get('X-Robots-Tag'), 'noindex');
     assert.deepEqual(Buffer.from(own.body).toString('base64'), PICTURE);
+    await site.call('/api/report', { id: waiting, player: player(88), reason: 'unclear' });
+    assert.deepEqual([await open(waiting), await open(waiting, SOMEBODY_ELSE), await open(waiting, OWNER), await open(waiting, REVIEW_KEY)], [404, 404, 200, 200]);
     assert.equal(await open('u_0000000000000000', REVIEW_KEY), 404);
   } finally {
     site.close();
@@ -224,7 +236,7 @@ both('without a review key that is hard to guess, no photos are taken and nobody
       assert.equal((await site.call('/api/review', undefined, headers)).status, 401);
       assert.equal((await site.call('/api/review', { id, decision: 'approve' }, headers)).status, 401);
     }
-    assert.deepEqual(await seen(site, id), HIDDEN);
+    assert.deepEqual(await seen(site, id), UNLISTED);
     assert.equal((await site.call('/api/review', { id: 'c01', decision: 'approve' }, bearer(REVIEW_KEY))).status, 400);
     assert.equal((await site.call('/api/review', 'not json', bearer(REVIEW_KEY))).status, 400);
   } finally {
@@ -395,15 +407,17 @@ test("the owner's pages follow a photo from sending it to approval, or say why i
   await press(page, '#consent-box');
   await press(page, '#submit-btn');
   await page.until(() => document.getElementById('free-success').checkVisibility() && document.querySelector('#eval-list img')?.naturalWidth === 800);
-  assert.match(await says(page, '#free-success h2'), /waiting for approval/);
-  assert.deepEqual(await labels(), [['Waiting for approval', 1]], 'there is no link to share yet');
+  assert.match(await says(page, '#free-success h2'), /friend link is ready/i);
+  assert.match(await says(page, '#free-guess-url'), /\/guess\/u_[0-9a-f]{16}$/);
+  assert.deepEqual(await labels(), [['Friend link live · Public review', 2]], 'friend link can be shared right away');
   const { waiting: [mine] } = { waiting: server.votes.photosToCheck('review') };
   assert.deepEqual([mine.name, mine.ai], ['Zebulon', false]);
   await legible(page, 'one waiting');
 
   const results = await open(`/results/${mine.id}#key=${OWNER}`);
   await results.until(() => document.querySelector('#results-panel img')?.naturalWidth === 800);
-  assert.deepEqual(await results.run(() => [...document.querySelectorAll('#results-panel .status-chip')].map(chip => chip.textContent)), ['Waiting for approval', 'Free Community']);
+  assert.deepEqual(await results.run(() => [...document.querySelectorAll('#results-panel .status-chip')].map(chip => chip.textContent)), ['Friend link live · Public review', 'Free Community']);
+  assert.equal(await results.run(() => Boolean(document.querySelector('#results-panel button.primary'))), true, 'friend share button is available while in review');
   await legible(results, 'results of one waiting');
 
   server.votes.approvePhoto(mine.id);
@@ -434,4 +448,43 @@ test("the owner's pages follow a photo from sending it to approval, or say why i
   assert.equal(await says(holder, '#builder-title'), 'Your Unlimited Pass photo is waiting for approval');
   assert.equal(await says(holder, '#eval-form'), null, 'one photo of a pass is checked at a time');
   await legible(holder, 'a pass with a photo waiting');
+}));
+
+test('reported and quarantined photos show a Reported chip and reason summary on /review.html and can be approved or rejected', inBrowser, () => onPages({}, async ({ server, open, waiting }) => {
+  const reportedReview = waiting({ name: 'Zebulon' });
+  const reportedActive = waiting({ name: 'Quillon', ownerToken: SOMEBODY_ELSE });
+  server.votes.approvePhoto(reportedActive);
+  server.votes.reportPhoto({ id: reportedReview, reporter: player(55), reason: 'unclear' });
+  server.votes.reportPhoto({ id: reportedActive, reporter: player(56), reason: 'group' });
+
+  const page = await open('/review.html');
+  await page.until(() => document.getElementById('key-section').checkVisibility());
+  await page.run(value => { document.getElementById('review-key').value = value; }, REVIEW_KEY);
+  await press(page, '#key-form button');
+  await page.until(() => document.querySelectorAll('#waiting-list .review-card').length === 1 && document.querySelectorAll('#live-list .review-card').length === 1);
+
+  const reviewCards = await page.run(() => ({
+    waitingChips: [...document.querySelectorAll('#waiting-list .review-card .status-chip')].map(el => el.textContent.trim()),
+    waitingReportText: document.querySelector('#waiting-list .review-card .review-report-box')?.innerText ?? '',
+    liveChips: [...document.querySelectorAll('#live-list .review-card .status-chip')].map(el => el.textContent.trim()),
+    liveReportText: document.querySelector('#live-list .review-card .review-report-box')?.innerText ?? ''
+  }));
+  assert.deepEqual(reviewCards.waitingChips, ['Reported', 'Paused from friend link', 'Free']);
+  assert.ok(reviewCards.waitingReportText.includes("your face isn't clear enough to guess from (1)"), reviewCards.waitingReportText);
+  assert.deepEqual(reviewCards.liveChips, ['Reported', 'Free']);
+  assert.ok(reviewCards.liveReportText.includes('it shows more than one person (1)'), reviewCards.liveReportText);
+  await legible(page, 'reported cards');
+
+  // Moderator approves the quarantined portrait -> moves to Live now and clears reports
+  await press(page, '#waiting-list .review-card button.primary');
+  await page.until(() => document.querySelectorAll('#live-list .review-card').length === 2);
+  assert.equal(server.votes.profileStatus(reportedReview), 'active');
+
+  // Moderator rejects the reported live portrait (Quillon) -> removed cleanly
+  const targetSelector = `#live-list .review-card:has(select#reason-${reportedActive})`;
+  await press(page, `${targetSelector} .eval-actions button.secondary`);
+  await page.run(sel => { document.querySelector(`${sel} select`).value = 'group'; }, targetSelector);
+  await press(page, `${targetSelector} .danger-btn`);
+  await page.until(() => document.querySelectorAll('#live-list .review-card').length === 1);
+  assert.equal(server.votes.profileStatus(reportedActive), null);
 }));

@@ -658,7 +658,7 @@ button.danger-btn:hover {
 .section-head > button { flex: none; }
 
 .eval-list { display: grid; gap: 14px; }
-.eval-card { display: grid; gap: 14px; }
+.eval-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .eval-card-head {
   display: grid;
   grid-template-columns: 104px minmax(0, 1fr);
@@ -678,7 +678,14 @@ button.danger-btn:hover {
   .eval-thumb { width: 84px; height: 105px; }
 }
 .eval-card-meta { display: grid; gap: 6px; min-width: 0; }
-.eval-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.eval-chips { display: flex; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.eval-chips .status-chip,
+.free-success-head .status-chip {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+  line-height: 1.25;
+}
 .eval-headline {
   color: var(--text);
   font: 800 19px/1.25 var(--display);
@@ -716,6 +723,7 @@ button.danger-btn:hover {
 
 .free-success-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   padding: 18px 20px;
   border: 1.5px solid var(--right-border);
@@ -723,7 +731,7 @@ button.danger-btn:hover {
   background-color: var(--surface);
   box-shadow: var(--shadow-sm);
 }
-.free-success-head { display: grid; gap: 6px; justify-items: start; }
+.free-success-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; justify-items: start; }
 .free-success-card h2 {
   font: 800 20px/1.2 var(--display);
   letter-spacing: -0.015em;
@@ -733,7 +741,12 @@ button.danger-btn:hover {
   font-size: 15px;
   line-height: 1.45;
 }
-.share-link-box { display: grid; gap: 10px; }
+.share-link-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.share-link-box .share-link-label {
+  color: var(--muted);
+  font-size: 13.5px;
+  font-weight: 700;
+}
 .share-link-row {
   display: flex;
   flex-wrap: wrap;
@@ -741,7 +754,8 @@ button.danger-btn:hover {
   gap: 8px;
 }
 .share-url-code {
-  flex: 1 1 240px;
+  flex: 1 1 200px;
+  max-width: 100%;
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--border-strong);
@@ -906,6 +920,81 @@ button.danger-btn:hover {
 .state-card h1 {
   font: 800 24px/1.18 var(--display);
   letter-spacing: -0.02em;
+}
+
+.report-box {
+  display: grid;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.report-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.report-toggle {
+  color: var(--muted);
+  font-size: 15px;
+}
+.report-toggle:hover {
+  color: var(--text);
+}
+.report-box .report-done {
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-sunken);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+}
+.report-panel {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+}
+.report-panel label {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+.report-panel select.text-input {
+  font-size: 16px;
+  min-height: 44px;
+}
+.report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.status-chip.reported {
+  background-color: var(--btn-bg);
+  color: var(--btn-fg);
+  border: 1px solid var(--btn-bg);
+}
+.review-report-box {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-sunken);
+}
+.review-report-box .review-report-title {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+}
+.review-report-box .review-report-reasons {
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1.4;
 }
 
 /* ==========================================================================

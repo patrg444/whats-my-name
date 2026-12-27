@@ -44,6 +44,7 @@ const approve = async (server, id) => {
 test('draft -> signed Stripe webhook payment -> approval -> priority live rotation -> evaluation report -> monthly swap -> removal', async () => {
   const server = await startServer({
     env: {
+      MIN_VOTES: '20',
       STRIPE_SINGLE_LINK: 'https://buy.stripe.com/test_single',
       STRIPE_MONTHLY_LINK: 'https://buy.stripe.com/test_monthly',
       STRIPE_PORTAL_LINK: 'https://billing.stripe.com/p/login/test_portal',
@@ -250,7 +251,16 @@ test('free tier goes live once approved, needs consent, enforces max-2 cap, rank
     assert.equal(f1.guessUrl, `/guess/${f1.id}`);
     assert.equal(f1.resultsUrl, `/results/${f1.id}`);
 
-    assert.equal((await ask(server, `/api/person/${f1.id}`)).status, 404);
+    const reviewRes = await ask(server, `/api/person/${f1.id}`);
+    assert.equal(reviewRes.status, 200);
+    assert.match(reviewRes.headers['x-robots-tag'], /\bnoindex\b/);
+    assert.match(reviewRes.headers['cache-control'], /\bno-store\b/);
+    const reviewBody = JSON.parse(reviewRes.text);
+    assert.equal(reviewBody.status, 'review');
+    assert.equal(reviewBody.unlisted, true);
+    assert.equal(JSON.stringify(reviewBody).toLowerCase().includes('alice'), false);
+    assert.equal(JSON.parse((await ask(server, '/api/people')).text).people.some(p => p.id === f1.id), false);
+    assert.equal(JSON.parse((await ask(server, '/api/people?mode=daily')).text).people.some(p => p.id === f1.id), false);
     await approve(server, f1.id);
 
     // Visible via /api/person/:id and /api/people

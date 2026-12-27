@@ -1,6 +1,7 @@
 // Removing a photo really deletes it, and a monthly pass outlives its photos until it is cancelled. Everything runs on the local storage and on the live server's code.
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -540,5 +541,143 @@ both('opening a legacy database backfills ml_revoked_tombstones for removed ML-c
     }
   } finally {
     site.close();
+  }
+});
+
+both('POST /api/report enforces review auto-quarantine, active DoS protection, pauseSubscription, replacementDue, and queue cleanup', async backend => {
+  const site = openSite(backend);
+  try {
+    // Validation checks
+    assert.equal((await site.call('/api/report', 'not json')).status, 400);
+    assert.equal((await site.call('/api/report', { id: 'c01', player: player(1), reason: 'unclear' })).status, 400);
+    assert.equal((await site.call('/api/report', { id: 'u_0000000000000001', player: 'bad', reason: 'unclear' })).status, 400);
+    assert.equal((await site.call('/api/report', { id: 'u_0000000000000001', player: player(1), reason: 'nope' })).status, 400);
+    assert.equal((await site.call('/api/report', { id: 'u_0000000000000001', player: player(1), reason: 'unclear' })).status, 404);
+
+    // 1. Paid single photo in review: 1st report auto-quarantines, blocks /api/person, /api/photo, /api/guess, keeps replacementDue on owner removal
+    const singleReview = await submit(site, { plan: 'single', name: 'Zebulon', mlConsent: true });
+    await site.pay(singleReview);
+    const rep1 = await site.call('/api/report', { id: singleReview, player: player(1), reason: 'unclear' });
+    assert.deepEqual([rep1.status, rep1.body], [200, { reported: true }]);
+    assert.equal((await site.call(`/api/person/${singleReview}`)).status, 404);
+    assert.equal((await site.call(`/api/photo/${singleReview}.jpg`)).status, 404);
+    assert.equal((await guess(site, singleReview, 2)).status, 404);
+    assert.equal(await inPlay(site, singleReview), false);
+
+    // Quarantined appears first in review waiting queue with reports attached
+    const queue1 = await site.toCheck();
+    assert.equal(queue1.waiting[0].id, singleReview);
+    assert.equal(queue1.waiting[0].quarantined, true);
+    assert.deepEqual(queue1.waiting[0].reports, [{ reason: 'unclear', text: "your face isn't clear enough to guess from", count: 1 }]);
+
+    // Removing a never-approved quarantined single photo grants replacementDue
+    assert.equal((await remove(site, singleReview)).status, 200);
+    assert.equal((await dashboard(site)).replacementDue, true);
+
+    // 2. Free quarantined photo counts toward free cap; approving clears reports and puts it active
+    const free1 = await submit(site, { plan: 'free', name: 'Quillon' });
+    const free2 = await submit(site, { plan: 'free', name: 'Branwen' });
+    await site.call('/api/report', { id: free1, player: player(1), reason: 'not-you' });
+    assert.equal((await site.call('/api/profile/draft', { ownerToken: OWNER, name: 'Third', plan: 'free', imageBase64: photo(), ...AGREED })).status, 429, 'quarantined free photo counts against cap');
+    assert.equal((await site.approve(free1)).status, 200);
+    assert.equal(await inPlay(site, free1), true);
+    assert.equal(site.rows('SELECT COUNT(*) AS n FROM photo_reports WHERE id = ?', free1)[0].n, 0, 'approving clears reports');
+
+    // 3. Already-approved active photo NEVER auto-quarantines from anonymous reports (anti-DoS), but surfaces reports in live queue
+    const activeRep1 = await site.call('/api/report', { id: free1, player: player(10), reason: 'group' });
+    assert.deepEqual([activeRep1.status, activeRep1.body], [200, { reported: true }]);
+    assert.equal(await inPlay(site, free1), true);
+    assert.equal((await site.call(`/api/person/${free1}`)).status, 200);
+    assert.equal((await guess(site, free1, 11)).status, 200);
+    const liveRow = (await site.toCheck()).live.find(item => item.id === free1);
+    assert.deepEqual(liveRow.reports, [{ reason: 'group', text: 'it shows more than one person', count: 1 }]);
+
+    // Rejecting active photo erases photo_reports too
+    assert.equal((await site.reject(free1, 'group')).status, 200);
+    assert.equal(site.rows('SELECT COUNT(*) AS n FROM photo_reports WHERE id = ?', free1)[0].n, 0);
+    assert.equal((await site.reject(free2, 'unclear')).status, 200);
+
+    // 4. Monthly subscription: quarantined swap blocks additional swap, and pauseSubscription pauses quarantined photo
+    const subFirst = await submit(site, { plan: 'monthly', name: 'Mateo' });
+    await goLive(site, subFirst, 'sub_quarantine');
+    const { body: swapped } = await swap(site, { name: 'Mateo2' });
+    await site.call('/api/report', { id: swapped.id, player: player(20), reason: 'unsuitable' });
+    assert.equal((await swap(site)).status, 409, 'quarantined swap still blocks duplicate swap');
+    await site.endSubscription('sub_quarantine');
+    assert.equal(site.rows('SELECT status FROM profiles WHERE id = ?', swapped.id)[0].status, 'paused');
+  } finally {
+    site.close();
+  }
+});
+
+both('REVIEW_WEBHOOK_URL fires without PII on review draft, swap, Stripe webhook, and new reports, deduplicates spam, and never blocks when unreachable', async backend => {
+  const received = [];
+  const server = createServer((req, res) => {
+    let raw = '';
+    req.setEncoding('utf8').on('data', c => { raw += c; }).on('end', () => {
+      received.push(JSON.parse(raw));
+      res.writeHead(200).end('ok');
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const webhookUrl = `http://127.0.0.1:${server.address().port}/hook`;
+  const waitForHooks = async count => {
+    for (let i = 0; i < 60 && received.length < count; i++) await new Promise(r => setTimeout(r, 20));
+  };
+
+  const site = openSite(backend, { env: { REVIEW_WEBHOOK_URL: webhookUrl } });
+  try {
+    // 1. Free draft -> photo_submitted
+    const freeId = await submit(site, { plan: 'free', name: 'SecretName', ownerToken: OWNER });
+    await waitForHooks(1);
+
+    // 2. Paid monthly -> pending (no webhook) -> Stripe webhook -> photo_paid
+    const paidId = await submit(site, { plan: 'monthly', name: 'SecretMonthly', ownerToken: OWNER });
+    assert.equal(received.length, 1);
+    await site.pay(paidId, 'sub_hook');
+    await waitForHooks(2);
+    // Repeated Stripe webhook must not fire duplicate notification
+    await site.pay(paidId, 'sub_hook');
+    await new Promise(r => setTimeout(r, 40));
+    assert.equal(received.length, 2);
+
+    // 3. Monthly swap -> photo_swapped
+    assert.equal((await site.approve(paidId)).status, 200);
+    const { body: swapped } = await swap(site, { name: 'SecretSwap' });
+    await waitForHooks(3);
+
+    // 4. Report on review photo -> photo_reported once; repeat report on quarantined photo does NOT fire again
+    await site.call('/api/report', { id: freeId, player: player(1), reason: 'unclear' });
+    await waitForHooks(4);
+    await site.call('/api/report', { id: freeId, player: player(2), reason: 'group' });
+    await new Promise(r => setTimeout(r, 40));
+    assert.equal(received.length, 4);
+
+    // 5. Report on active photo -> photo_reported once per unique reporter; duplicate reporter ignored
+    await site.call('/api/report', { id: paidId, player: player(1), reason: 'not-you' });
+    await waitForHooks(5);
+    await site.call('/api/report', { id: paidId, player: player(1), reason: 'group' });
+    await new Promise(r => setTimeout(r, 40));
+    assert.equal(received.length, 5);
+
+    assert.deepEqual(received.map(e => e.event), ['photo_submitted', 'photo_paid', 'photo_swapped', 'photo_reported', 'photo_reported']);
+    const serialized = JSON.stringify(received);
+    for (const pii of ['SecretName', 'SecretMonthly', 'SecretSwap', OWNER, player(1), player(2), MARK]) {
+      assert.equal(serialized.includes(pii), false, `webhook payload must not contain ${pii}`);
+    }
+    assert.ok(received.every(e => e.reviewUrl === '/review.html' && typeof e.waitingCount === 'number' && e.content && e.text));
+  } finally {
+    site.close();
+    await new Promise(resolve => server.close(resolve));
+  }
+
+  // Unreachable / failing webhook never fails or blocks API responses
+  const deadSite = openSite(backend, { env: { REVIEW_WEBHOOK_URL: 'http://127.0.0.1:1/unreachable' } });
+  try {
+    const id = await submit(deadSite, { plan: 'free', name: 'Zebulon' });
+    const rep = await deadSite.call('/api/report', { id, player: player(1), reason: 'unclear' });
+    assert.equal(rep.status, 200);
+  } finally {
+    deadSite.close();
   }
 });

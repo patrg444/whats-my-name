@@ -137,7 +137,11 @@ export function openVotes(file = ':memory:') {
     ORDER BY CASE WHEN p.plan IN ('single', 'monthly') THEN 0 ELSE 1 END ASC, vote_count ASC, p.created_at DESC
   `);
   const findProfileStatus = db.prepare(`SELECT status FROM profiles WHERE id = ? LIMIT 1`);
-  const countActiveFreeStmt = db.prepare(`SELECT COUNT(*) AS count FROM profiles WHERE owner_token = ? AND plan = 'free' AND status IN ('active', 'review')`);
+  const findProfilePlan = db.prepare(`SELECT plan FROM profiles WHERE id = ? LIMIT 1`);
+  const findGuessableProfile = db.prepare(`SELECT id, owner_token, name, also_right, ai_priors FROM profiles WHERE id = ? AND status IN ('active', 'review') LIMIT 1`);
+  const findPhotoRecord = db.prepare(`SELECT 1 AS yes FROM photo_records WHERE id = ? LIMIT 1`);
+  const findPlayerGuessSince = db.prepare(`SELECT 1 AS yes FROM guesses WHERE person = ? AND player = ? AND time >= ? LIMIT 1`);
+  const countActiveFreeStmt = db.prepare(`SELECT COUNT(*) AS count FROM profiles WHERE owner_token = ? AND plan = 'free' AND status IN ('active', 'review', 'quarantined')`);
   const findPhoto = db.prepare('SELECT image_jpeg FROM profiles WHERE id = ?');
   const updateAiPriors = db.prepare(`UPDATE profiles SET ai_priors = ?, updated_at = ? WHERE id = ?`);
   const findByOwner = db.prepare(`SELECT id, created_at, updated_at, name, also_right, plan, status,
@@ -147,7 +151,7 @@ export function openVotes(file = ':memory:') {
   const paidStmt = db.prepare(`UPDATE profiles
     SET status = 'review', updated_at = ?, stripe_session_id = ?, stripe_customer_id = COALESCE(?, stripe_customer_id), stripe_subscription_id = COALESCE(?, stripe_subscription_id)
     WHERE id = ? AND status = 'pending'`);
-  const pauseBySubStmt = db.prepare(`UPDATE profiles SET status = 'paused', updated_at = ? WHERE stripe_subscription_id = ? AND status IN ('active', 'review')`);
+  const pauseBySubStmt = db.prepare(`UPDATE profiles SET status = 'paused', updated_at = ? WHERE stripe_subscription_id = ? AND status IN ('active', 'review', 'quarantined')`);
   const startPass = db.prepare(START_PASS), endPass = db.prepare(END_PASS), activePass = db.prepare(ACTIVE_PASS);
   const findCustomerForSubStmt = db.prepare(`SELECT stripe_customer_id FROM profiles
     WHERE stripe_subscription_id = ? AND stripe_customer_id IS NOT NULL ORDER BY created_at DESC LIMIT 1`);
@@ -288,6 +292,36 @@ export function openVotes(file = ':memory:') {
     profileStatus(id) {
       const row = findProfileStatus.get(id);
       return row ? row.status : null;
+    },
+
+    profilePlan(id) {
+      const row = findProfilePlan.get(id);
+      return row ? row.plan : null;
+    },
+
+    guessableProfile(id) {
+      const row = findGuessableProfile.get(id);
+      if (!row) return null;
+      return {
+        id: row.id,
+        ownerToken: row.owner_token,
+        cleared: true,
+        name: row.name,
+        alsoRight: JSON.parse(row.also_right || '[]'),
+        face: `/api/photo/${row.id}.jpg`,
+        alt: 'Community portrait submitted for first-name evaluation',
+        width: 800,
+        height: 1000,
+        community: true,
+        aiPriors: parseStoredAiPriors(row.ai_priors)
+      };
+    },
+
+    isValidDailyCommunityId({ id, player, date }) {
+      const statusRow = findProfileStatus.get(id);
+      if (statusRow?.status === 'active') return true;
+      if (findPlayerGuessSince.get(id, player, `${date}T00:00:00.000Z`)) return true;
+      return Boolean(findPhotoRecord.get(id));
     },
 
     /** The ones waiting for approval count too. */
@@ -443,7 +477,7 @@ export function openVotes(file = ':memory:') {
       };
     },
 
-    completeDailyRun({ date, mode, player, dailyIds }) {
+    completeDailyRun({ date, mode, player, dailyIds, roundSize = dailyIds.length }) {
       db.exec('BEGIN IMMEDIATE');
       try {
         if (!findDailyRun.get(date, mode, player)) {
@@ -462,7 +496,7 @@ export function openVotes(file = ':memory:') {
               voteScoreSum += Number(g.score);
             }
           }
-          const skippedCount = dailyIds.length - guessedCount;
+          const skippedCount = Math.max(0, roundSize - guessedCount);
           const avgVoteShare = voteScoredCount > 0 ? Math.round(voteScoreSum / voteScoredCount) : null;
           insertDailyRun.run(
             date,
@@ -482,7 +516,7 @@ export function openVotes(file = ':memory:') {
         throw error;
       }
       const rows = listDailyRuns.all(date, mode);
-      return buildDailyStatsResponse({ date, mode, roundSize: dailyIds.length, rows, player });
+      return buildDailyStatsResponse({ date, mode, roundSize, rows, player });
     },
 
     dailyStats({ date, mode, player = null, roundSize = 8 }) {

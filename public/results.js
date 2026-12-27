@@ -167,7 +167,8 @@ function renderResults(item) {
     }
   });
 
-  const actionItems = item.status === 'active'
+  const canShare = item.status === 'active' || item.status === 'review';
+  const actionItems = canShare
     ? [copyShareBtn, copyPrivateBtn, openGuessLink]
     : [copyPrivateBtn];
 
@@ -187,8 +188,10 @@ function renderResults(item) {
     bars.append(make('li', rowClass, make('div', 'rank-top', label, stat), meter));
   });
 
-  const emptyNote = !item.breakdown.length && item.status === 'active'
-    ? make('p', 'muted-copy', 'No guesses yet. Send your link to friends, or wait for players to guess.')
+  const emptyNote = !item.breakdown.length && canShare
+    ? make('p', 'muted-copy', item.status === 'review'
+      ? 'No guesses yet. Send your link to friends right now while a person reviews it for the public game.'
+      : 'No guesses yet. Send your link to friends, or wait for players to guess.')
     : '';
 
   panelEl.replaceChildren(
@@ -197,7 +200,7 @@ function renderResults(item) {
       make('div', 'eval-card-meta',
         make('div', 'eval-chips', make('span', `status-chip ${stage.tone}`, stage.label), make('span', 'status-chip skip', planText)),
         make('h1', 'eval-headline', item.headline),
-        item.status === 'active' || item.voters ? statsLine : '',
+        canShare || item.voters ? statsLine : '',
         item.alsoRight.length ? make('p', 'muted-copy', `Also accepted: ${item.alsoRight.join(', ')}`) : ''
       )
     ),

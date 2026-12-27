@@ -107,6 +107,11 @@ const hasVoteProgress = result =>
   Number.isFinite(result?.voters) && result.voters >= 0 &&
   Number.isFinite(result?.minVotes) && result.minVotes > 0;
 
+const isCrowdLeader = result =>
+  resolveResultSource(result) === 'votes' &&
+  result.same > 0 &&
+  result.same >= (result.topGuesses?.[0]?.count ?? 0);
+
 function syncProgress() {
   const voteScored = history.filter(item => !item.skipped && resolveResultSource(item.result) === 'votes');
   const shownTurn = Math.min(turn + 1, Math.max(1, round.length));
@@ -195,15 +200,21 @@ function showReveal(_person, result) {
 
   let newsText;
   if (source === 'votes') {
+    const voteWord = result.voters === 1 ? 'vote' : 'votes';
     verdictPill.textContent = `${result.score}% guessed ${guess}`;
-    verdictExtra.textContent = `${result.same}/${result.voters} votes`;
-    newsText = `Your guess: ${guess}. ${result.score}% of ${result.voters} community votes (${result.same} of ${result.voters}). Real name: ${name}.`;
+    verdictExtra.textContent = `${result.same}/${result.voters} ${voteWord}`;
+    newsText = `Your guess: ${guess}. ${result.score}% of ${result.voters} community ${voteWord} (${result.same} of ${result.voters}). Real name: ${name}.`;
   } else {
     verdictPill.textContent = result.right ? 'Name match' : 'Real name revealed';
-    verdictExtra.textContent = showProgress ? `${result.voters}/${result.minVotes} community votes` : '';
-    newsText = showProgress
-      ? `Your guess: ${guess}. Real name: ${name}. ${result.voters} of ${result.minVotes} community votes collected.`
-      : `Your guess: ${guess}. Real name: ${name}.`;
+    if (showProgress && result.minVotes === 1) {
+      verdictExtra.textContent = 'First vote recorded';
+      newsText = `Your guess: ${guess}. Real name: ${name}. First vote recorded. Crowd shares start with the next vote.`;
+    } else {
+      verdictExtra.textContent = showProgress ? `${result.voters}/${result.minVotes} community votes` : '';
+      newsText = showProgress
+        ? `Your guess: ${guess}. Real name: ${name}. ${result.voters} of ${result.minVotes} community votes collected.`
+        : `Your guess: ${guess}. Real name: ${name}.`;
+    }
   }
 
   revealMatch.hidden = result.right !== true;
@@ -213,7 +224,7 @@ function showReveal(_person, result) {
   const topList = Array.isArray(result.topGuesses) ? result.topGuesses.slice(0, 5) : [];
   const topSource = result.topGuessesSource;
   if (topList.length > 0 && topSource === 'votes') {
-    const titleText = `Top 5 community guesses (${result.voters} votes)`;
+    const titleText = `Top 5 community guesses (${result.voters} ${result.voters === 1 ? 'vote' : 'votes'})`;
     revealTopTitle.textContent = titleText;
     const items = topList.map((item, idx) => {
       const rank = make('span', 'top-rank', `${idx + 1}.`);
@@ -240,16 +251,20 @@ function showReveal(_person, result) {
     const spokenTop = topList.map((item, idx) => `${idx + 1}. ${item.name} (${item.count ?? 0})`).join(', ');
     newsText += ` ${titleText}: ${spokenTop}.`;
   } else {
-    const statusText = showProgress && result.voters === 0
-      ? `No community votes yet. Scores appear once ${result.minVotes} votes are collected.`
-      : (showProgress
-        ? `Community guesses are still being collected (${result.voters}/${result.minVotes} community votes).`
-        : 'Community guesses are still being collected.');
+    const statusText = showProgress && result.minVotes === 1
+      ? 'Crowd shares start with the next vote.'
+      : (showProgress && result.voters === 0
+        ? `No community votes yet. Scores appear once ${result.minVotes} votes are collected.`
+        : (showProgress
+          ? `Community guesses are still being collected (${result.voters}/${result.minVotes} community votes).`
+          : 'Community guesses are still being collected.'));
     revealTopTitle.textContent = statusText;
     revealTopList.replaceChildren();
     revealTopList.hidden = true;
     revealTop.hidden = false;
-    newsText += ` ${statusText}`;
+    if (!(source !== 'votes' && showProgress && result.minVotes === 1)) {
+      newsText += ` ${statusText}`;
+    }
   }
 
   guessWrap.hidden = true;
@@ -525,7 +540,12 @@ function summaryCard(entry) {
   if (isRight) {
     badge = make('span', 'status-chip right', 'Matched');
   } else if (source === 'votes') {
-    badge = make('span', 'status-chip agree', `${score}% (${same}/${voters} votes)`);
+    const voteWord = voters === 1 ? 'vote' : 'votes';
+    badge = make(
+      'span',
+      'status-chip agree',
+      isCrowdLeader(result) ? `#1 crowd · ${score}% (${same}/${voters})` : `${score}% (${same}/${voters} ${voteWord})`
+    );
   }
 
   const detail = isRight && source === 'votes'
@@ -622,13 +642,19 @@ function showReturningDailyEnd(stats) {
 
   if (typeof run.avgVoteShare === 'number') {
     $('count').textContent = `${run.avgVoteShare}% avg community agreement`;
-    $('subcount').textContent = `${run.rightCount} of ${total} name ${run.rightCount === 1 ? 'match' : 'matches'} · ${run.guessedCount} guessed`;
+    const parts = [`${run.guessedCount} of ${total} guessed`];
+    if (run.rightCount > 0) {
+      parts.push(`${run.rightCount} exact ${run.rightCount === 1 ? 'match' : 'matches'}`);
+    }
+    $('subcount').textContent = parts.join(' · ');
   } else if (run.guessedCount === 0) {
     $('count').textContent = `You skipped all ${total} portraits.`;
     $('subcount').textContent = 'Press Play again for another round while waiting for tomorrow.';
   } else {
     $('count').textContent = `You guessed ${run.guessedCount} of ${total} portraits.`;
-    $('subcount').textContent = `${run.rightCount} of ${total} name ${run.rightCount === 1 ? 'match' : 'matches'} today · Press Play again for more faces.`;
+    $('subcount').textContent = run.rightCount > 0
+      ? `${run.rightCount} of ${total} name ${run.rightCount === 1 ? 'match' : 'matches'} today · Press Play again for more faces.`
+      : 'First guesses recorded today · Press Play again for more faces.';
   }
 
   $('list').replaceChildren();
@@ -657,13 +683,17 @@ async function finish() {
     $('subcount').textContent = 'Press Play again whenever you are ready to take a guess.';
   } else if (voteScored.length) {
     const avg = Math.round(voteScored.reduce((sum, item) => sum + item.result.score, 0) / voteScored.length);
-    const matchWord = rightCount === 1 ? 'match' : 'matches';
+    const leaderHits = voteScored.filter(item => isCrowdLeader(item.result)).length;
     $('count').textContent = `${avg}% avg community agreement`;
-    $('subcount').textContent = `${rightCount} of ${total} name ${matchWord} · ${guessed.length} guessed · ${skippedCount} skipped`;
+    $('subcount').textContent = `${leaderHits} of ${voteScored.length} #1 crowd ${leaderHits === 1 ? 'call' : 'calls'}${rightCount > 0 ? ` · ${rightCount} exact ${rightCount === 1 ? 'match' : 'matches'}` : ''} · ${guessed.length} guessed${skippedCount > 0 ? ` · ${skippedCount} skipped` : ''}`;
   } else {
     $('count').textContent = `You guessed ${guessed.length} of ${total} portraits.`;
-    const matchWord = rightCount === 1 ? 'match' : 'matches';
-    $('subcount').textContent = `${rightCount} of ${total} name ${matchWord}${skippedCount > 0 ? ` · ${skippedCount} skipped` : ''}`;
+    if (rightCount > 0) {
+      const matchWord = rightCount === 1 ? 'match' : 'matches';
+      $('subcount').textContent = `${rightCount} of ${total} name ${matchWord}${skippedCount > 0 ? ` · ${skippedCount} skipped` : ''}`;
+    } else {
+      $('subcount').textContent = `First guesses recorded · crowd shares start with the next vote${skippedCount > 0 ? ` · ${skippedCount} skipped` : ''}`;
+    }
   }
 
   $('list').replaceChildren(...history.map(summaryCard));
@@ -674,7 +704,8 @@ async function finish() {
     stats = await ask('/api/daily/complete', {
       date: currentDate,
       mode: 'daily',
-      player: player()
+      player: player(),
+      ids: history.map(entry => entry.person.id)
     }).catch(() => null);
   }
 

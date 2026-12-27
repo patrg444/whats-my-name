@@ -119,6 +119,25 @@ served('a guess gets the name, explicit score provenance and denominator, Top-5 
   assert.equal(communityReal.same, 1);
   assert.equal(communityReal.voters, minVotes + 2);
   assert.equal(communityReal.score, whole(100 / (minVotes + 2)));
+}, { env: { MIN_VOTES: '20' } });
+
+served('default MIN_VOTES = 1 scores from the second guess onward with real percentages and topGuesses', async server => {
+  assert.equal(server.settings.minVotes, 1);
+  const firstGuess = JSON.parse((await guess(server, { person: first.id, player: player(1), guess: 'Osmira' })).text);
+  assert.equal(firstGuess.source, 'unavailable');
+  assert.equal(firstGuess.score, null);
+  assert.equal(firstGuess.voters, 0);
+  assert.equal(firstGuess.minVotes, 1);
+  assert.deepEqual(firstGuess.topGuesses, []);
+
+  const secondGuess = JSON.parse((await guess(server, { person: first.id, player: player(2), guess: 'Osmira' })).text);
+  assert.equal(secondGuess.source, 'votes');
+  assert.equal(secondGuess.score, 100);
+  assert.equal(secondGuess.same, 1);
+  assert.equal(secondGuess.voters, 1);
+  assert.equal(secondGuess.minVotes, 1);
+  assert.equal(secondGuess.topGuessesSource, 'votes');
+  assert.deepEqual(secondGuess.topGuesses, [{ name: 'Osmira', percent: 100, count: 1 }]);
 });
 
 served('POST /api/guess returns top 5 community guesses ranked by count DESC, name ASC when >= 6 distinct names exist', async server => {
@@ -439,6 +458,68 @@ served('POST /api/daily/complete and GET /api/daily/stats enforce idempotency, U
   assert.equal(anon.run, null);
   assert.ok(anon.buckets.every(b => b.isPlayer === false));
 }, { env: { MIN_VOTES: '3' } });
+
+served('GET /api/people?mode=daily places up to 2 active priority/community portraits first and POST /api/daily/complete scores ids including mid-round deletions', async server => {
+  const date = utcToday();
+  const baseDaily = selectDailyDeck({ people: madeUp.people, date, mode: 'daily', size: 8 }).map(p => p.id);
+  const jpegBytes = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(128, 7)]);
+
+  // 0 active community profiles -> exact deterministic baseDaily
+  const emptyCommunity = JSON.parse((await ask(server, `/api/people?mode=daily&date=${date}`)).text);
+  assert.deepEqual(emptyCommunity.people.map(p => p.id), baseDaily);
+
+  // Add 1 free active, 2 paid active, 1 review, 1 quarantined, 1 pending, 1 paused
+  const add = (id, plan, status) => {
+    server.votes.saveConsent({ id, version: '2026-12-27', ai: false });
+    server.votes.createProfileDraft({ id, ownerToken: player(900), name: 'Maren', alsoRight: [], plan, imageBytes: jpegBytes, status: 'review' });
+    if (status === 'active') server.votes.approvePhoto(id);
+  };
+  add('u_00000000000000a1', 'free', 'active');
+  add('u_00000000000000a2', 'single', 'active');
+  add('u_00000000000000a3', 'monthly', 'active');
+  add('u_00000000000000a4', 'single', 'review');
+  add('u_00000000000000a5', 'free', 'review');
+  server.votes.reportPhoto({ id: 'u_00000000000000a5', reporter: player(901), reason: 'unclear' }); // quarantined
+  server.votes.saveConsent({ id: 'u_00000000000000a6', version: '2026-12-27', ai: false });
+  server.votes.createProfileDraft({ id: 'u_00000000000000a6', ownerToken: player(900), name: 'Maren', alsoRight: [], plan: 'single', imageBytes: jpegBytes, status: 'pending' });
+
+  // Give paid a2 1 vote so paid a3 (0 votes) ranks before a2, and both paid outrank free a1
+  await guess(server, { person: 'u_00000000000000a2', player: player(801), guess: 'Maren' });
+
+  const opening = JSON.parse((await ask(server, `/api/people?mode=daily&date=${date}`)).text);
+  assert.equal(opening.people.length, 8);
+  assert.deepEqual(opening.people.map(p => p.id), ['u_00000000000000a3', 'u_00000000000000a2', ...baseDaily.slice(0, 6)]);
+  for (const hiddenId of ['u_00000000000000a4', 'u_00000000000000a5', 'u_00000000000000a6']) {
+    assert.equal(opening.people.some(p => p.id === hiddenId), false);
+  }
+
+  // Player guesses u_00000000000000a3 and baseDaily[0]; then u_00000000000000a2 is removed mid-round before completion
+  await guess(server, { person: 'u_00000000000000a3', player: player(10), guess: 'Maren' });
+  await guess(server, { person: baseDaily[0], player: player(10), guess: 'Osmira' });
+  assert.equal(server.votes.removeProfile({ id: 'u_00000000000000a2', ownerToken: player(900) }), true);
+
+  const dealtIds = opening.people.map(p => p.id);
+  const completedRes = await ask(server, '/api/daily/complete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ date, mode: 'daily', player: player(10), ids: dealtIds })
+  });
+  assert.equal(completedRes.status, 200);
+  const completed = JSON.parse(completedRes.text);
+  assert.equal(completed.roundSize, 8);
+  assert.equal(completed.run.guessedCount, 2);
+  assert.equal(completed.run.skippedCount, 6);
+  assert.equal(completed.run.rightCount, 1);
+
+  // Invalid ids cases return 400
+  for (const badIds of [[], [...dealtIds, 'c01'], ['c01', 'c01'], ['c37'], ['u_ffffffffffffffff']]) {
+    assert.equal((await ask(server, '/api/daily/complete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ date, mode: 'daily', player: player(11), ids: badIds })
+    })).status, 400, JSON.stringify(badIds));
+  }
+});
 
 served('POST /api/daily/complete returns 400 when daily deck is empty (PEOPLE=none)', async server => {
   const res = await ask(server, '/api/daily/complete', {

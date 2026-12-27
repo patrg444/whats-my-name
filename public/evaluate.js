@@ -12,8 +12,9 @@ const evalSection = $('my-evaluations'), evalList = $('eval-list'), banner = $('
 const planFieldset = $('plan-fieldset'), monthlyPlan = $('monthly-plan'), passPanel = $('pass-panel');
 const builderTitle = $('builder-title'), builderLede = $('builder-lede');
 const NEW_TITLE = builderTitle.textContent, NEW_LEDE = builderLede.textContent;
-const freeSuccess = $('free-success'), freeResultsUrl = $('free-results-url');
+const freeSuccess = $('free-success'), freeGuessUrl = $('free-guess-url'), freeResultsUrl = $('free-results-url');
 const evalForm = $('eval-form'), guidelines = $('photo-guidelines'), notices = $('notices'), replacementNote = $('replacement-note');
+const copyFreeGuess = $('copy-free-guess'), openFreeGuess = $('open-free-guess');
 const copyFreeResults = $('copy-free-results'), openFreeResults = $('open-free-results');
 const restoreToggle = $('restore-key-toggle'), restorePanel = $('restore-key-panel');
 const restoreInput = $('restore-key-input'), restoreError = $('restore-key-error');
@@ -23,7 +24,7 @@ let panX = 0, panY = 0, zoom = 1;
 let dragging = false, lastPt = null;
 let hasPass = false, passPhotoLive = false, canManagePass = false, replacementDue = false;
 let busy = false;
-let lastResultsUrl = '';
+let lastGuessUrl = '', lastResultsUrl = '';
 
 $('consent-text').textContent = CONSENT.photo;
 
@@ -225,7 +226,7 @@ function renderProfileCard(item) {
   const resultsPath = `${item.resultsUrl || `/results/${item.id}`}#key=${token}`;
 
   const actions = [];
-  if (item.status === 'active') {
+  if (item.status === 'active' || item.status === 'review') {
     const copyGuessBtn = make('button', 'secondary small-btn', 'Copy link for friends');
     copyGuessBtn.type = 'button';
     copyGuessBtn.setAttribute('aria-label', `Copy the link to send to friends, where they guess ${item.name}'s name`);
@@ -298,7 +299,7 @@ function renderProfileCard(item) {
       make('div', 'eval-card-meta',
         make('div', 'eval-chips', make('span', `status-chip ${stage.tone}`, stage.label), planBadge),
         make('h3', 'eval-headline', item.headline),
-        item.status === 'active' || item.voters ? statsLine : '',
+        item.status === 'active' || item.status === 'review' || item.voters ? statsLine : '',
         item.alsoRight.length ? make('p', 'muted-copy', `Also accepted: ${item.alsoRight.join(', ')}`) : ''
       )
     ),
@@ -337,7 +338,7 @@ async function refreshDashboard() {
   hasPass = data.pass?.active === true;
   passPhotoLive = profiles.some(p => p.plan === 'monthly' && p.status === 'active');
   canManagePass = Boolean(manageUrl);
-  const waitingOnPass = hasPass && profiles.some(p => p.plan === 'monthly' && p.status === 'review');
+  const waitingOnPass = hasPass && profiles.some(p => p.plan === 'monthly' && (p.status === 'review' || p.status === 'quarantined'));
   const wasDue = replacementDue;
   replacementDue = !hasPass && data.replacementDue === true;
   evalSection.hidden = profiles.length === 0;
@@ -380,8 +381,12 @@ async function refreshDashboard() {
 }
 
 function showSent(id) {
+  const guessPath = `/guess/${id}`;
   const resultsPath = `/results/${id}#key=${ownerToken()}`;
+  lastGuessUrl = `${location.origin}${guessPath}`;
   lastResultsUrl = `${location.origin}${resultsPath}`;
+  freeGuessUrl.textContent = lastGuessUrl;
+  openFreeGuess.href = guessPath;
   freeResultsUrl.textContent = lastResultsUrl;
   openFreeResults.href = resultsPath;
   freeSuccess.hidden = false;
@@ -486,6 +491,13 @@ copyKeyBtn.addEventListener('click', async () => {
   }
 });
 
+copyFreeGuess.addEventListener('click', async () => {
+  if (!lastGuessUrl) return;
+  const ok = await copyText(lastGuessUrl);
+  copyFreeGuess.textContent = ok ? '✓ Link copied' : 'Copy link for friends';
+  setTimeout(() => { copyFreeGuess.textContent = 'Copy link for friends'; }, 2500);
+});
+
 copyFreeResults.addEventListener('click', async () => {
   if (!lastResultsUrl) return;
   const ok = await copyText(lastResultsUrl);
@@ -545,7 +557,7 @@ async function init() {
       const latest = attempt === 0 ? data : await refreshDashboard();
       const newest = latest?.profiles?.find(p => p.plan !== 'free');
       if (newest && newest.status !== 'pending') {
-        setBanner(newest.status === 'review' ? 'Payment confirmed. We check every photo before it goes live, and yours is waiting for approval.' : 'Payment confirmed.', 'success');
+        setBanner(newest.status === 'review' ? 'Payment confirmed. Your friend link is ready now, and we check every photo before it joins the public game.' : 'Payment confirmed.', 'success');
         history.replaceState(null, '', '/evaluate.html');
         return;
       }

@@ -47,6 +47,7 @@ test('each thing that is made up, missing or gives a name away is enough to stop
     { privacy: '<span data-missing>' }, { people: [] }, { people: [{ ...person, cleared: undefined }] }, { people: [person, person] },
     { people: [{ ...person, face: '/faces/brelka.jpg' }] }, { people: [{ ...person, alt: 'BRÉLKA in a red coat' }] }, { people: [{ ...person, alsoRight: ['Red'] }] },
     { ...cleanInfra, wrangler: JSON.stringify({ workers_dev: true }) },
+    { ...cleanInfra, wrangler: JSON.stringify({ workers_dev: false, vars: { REVIEW_WEBHOOK_URL: 'https://hooks.example.test/secret' } }) },
     { ...cleanInfra, wrangler: '{}' },
     { ...cleanInfra, wrangler: '{bad json' },
     { ...cleanInfra, workerJs: "if (url.hostname.endsWith('.workers.dev')) return Response.redirect('https://namemyface.com');" },
@@ -75,4 +76,9 @@ test('no public/*.html, public/*.js, or src/*.js file contains an em dash (\\u20
 
   const offenders = targets.filter(rel => readFileSync(new URL(rel, rootDir), 'utf8').includes('\u2014'));
   assert.deepEqual(offenders, [], `files still containing em dash (\\u2014): ${offenders.join(', ')}`);
+
+  for (const rel of ['src/worker.js', 'src/app.js', 'src/evaluation.js', 'src/review.js', 'src/score.js', 'src/daily.js', 'src/passes.js', 'src/settings.js', 'src/stripe.js']) {
+    const src = readFileSync(new URL(rel, rootDir), 'utf8');
+    assert.equal(/['"]node:[^'"]+['"]/.test(src), false, `${rel} must not import node:* modules`);
+  }
 });

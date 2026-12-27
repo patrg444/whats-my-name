@@ -37,11 +37,18 @@
 
   <section id="free-success" class="free-success-card" role="status" aria-live="polite" hidden>
     <div class="free-success-head">
-      <span class="status-chip right">Submitted for review</span>
-      <h2>Your photo is waiting for approval</h2>
-      <p id="free-success-copy">We check every photo before it goes live. Your private results page shows when yours is approved, and you'll get a link to send to friends there.</p>
+      <span class="status-chip agree">Friend link live · Public review</span>
+      <h2>Your friend link is ready</h2>
+      <p id="free-success-copy">Your link for friends works right now. A person will also review your photo before it joins the public game.</p>
     </div>
     <div class="share-link-box">
+      <p class="share-link-label">Friend guessing link</p>
+      <div class="share-link-row">
+        <code id="free-guess-url" class="share-url-code"></code>
+        <button id="copy-free-guess" class="primary small-btn" type="button">Copy link for friends</button>
+        <a id="open-free-guess" class="action-link-btn" href="/">Open friend link</a>
+      </div>
+      <p class="share-link-label">Private results &amp; removal link</p>
       <div class="share-link-row">
         <code id="free-results-url" class="share-url-code"></code>
         <button id="copy-free-results" class="secondary small-btn" type="button">Copy results link</button>
@@ -80,7 +87,7 @@
         </div>
         <span class="studio-pill">No account needed</span>
       </div>
-      <p class="muted-copy" id="builder-lede">Frame your 4:5 portrait, enter your real first name, and send a free photo for approval or choose a Priority Pass.</p>
+      <p class="muted-copy" id="builder-lede">Frame your 4:5 portrait, enter your real first name, and send a photo for an instant friend link and public review, or choose a Priority Pass.</p>
     </header>
 
     <form id="eval-form" novalidate>
@@ -145,7 +152,7 @@
                   <strong>Free Community Share</strong>
                   <span class="plan-price">$0 <small>free</small></span>
                 </div>
-                <p>Enters the game once approved, with a friend-share link and private live report (up to 2 active photos).</p>
+                <p>Friend link works right away, and enters the public game once approved, with a private live report (up to 2 active photos).</p>
               </div>
             </label>
 
@@ -156,7 +163,7 @@
                   <strong>Single Photo Priority</strong>
                   <span class="plan-price">$5 <small>one-time</small></span>
                 </div>
-                <p>Front-of-deck priority placement once approved, plus a permanent live breakdown report.</p>
+                <p>Friend link works right away after checkout, plus front-of-deck public placement once approved and a permanent live breakdown report.</p>
               </div>
             </label>
 
@@ -167,7 +174,7 @@
                   <strong>Unlimited Profile Pass</strong>
                   <span class="plan-price">$12 <small>/ month</small></span>
                 </div>
-                <p>Priority placement plus unlimited photo swaps with separate reports. Renews monthly; cancel anytime from this page.</p>
+                <p>Friend links and front-of-deck public placement once approved, plus unlimited photo swaps with separate reports. Renews monthly; cancel anytime from this page.</p>
               </div>
             </label>
           </fieldset>
@@ -177,7 +184,7 @@
             <span id="consent-text"></span>
           </label>
 
-          <p class="muted-copy studio-review-note">Every photo is checked by a person before going live, and you can delete yours anytime. <a href="/privacy.html">Privacy &amp; removal details</a></p>
+          <p class="muted-copy studio-review-note">Your friend link works right away (or right after checkout), and a person checks every photo before it joins the public game. You can delete yours anytime. <a href="/privacy.html">Privacy &amp; removal details</a></p>
 
           <p id="form-error" class="form-error" role="alert" hidden></p>
 

@@ -16,13 +16,13 @@ import { readSettings } from '../src/settings.js';
 import { openVotes } from '../src/votes.js';
 import { openDurableVotes } from '../src/worker.js';
 
-const usual = readSettings(), enough = usual.minVotes;
+const usual = readSettings(), enough = 20, threshold20 = { ...usual, minVotes: enough };
 const brelka = { id: 'person-x', name: 'Brelka', alsoRight: ['Brel'] }, kovrik = { id: 'person-y', name: 'Kóvrik', alsoRight: [] };
 const player = number => number.toString(16).padStart(32, '0');
 const times = (count, name) => Array(count).fill(name);
 
 /** Earlier guesses by somebody else each, and then a way to guess as player 1. */
-function after(earlier, { person = brelka, settings = usual, file } = {}) {
+function after(earlier, { person = brelka, settings = threshold20, file } = {}) {
   const votes = openVotes(file);
   const guess = (typed, more) => votes.take({ ...settings, person, player: player(1), by: 'player', typed, ...more });
   earlier.forEach((typed, i) => guess(typed, { player: player(1000 + i) }));
@@ -170,7 +170,7 @@ test('guesses by the owner, an AI or a test are kept, but they are not votes', (
 test('with and without its accents, a wrong name is one name in the tally, unless that is switched off', () => {
   const earlier = [...times(6, 'Osmíra'), ...times(4, 'Osmira'), ...times(enough - 10, 'Dunvel')];
   for (const typed of ['Osmira', 'Osmíra', 'ÖSMIRA']) assert.equal(after(earlier).guess(typed).score, 1000 / enough, typed);
-  const apart = { settings: { ...usual, groupAccents: false } };
+  const apart = { settings: { ...threshold20, groupAccents: false } };
   assert.equal(after(earlier, apart).guess('Osmíra').score, 600 / enough);
   assert.equal(after(earlier, apart).guess('Osmira').score, 400 / enough);
 });
@@ -230,9 +230,20 @@ test('a share is shown as a whole number, 0 only for nobody and 100 only for eve
 });
 
 test('settings that make no sense stop the server from starting', () => {
-  assert.deepEqual([usual.groupAccents, usual.guessesBy, usual.people], [true, 'player', 'made-up']);
+  assert.deepEqual([usual.minVotes, usual.groupAccents, usual.guessesBy, usual.people], [1, true, 'player', 'made-up']);
   assert.equal(readSettings({ MIN_VOTES: '7' }).minVotes, 7);
   for (const env of [{ MIN_VOTES: '0' }, { MIN_VOTES: '2.5' }, { MIN_VOTES: 'many' }, { GROUP_ACCENTS: 'maybe' }, { GUESSES_BY: 'anyone' }]) assert.throws(() => readSettings(env), JSON.stringify(env));
+});
+
+test('default MIN_VOTES = 1 returns unavailable on the first guess and real vote share from the second guess onward', () => {
+  const first = after([], { settings: usual }).guess('Osmira');
+  assert.deepEqual(first, { right: false, score: null, source: 'unavailable', voters: 0, same: null, minVotes: 1 });
+
+  const secondSame = after(['Osmira'], { settings: usual }).guess('Osmira');
+  assert.deepEqual(secondSame, { right: false, score: 100, source: 'votes', voters: 1, same: 1, minVotes: 1 });
+
+  const thirdOther = after(['Osmira', 'Dunvel'], { settings: usual }).guess('Osmira');
+  assert.deepEqual(thirdOther, { right: false, score: 50, source: 'votes', voters: 2, same: 1, minVotes: 1 });
 });
 
 test('score works when person.alsoRight is omitted', () => {

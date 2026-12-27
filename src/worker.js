@@ -207,7 +207,7 @@ export function openDurableVotes(storage) {
       if (!subscriptionId) return false;
       const now = new Date().toISOString();
       storage.sql.exec(END_PASS, now, subscriptionId);
-      storage.sql.exec(`UPDATE profiles SET status = 'paused', updated_at = ? WHERE stripe_subscription_id = ? AND status IN ('active', 'review')`, now, subscriptionId);
+      storage.sql.exec(`UPDATE profiles SET status = 'paused', updated_at = ? WHERE stripe_subscription_id = ? AND status IN ('active', 'review', 'quarantined')`, now, subscriptionId);
       return true;
     },
 
@@ -216,10 +216,48 @@ export function openDurableVotes(storage) {
       return rows.length ? rows[0].status : null;
     },
 
+    profilePlan(id) {
+      const rows = storage.sql.exec('SELECT plan FROM profiles WHERE id = ? LIMIT 1', id).toArray();
+      return rows.length ? rows[0].plan : null;
+    },
+
+    guessableProfile(id) {
+      const rows = storage.sql.exec(
+        `SELECT id, owner_token, name, also_right, ai_priors FROM profiles WHERE id = ? AND status IN ('active', 'review') LIMIT 1`,
+        id
+      ).toArray();
+      if (!rows.length) return null;
+      const row = rows[0];
+      return {
+        id: row.id,
+        ownerToken: row.owner_token,
+        cleared: true,
+        name: row.name,
+        alsoRight: JSON.parse(row.also_right || '[]'),
+        face: `/api/photo/${row.id}.jpg`,
+        alt: 'Community portrait submitted for first-name evaluation',
+        width: 800,
+        height: 1000,
+        community: true,
+        aiPriors: parseStoredAiPriors(row.ai_priors)
+      };
+    },
+
+    isValidDailyCommunityId({ id, player, date }) {
+      const statusRows = storage.sql.exec('SELECT status FROM profiles WHERE id = ? LIMIT 1', id).toArray();
+      if (statusRows[0]?.status === 'active') return true;
+      const guessRows = storage.sql.exec(
+        'SELECT 1 AS yes FROM guesses WHERE person = ? AND player = ? AND time >= ? LIMIT 1',
+        id, player, `${date}T00:00:00.000Z`
+      ).toArray();
+      if (guessRows.length) return true;
+      return storage.sql.exec('SELECT 1 AS yes FROM photo_records WHERE id = ? LIMIT 1', id).toArray().length > 0;
+    },
+
     /** The ones waiting for approval count too. */
     countActiveFreeProfiles(ownerToken) {
       const [row] = storage.sql.exec(
-        `SELECT COUNT(*) AS count FROM profiles WHERE owner_token = ? AND plan = 'free' AND status IN ('active', 'review')`,
+        `SELECT COUNT(*) AS count FROM profiles WHERE owner_token = ? AND plan = 'free' AND status IN ('active', 'review', 'quarantined')`,
         ownerToken
       ).toArray();
       return Number(row?.count ?? 0);
@@ -436,7 +474,7 @@ export function openDurableVotes(storage) {
       };
     },
 
-    completeDailyRun({ date, mode, player, dailyIds }) {
+    completeDailyRun({ date, mode, player, dailyIds, roundSize = dailyIds.length }) {
       storage.transactionSync(() => {
         const existing = storage.sql.exec(
           'SELECT 1 AS yes FROM daily_runs WHERE date = ? AND mode = ? AND player = ? LIMIT 1',
@@ -462,7 +500,7 @@ export function openDurableVotes(storage) {
               voteScoreSum += Number(g.score);
             }
           }
-          const skippedCount = dailyIds.length - guessedCount;
+          const skippedCount = Math.max(0, roundSize - guessedCount);
           const avgVoteShare = voteScoredCount > 0 ? Math.round(voteScoreSum / voteScoredCount) : null;
           storage.sql.exec(
             `INSERT OR IGNORE INTO daily_runs
@@ -484,7 +522,7 @@ export function openDurableVotes(storage) {
         'SELECT player, guessed_count, skipped_count, right_count, vote_scored_count, avg_vote_share FROM daily_runs WHERE date = ? AND mode = ?',
         date, mode
       ).toArray();
-      return buildDailyStatsResponse({ date, mode, roundSize: dailyIds.length, rows, player });
+      return buildDailyStatsResponse({ date, mode, roundSize, rows, player });
     },
 
     dailyStats({ date, mode, player = null, roundSize = 8 }) {
@@ -503,12 +541,14 @@ export class Game {
   constructor(ctx, env) {
     const settings = readSettings(env);
     const votes = openDurableVotes(ctx.storage);
+    const waitUntil = typeof ctx?.waitUntil === 'function' ? p => ctx.waitUntil(p) : p => p.catch(() => {});
     this.app = createApp({
       ...madeUp,
       people: settings.people === 'none' ? [] : madeUp.people,
       votes,
       settings,
-      ai: env.AI ?? null
+      ai: env.AI ?? null,
+      waitUntil
     });
   }
 

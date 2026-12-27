@@ -86,9 +86,11 @@ export function createApp({
     stripeMonthlyUrl = '',
     stripePortalUrl = '',
     stripeWebhookSecret = '',
-    reviewKey = ''
+    reviewKey = '',
+    reviewWebhookUrl = ''
   },
-  ai = null
+  ai = null,
+  waitUntil = p => p.catch(() => {})
 }) {
   // The monthly pass is only sold while customers have somewhere to cancel it.
   const monthlyOffered = Boolean(stripeMonthlyUrl && stripePortalUrl);
@@ -98,6 +100,33 @@ export function createApp({
   /** An owner's key or the review key, sent in a header so that it stays out of addresses and logs. */
   const keyOf = request => (request.headers.get('Authorization') ?? '').replace(/^Bearer /, '');
   const isReviewer = request => Boolean(reviewKey) && sameSecret(keyOf(request), reviewKey);
+
+  function notifyReview({ event, id, plan }) {
+    if (!reviewWebhookUrl) return;
+    const waitingCount = votes.photosToCheck?.('review')?.length ?? 0;
+    const summary = event === 'photo_reported'
+      ? `Photo ${id} (${plan}) reported for review (${waitingCount} waiting)`
+      : `Photo ${id} (${plan}) awaiting review (${waitingCount} waiting)`;
+    const payload = {
+      event,
+      id,
+      plan,
+      waitingCount,
+      reviewUrl: '/review.html',
+      content: summary,
+      text: summary
+    };
+    waitUntil(
+      Promise.resolve()
+        .then(() => fetch(reviewWebhookUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(4000)
+        }))
+        .catch(() => {})
+    );
+  }
 
   function listPeople(request) {
     const url = new URL(request.url);
@@ -115,12 +144,16 @@ export function createApp({
     if (!isValidDailyDate(date, today)) return json({ error: 'Invalid date.' }, 400);
 
     const dailyDeck = selectDailyDeck({ people: basePeople, date, mode: 'daily', size: 8 });
+    const active = votes.activeProfiles?.() ?? [];
+    const featured = active.slice(0, 2);
+    const baseSlots = Math.max(0, 8 - featured.length);
+    const openingDeck = [...featured, ...dailyDeck.slice(0, baseSlots)];
     return json({
       sample,
       mode: 'daily',
       date,
       resetsAt: utcNextMidnight(date),
-      people: dailyDeck.map(publicPerson)
+      people: openingDeck.map(publicPerson)
     });
   }
 
@@ -147,6 +180,20 @@ export function createApp({
         }
       });
     }
+    if (status === 'review') {
+      return json({
+        status: 'review',
+        unlisted: true,
+        person: {
+          id,
+          face: `/api/photo/${id}.jpg`,
+          alt: 'Community portrait submitted for first-name evaluation',
+          width: 800,
+          height: 1000,
+          community: true
+        }
+      }, 200, { 'X-Robots-Tag': 'noindex' });
+    }
     if (votes.wasRemoved?.(id)) {
       return json({ error: 'This portrait was removed by its owner.' }, 410);
     }
@@ -162,7 +209,11 @@ export function createApp({
     const { person: id, player, guess: typed } = asked ?? {};
     if (typeof typed !== 'string' || typed.length > LONGEST_GUESS || !isName(typed)) return json({ error: 'No name.' }, 400);
     if (typeof player !== 'string' || !HEX_32.test(player)) return json({ error: 'No player.' }, 400);
-    const person = fullPool().find(one => one.id === id);
+    const person = (typeof id === 'string' && (
+      basePeople.find(one => one.id === id) ??
+      votes.guessableProfile?.(id) ??
+      fullPool().find(one => one.id === id)
+    )) || null;
     if (!person) return json({ error: 'Nobody by that id.' }, 404);
     const result = votes.take({ person, player, by: guessesBy, typed, groupAccents, minVotes });
     let topGuesses = [];
@@ -193,15 +244,39 @@ export function createApp({
     if (text.length > LONGEST_DAILY_REQ) return json({ error: 'Too long.' }, 413);
     let body = null;
     try { body = JSON.parse(text); } catch { /* handled below */ }
-    const { date, mode, player } = body ?? {};
+    const { date, mode, player, ids } = body ?? {};
     if (typeof player !== 'string' || !HEX_32.test(player)) return json({ error: 'Invalid player.' }, 400);
     if (typeof mode !== 'string' || !DAILY_MODES.includes(mode)) return json({ error: 'Invalid mode.' }, 400);
     if (typeof date !== 'string' || !isValidDailyDate(date)) return json({ error: 'Invalid date.' }, 400);
 
     const dailyIds = selectDailyDeck({ people: basePeople, date, mode, size: 8 }).map(p => p.id);
     if (!dailyIds.length) return json({ error: 'No portraits available for this daily challenge.' }, 400);
+    const roundSize = dailyIds.length || 8;
 
-    return json(votes.completeDailyRun({ date, mode, player, dailyIds }), 200);
+    let roundIds = dailyIds;
+    if (ids !== undefined) {
+      if (!Array.isArray(ids) || ids.length < 1 || ids.length > roundSize) {
+        return json({ error: 'Invalid ids.' }, 400);
+      }
+      const seenIds = new Set();
+      for (const id of ids) {
+        if (typeof id !== 'string' || !PERSON_ID_RE.test(id) || seenIds.has(id)) {
+          return json({ error: 'Invalid ids.' }, 400);
+        }
+        seenIds.add(id);
+        const basePerson = basePeople.find(p => p.id === id);
+        if (basePerson) {
+          if (basePerson.daily === false) return json({ error: 'Invalid ids.' }, 400);
+          continue;
+        }
+        if (!/^u_[0-9a-f]{16}$/.test(id) || !votes.isValidDailyCommunityId?.({ id, player, date })) {
+          return json({ error: 'Invalid ids.' }, 400);
+        }
+      }
+      roundIds = ids;
+    }
+
+    return json(votes.completeDailyRun({ date, mode, player, dailyIds: roundIds, roundSize }), 200);
   }
 
   function dailyStats(request) {
@@ -277,6 +352,7 @@ export function createApp({
       mlConsentVersion: ML_CONSENT_VERSION
     });
     if (!needsPayment) {
+      notifyReview({ event: 'photo_submitted', id, plan });
       return json({
         id,
         status: 'review',
@@ -329,7 +405,7 @@ export function createApp({
     const alsoRight = parseAliases(rawAliases, name);
     const newId = randomProfileId();
     votes.saveConsent({ id: newId, version: CONSENT.version, ai: false });
-    return json(votes.swapSubscriberPhoto({
+    const swapped = votes.swapSubscriberPhoto({
       ownerToken,
       newId,
       name,
@@ -337,7 +413,9 @@ export function createApp({
       imageBytes,
       mlConsent: optedInMl,
       mlConsentVersion: ML_CONSENT_VERSION
-    }));
+    });
+    if (swapped) notifyReview({ event: 'photo_swapped', id: newId, plan: 'monthly' });
+    return json(swapped);
   }
 
   async function updateConsent(request) {
@@ -372,6 +450,25 @@ export function createApp({
     const removed = votes.removeProfile({ id, ownerToken }) || votes.dismissNotice({ id, ownerToken });
     if (!removed) return json({ error: 'Profile not found.' }, 404);
     return json({ removed: true, id });
+  }
+
+  async function report(request) {
+    if (!/^application\/json\b/i.test(request.headers.get('Content-Type') ?? '')) return json({ error: 'Send JSON.' }, 415);
+    const text = await request.text();
+    if (text.length > LONGEST_GUESS_REQ) return json({ error: 'Too long.' }, 413);
+    let body = null;
+    try { body = JSON.parse(text); } catch { /* handled below */ }
+    const { id, player, reason } = body ?? {};
+    if (typeof id !== 'string' || !/^u_[0-9a-f]{16}$/.test(id)) return json({ error: 'Invalid profile id.' }, 400);
+    if (typeof player !== 'string' || !HEX_32.test(player)) return json({ error: 'Invalid player.' }, 400);
+    if (typeof reason !== 'string' || !Object.hasOwn(REASONS, reason)) return json({ error: 'Choose one of the report reasons.' }, 400);
+
+    const outcome = votes.reportPhoto?.({ id, reporter: player, reason });
+    if (!outcome?.found) return json({ error: 'Portrait not found.' }, 404);
+    if (!outcome.alreadyQuarantined && outcome.inserted) {
+      notifyReview({ event: 'photo_reported', id, plan: outcome.plan });
+    }
+    return json({ reported: true }, 200);
   }
 
   /** For whoever holds the review key: what is waiting and what is live, and one decision at a time. */
@@ -410,12 +507,13 @@ export function createApp({
       const refId = obj.client_reference_id;
       const paid = obj.payment_status === 'paid' || type === 'checkout.session.async_payment_succeeded';
       if (paid && typeof refId === 'string' && /^u_[0-9a-f]{16}$/.test(refId)) {
-        votes.markPaid({
+        const moved = votes.markPaid({
           id: refId,
           sessionId: obj.id ?? null,
           customerId: typeof obj.customer === 'string' ? obj.customer : null,
           subscriptionId: typeof obj.subscription === 'string' ? obj.subscription : null
         });
+        if (moved) notifyReview({ event: 'photo_paid', id: refId, plan: votes.profilePlan?.(refId) ?? 'paid' });
       }
     } else if (type === 'customer.subscription.deleted') {
       if (typeof obj.id === 'string') votes.pauseSubscription(obj.id);
@@ -423,24 +521,27 @@ export function createApp({
     return json({ received: true });
   }
 
-  /** Until a photo is live, only its owner and the reviewer can open it. */
+  /** Pending, paused, and quarantined photos are only open to their owner and the reviewer; unlisted review photos are open for direct friend-link sharing with no-store & noindex. */
   function servePhoto(request, pathname) {
     const id = pathname.match(/^\/api\/photo\/(u_[0-9a-f]{16})\.jpg$/)?.[1];
     const photo = id && votes.photoAccess(id);
-    if (!photo || !(photo.live || keyOf(request) === photo.owner || isReviewer(request))) return json({ error: 'Not found.' }, 404);
+    if (!photo || !(photo.live || photo.status === 'review' || keyOf(request) === photo.owner || isReviewer(request))) return json({ error: 'Not found.' }, 404);
+    const headers = {
+      'Content-Type': 'image/jpeg',
+      'Cache-Control': photo.live ? 'private, max-age=300' : 'no-store',           // shared caches must not keep a photo its owner can delete
+      'X-Content-Type-Options': 'nosniff'
+    };
+    if (photo.status === 'review') headers['X-Robots-Tag'] = 'noindex';
     return new Response(votes.photoBytes(id), {
       status: 200,
-      headers: {
-        'Content-Type': 'image/jpeg',
-        'Cache-Control': photo.live ? 'private, max-age=300' : 'no-store',           // shared caches must not keep a photo its owner can delete
-        'X-Content-Type-Options': 'nosniff'
-      }
+      headers
     });
   }
 
   const routes = {
     '/api/people': [['GET', 'HEAD'], listPeople],
     '/api/guess': [['POST'], guess],
+    '/api/report': [['POST'], report],
     '/api/daily/complete': [['POST'], completeDaily],
     '/api/daily/stats': [['GET', 'HEAD'], dailyStats],
     '/api/profile': [['GET', 'HEAD'], getProfile],

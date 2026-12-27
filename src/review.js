@@ -81,6 +81,15 @@ export const REVIEW_SETUP = [
   )`,
   'CREATE INDEX IF NOT EXISTS photo_records_owner_idx ON photo_records (owner_token)',
 
+  `CREATE TABLE IF NOT EXISTS photo_reports (
+    id TEXT NOT NULL,
+    reporter TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (id, reporter)
+  )`,
+  'CREATE INDEX IF NOT EXISTS photo_reports_id_idx ON photo_reports (id)',
+
   // Photos from before anybody checked them wait their turn like the rest.
   `UPDATE profiles SET status = 'review' WHERE status = 'active'
     AND NOT EXISTS (SELECT 1 FROM photo_records r WHERE r.id = profiles.id AND r.approved_at IS NOT NULL)`
@@ -99,6 +108,7 @@ export function reviewStore({ all, transaction, erased = () => {} }) {
       id
     );
     if (profile) recordMlTombstones({ all, row: profile, revokedAt: time });
+    all('DELETE FROM photo_reports WHERE id = ?', id);
     all('DELETE FROM guesses WHERE person = ?', id);
     all('DELETE FROM profiles WHERE id = ?', id);
     all('INSERT OR IGNORE INTO photo_records (id) VALUES (?)', id);
@@ -118,34 +128,82 @@ export function reviewStore({ all, transaction, erased = () => {} }) {
     },
     aiAllowed: id => first('SELECT id FROM photo_records WHERE id = ? AND ai_ok = 1', id) !== null,
 
-    /** Oldest first. `status` is 'review' for the ones waiting and 'active' for the ones players see. */
-    photosToCheck: status => all(`SELECT p.id, p.name, p.also_right, p.plan, p.created_at, r.consented_at, r.ai_ok
-      FROM profiles p LEFT JOIN photo_records r ON r.id = p.id WHERE p.status = ? ORDER BY p.created_at ASC`, status).map(row => ({
-      id: row.id,
-      face: `/api/photo/${row.id}.jpg`,
-      name: row.name,
-      alsoRight: JSON.parse(row.also_right || '[]'),
-      plan: row.plan,
-      sentAt: row.created_at,
-      agreedAt: row.consented_at ?? null,
-      ai: Number(row.ai_ok ?? 0) === 1
-    })),
+    /** Oldest first (with quarantined items surfaced first in the review queue). `status` is 'review' for waiting/quarantined and 'active' for live. */
+    photosToCheck: status => {
+      const rows = status === 'review'
+        ? all(`SELECT p.id, p.name, p.also_right, p.plan, p.status, p.created_at, r.consented_at, r.ai_ok
+               FROM profiles p LEFT JOIN photo_records r ON r.id = p.id
+               WHERE p.status IN ('review', 'quarantined')
+               ORDER BY CASE WHEN p.status = 'quarantined' THEN 0 ELSE 1 END ASC, p.created_at ASC`)
+        : all(`SELECT p.id, p.name, p.also_right, p.plan, p.status, p.created_at, r.consented_at, r.ai_ok
+               FROM profiles p LEFT JOIN photo_records r ON r.id = p.id
+               WHERE p.status = ?
+               ORDER BY p.created_at ASC`, status);
+      return rows.map(row => ({
+        id: row.id,
+        face: `/api/photo/${row.id}.jpg`,
+        name: row.name,
+        alsoRight: JSON.parse(row.also_right || '[]'),
+        plan: row.plan,
+        sentAt: row.created_at,
+        agreedAt: row.consented_at ?? null,
+        ai: Number(row.ai_ok ?? 0) === 1,
+        quarantined: row.status === 'quarantined',
+        reports: all(
+          'SELECT reason, COUNT(*) AS count FROM photo_reports WHERE id = ? GROUP BY reason ORDER BY count DESC, reason ASC',
+          row.id
+        ).map(rep => ({
+          reason: rep.reason,
+          text: REASONS[rep.reason] ?? rep.reason,
+          count: Number(rep.count)
+        }))
+      }));
+    },
 
-    /** Puts a waiting photo live. A monthly pass has one photo live at a time, so its earlier one is paused now and not before. */
+    /** Records a player report. Unreviewed 'review' photos auto-quarantine on the 1st new report; already-approved 'active' photos stay active for moderator review. */
+    reportPhoto: ({ id, reporter, reason }) => transaction(() => {
+      const photo = first("SELECT status, plan FROM profiles WHERE id = ? AND status IN ('review', 'active', 'quarantined')", id);
+      if (!photo) return { found: false };
+      if (photo.status === 'quarantined') {
+        return { found: true, alreadyQuarantined: true, inserted: false, status: 'quarantined', plan: photo.plan };
+      }
+      const existing = first('SELECT 1 AS yes FROM photo_reports WHERE id = ? AND reporter = ? LIMIT 1', id, reporter);
+      if (existing) {
+        return { found: true, alreadyQuarantined: false, inserted: false, status: photo.status, plan: photo.plan };
+      }
+      const time = now();
+      all('INSERT OR IGNORE INTO photo_reports (id, reporter, reason, created_at) VALUES (?, ?, ?, ?)', id, reporter, reason, time);
+      let nextStatus = photo.status;
+      if (photo.status === 'review') {
+        all("UPDATE profiles SET status = 'quarantined', updated_at = ? WHERE id = ? AND status = 'review'", time, id);
+        nextStatus = 'quarantined';
+      }
+      return {
+        found: true,
+        alreadyQuarantined: false,
+        inserted: true,
+        status: nextStatus,
+        previousStatus: photo.status,
+        plan: photo.plan
+      };
+    }),
+
+    /** Puts a waiting or quarantined photo live. A monthly pass has one photo live at a time, so its earlier one is paused now and not before. */
     approvePhoto: id => transaction(() => {
-      const photo = first("SELECT stripe_subscription_id AS subscription FROM profiles WHERE id = ? AND status = 'review'", id);
+      const photo = first("SELECT stripe_subscription_id AS subscription FROM profiles WHERE id = ? AND status IN ('review', 'quarantined')", id);
       if (!photo) return false;
       const time = now();
       if (photo.subscription) all("UPDATE profiles SET status = 'paused', updated_at = ? WHERE stripe_subscription_id = ? AND status = 'active'", time, photo.subscription);
+      all('DELETE FROM photo_reports WHERE id = ?', id);
       all('INSERT OR IGNORE INTO photo_records (id) VALUES (?)', id);
       all('UPDATE photo_records SET approved_at = ? WHERE id = ?', time, id);
       all("UPDATE profiles SET status = 'active', updated_at = ?, ai_priors = NULL WHERE id = ?", time, id);   // no estimate from before its owner was asked
       return true;
     }),
 
-    /** Deletes a photo that is waiting or live, and leaves its owner the reason. Whoever paid for just this photo can send another. */
+    /** Deletes a photo that is waiting, live, or quarantined, and leaves its owner the reason. Whoever paid for just this photo can send another. */
     rejectPhoto: (id, reason) => eraseIf(() => {
-      const photo = first("SELECT plan, owner_token AS owner FROM profiles WHERE id = ? AND status IN ('review', 'active')", id);
+      const photo = first("SELECT plan, owner_token AS owner FROM profiles WHERE id = ? AND status IN ('review', 'active', 'quarantined')", id);
       if (!photo) return false;
       erase({ id, endedAs: 'rejected', reason, tell: photo.owner, replacementDue: photo.plan === 'single' });
       return true;
@@ -153,9 +211,9 @@ export function reviewStore({ all, transaction, erased = () => {} }) {
 
     /** For its owner. A monthly pass is not touched, and a photo that was paid for but never shown can be replaced. */
     removeProfile: ({ id, ownerToken }) => eraseIf(() => {
-      const photo = first('SELECT plan, status FROM profiles WHERE id = ? AND owner_token = ?', id, ownerToken);
+      const photo = first('SELECT p.plan, p.status, r.approved_at FROM profiles p LEFT JOIN photo_records r ON r.id = p.id WHERE p.id = ? AND p.owner_token = ?', id, ownerToken);
       if (!photo) return false;
-      const replacementDue = photo.plan === 'single' && photo.status === 'review';
+      const replacementDue = photo.plan === 'single' && (photo.status === 'review' || (photo.status === 'quarantined' && photo.approved_at === null));
       erase({ id, endedAs: 'removed', tell: replacementDue ? ownerToken : null, replacementDue });
       return true;
     }),
@@ -178,11 +236,11 @@ export function reviewStore({ all, transaction, erased = () => {} }) {
       return due !== null;
     }),
 
-    isWaiting: (ownerToken, plan) => first("SELECT id FROM profiles WHERE owner_token = ? AND plan = ? AND status = 'review' LIMIT 1", ownerToken, plan) !== null,
+    isWaiting: (ownerToken, plan) => first("SELECT id FROM profiles WHERE owner_token = ? AND plan = ? AND status IN ('review', 'quarantined') LIMIT 1", ownerToken, plan) !== null,
     /** Who may look at a photo depends on whether it is live and whose it is. */
     photoAccess(id) {
       const photo = first('SELECT status, owner_token AS owner FROM profiles WHERE id = ?', id);
-      return photo && { live: photo.status === 'active', owner: photo.owner };
+      return photo && { live: photo.status === 'active', status: photo.status, owner: photo.owner };
     }
   };
 }

@@ -94,9 +94,29 @@ function card(photo, live) {
     fail("That didn't go through. Check your connection and try again.");
   }
 
+  const reports = Array.isArray(photo.reports) ? photo.reports : [];
+  const hasReports = Boolean(photo.quarantined) || reports.length > 0;
+  const totalReports = reports.reduce((sum, rep) => sum + (Number(rep.count) || 0), 0);
+  const reportSummary = reports.length
+    ? reports.map(rep => `${rep.text} (${rep.count})`).join(', ')
+    : 'Flagged by a player.';
+  const chips = [
+    ...(hasReports ? [make('span', 'status-chip reported', 'Reported')] : []),
+    ...(photo.quarantined ? [make('span', 'status-chip skip', 'Paused from friend link')] : []),
+    make('span', 'status-chip skip', PLANS[photo.plan] ?? photo.plan)
+  ];
+  const reportBox = hasReports
+    ? make('div', 'review-report-box',
+        make('p', 'review-report-title', totalReports > 0
+          ? `Flagged for review (${totalReports} ${totalReports === 1 ? 'report' : 'reports'})`
+          : 'Flagged for review'),
+        make('p', 'review-report-reasons', `Reasons: ${reportSummary}`))
+    : null;
+
   const el = make('article', 'prose-card review-card', image, make('div', 'review-facts',
-    make('div', 'eval-chips', make('span', 'status-chip skip', PLANS[photo.plan] ?? photo.plan)),
+    make('div', 'eval-chips', ...chips),
     make('h3', '', photo.name),
+    ...(reportBox ? [reportBox] : []),
     ...(photo.alsoRight.length ? [make('p', 'muted-copy', `Also accepted: ${photo.alsoRight.join(', ')}`)] : []),
     make('p', 'muted-copy', photo.agreedAt ? `Sent ${dayOf(photo.sentAt)}. They confirmed it's their own photo and that they're 18 or older.` : `Sent ${dayOf(photo.sentAt)}, before confirmations were saved.`),
     make('div', 'eval-actions', ...(live ? [] : [approve]), refuse),

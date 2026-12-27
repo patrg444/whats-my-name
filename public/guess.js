@@ -11,10 +11,14 @@ const verdictPill = $('verdict-pill'), verdictExtra = $('verdict-extra');
 const reveal = $('reveal'), revealMatch = $('reveal-match'), revealName = $('reveal-name'), revealSub = $('reveal-sub'), revealTop = $('reveal-top');
 const revealTopTitle = $('reveal-top-title'), revealTopList = $('reveal-top-list');
 const guessRow = $('guess-row'), next = $('next'), nextWords = $('next-words'), ctas = $('guess-ctas'), news = $('news');
+const reportBox = $('report-box'), reportToggle = $('report-toggle'), reportPanel = $('report-panel');
+const reportReason = $('report-reason'), reportError = $('report-error');
+const reportSubmit = $('report-submit'), reportCancel = $('report-cancel'), reportDone = $('report-done');
 
 const HEX_32 = /^[0-9a-f]{32}$/;
 const touch = matchMedia('(pointer: coarse)');
 let personId = '';
+let personStatus = 'active';
 let phase = 'loading', shownAt = 0;
 let me = null;
 
@@ -70,11 +74,13 @@ function make(tagName, className = '', ...content) {
   return element;
 }
 
+const voteWord = count => (count === 1 ? 'vote' : 'votes');
+
 function renderTopGuesses(result, hasProgress) {
   const topList = Array.isArray(result?.topGuesses) ? result.topGuesses.slice(0, 5) : [];
   const topSource = result?.topGuessesSource;
   if (topList.length > 0 && topSource === 'votes') {
-    const titleText = `Top 5 community guesses (${result.voters} votes)`;
+    const titleText = `Top 5 community guesses (${result.voters} ${voteWord(result.voters)})`;
     revealTopTitle.textContent = titleText;
     const items = topList.map((item, idx) => {
       const rank = make('span', 'top-rank', `${idx + 1}.`);
@@ -100,11 +106,14 @@ function renderTopGuesses(result, hasProgress) {
     return `${titleText}: ${spokenTop}.`;
   }
 
-  const statusText = hasProgress && result.voters === 0
-    ? `No community votes yet. Scores appear once ${result.minVotes} votes are collected.`
-    : (hasProgress
-      ? `Community guesses are still being collected (${result.voters}/${result.minVotes} community votes).`
-      : 'Community guesses are still being collected.');
+  let statusText = 'Community guesses are still being collected.';
+  if (hasProgress && result.minVotes === 1) {
+    statusText = 'Crowd shares start with the next vote.';
+  } else if (hasProgress && result.voters === 0) {
+    statusText = `No community votes yet. Scores appear once ${result.minVotes} votes are collected.`;
+  } else if (hasProgress) {
+    statusText = `Community guesses are still being collected (${result.voters}/${result.minVotes} community votes).`;
+  }
   revealTopTitle.textContent = statusText;
   revealTopList.replaceChildren();
   revealTopList.hidden = true;
@@ -165,10 +174,12 @@ function showReveal(result) {
 
   if (source === 'votes') {
     verdictPill.textContent = `${result.score}% guessed ${guess}`;
-    verdictExtra.textContent = `${result.same}/${result.voters} votes`;
+    verdictExtra.textContent = `${result.same}/${result.voters} ${voteWord(result.voters)}`;
   } else {
     verdictPill.textContent = result?.right ? 'Name match' : 'Real name revealed';
-    verdictExtra.textContent = hasProgress ? `${result.voters}/${result.minVotes} community votes` : '';
+    verdictExtra.textContent = hasProgress
+      ? (result.minVotes === 1 ? 'First vote recorded' : `${result.voters}/${result.minVotes} community votes`)
+      : '';
   }
 
   revealMatch.hidden = result?.right !== true;
@@ -181,9 +192,14 @@ function showReveal(result) {
   guessRow.hidden = true;
   ctas.hidden = false;
 
-  const baseNews = source === 'votes'
-    ? `Your guess: ${guess}. ${result.score}% of ${result.voters} community votes (${result.same} of ${result.voters}). Real name: ${name}.`
-    : `Your guess: ${guess}. Real name: ${name}.${hasProgress ? ` ${result.voters} of ${result.minVotes} community votes collected.` : ''}`;
+  let baseNews;
+  if (source === 'votes') {
+    baseNews = `Your guess: ${guess}. ${result.score}% of ${result.voters} community ${voteWord(result.voters)} (${result.same} of ${result.voters}). Real name: ${name}.`;
+  } else if (hasProgress && result.minVotes === 1) {
+    baseNews = `Your guess: ${guess}. Real name: ${name}. First vote recorded.`;
+  } else {
+    baseNews = `Your guess: ${guess}. Real name: ${name}.${hasProgress ? ` ${result.voters} of ${result.minVotes} community votes collected.` : ''}`;
+  }
   news.textContent = `${result?.right ? 'Name match! ' : ''}${baseNews}${topLine ? ` ${topLine}` : ''}`;
   $('play-daily-cta').focus({ preventScroll: true });
 }
@@ -242,6 +258,71 @@ document.addEventListener('keydown', event => { if (event.key === 'Enter' && eve
 next.addEventListener('mousedown', event => event.preventDefault());
 typeInto(field, () => phase === 'guessing');
 
+function closeReportPanel() {
+  reportPanel.hidden = true;
+  reportToggle.setAttribute('aria-expanded', 'false');
+  reportError.textContent = '';
+  reportError.hidden = true;
+}
+
+reportToggle.addEventListener('click', () => {
+  const nextOpen = reportPanel.hidden;
+  reportPanel.hidden = !nextOpen;
+  reportToggle.setAttribute('aria-expanded', String(nextOpen));
+  reportError.hidden = true;
+  if (nextOpen) reportReason.focus();
+});
+
+reportCancel.addEventListener('click', () => {
+  closeReportPanel();
+  reportToggle.focus();
+});
+
+reportSubmit.addEventListener('click', async () => {
+  reportError.hidden = true;
+  const reason = reportReason.value;
+  if (!reason) {
+    reportError.textContent = 'Choose a reason first.';
+    reportError.hidden = false;
+    reportReason.focus();
+    return;
+  }
+
+  reportSubmit.disabled = true;
+  reportCancel.disabled = true;
+  reportSubmit.textContent = 'Sending…';
+
+  const res = await fetch('/api/report', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: personId, player: player(), reason })
+  }).catch(() => null);
+
+  if (!res?.ok) {
+    const errPayload = await res?.json().catch(() => ({}));
+    reportSubmit.disabled = false;
+    reportCancel.disabled = false;
+    reportSubmit.textContent = 'Submit report';
+    reportError.textContent = errPayload?.error || 'Could not send report. Please try again.';
+    reportError.hidden = false;
+    return;
+  }
+
+  const msg = 'Report received. This photo has been flagged for review.';
+  news.textContent = msg;
+  closeReportPanel();
+  if (personStatus === 'review') {
+    phase = 'missing';
+    $('missing-title').textContent = 'Portrait unavailable';
+    $('missing-copy').textContent = msg;
+    showPanel('missing');
+  } else {
+    reportToggle.hidden = true;
+    reportDone.textContent = msg;
+    reportDone.hidden = false;
+  }
+});
+
 async function init() {
   personId = extractPersonId();
   if (!personId) {
@@ -271,6 +352,7 @@ async function init() {
 
   const data = await res.json();
   const person = data.person;
+  personStatus = data.status ?? 'active';
   const ownerKey = await checkOwnership(personId);
   if (ownerKey) {
     const shareUrl = `${location.origin}/guess/${personId}`;
@@ -289,6 +371,11 @@ async function init() {
   imgEl.width = person.width;
   imgEl.height = person.height;
   badgeEl.hidden = !person.community;
+  reportBox.hidden = !person.community;
+  closeReportPanel();
+  reportToggle.hidden = false;
+  reportDone.hidden = true;
+  reportReason.value = '';
 
   phase = 'guessing';
   syncControls();

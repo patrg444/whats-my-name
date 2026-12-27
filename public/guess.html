@@ -108,6 +108,29 @@
           <a class="action-link-btn" href="/evaluate.html">Upload your photo →</a>
         </div>
       </section>
+
+      <div id="report-box" class="report-box" hidden>
+        <div class="report-bar">
+          <button id="report-toggle" class="secondary small-btn report-toggle" type="button" aria-expanded="false" aria-controls="report-panel">Report photo</button>
+          <p id="report-done" class="report-done" role="status" hidden></p>
+        </div>
+        <div id="report-panel" class="report-panel" hidden>
+          <label for="report-reason">Why are you reporting this photo?</label>
+          <select id="report-reason" class="text-input">
+            <option value="">Choose a reason…</option>
+            <option value="not-you">It may not be a photo of the sender</option>
+            <option value="unclear">Face isn't clear enough to guess from</option>
+            <option value="group">It shows more than one person</option>
+            <option value="under-18">It may show someone under 18</option>
+            <option value="unsuitable">The photo or name isn't suitable for this game</option>
+          </select>
+          <p id="report-error" class="form-error" role="alert" hidden></p>
+          <div class="report-actions">
+            <button id="report-submit" class="primary small-btn" type="button">Submit report</button>
+            <button id="report-cancel" class="secondary small-btn" type="button">Cancel</button>
+          </div>
+        </div>
+      </div>
     </div>
   </form>
 

@@ -71,34 +71,68 @@ export function formatCountdown(resetsAt) {
   return `${hours}h ${minutes}m`;
 }
 
-export function buildShareText({ date, history = [], stats = null, roundSize = 8 }) {
+function isCrowdLeaderResult(result) {
+  return result?.source === 'votes' &&
+    result.same > 0 &&
+    result.same >= (result.topGuesses?.[0]?.count ?? 0);
+}
+
+export function buildShareText({ date, history = [], stats = null, roundSize = 8, origin } = {}) {
   const day = date || utcToday();
   const lines = [`What's My Name? (${day})`];
 
   if (history.length > 0) {
     const grid = history.map(entry => {
       if (entry.skipped) return '⬜';
-      return entry.result?.right ? '🟩' : '🟨';
+      const res = entry.result;
+      if (res?.source === 'votes') {
+        if (isCrowdLeaderResult(res) || res.right) return '🟩';
+        return res.score > 0 ? '🟨' : '⬛';
+      }
+      return res?.right ? '🟩' : '⬛';
     }).join('');
     lines.push(grid);
   }
 
   const run = stats?.run;
-  const guessed = run?.guessedCount ?? history.filter(item => !item.skipped).length;
-  const matches = run?.rightCount ?? history.filter(item => !item.skipped && item.result?.right).length;
+  const guessedList = history.filter(item => !item.skipped);
+  const guessed = run?.guessedCount ?? guessedList.length;
+  const matches = run?.rightCount ?? guessedList.filter(item => item.result?.right === true).length;
   const total = stats?.roundSize ?? (history.length || roundSize);
+  const voteScored = guessedList.filter(item =>
+    item.result?.source === 'votes' &&
+    typeof item.result.score === 'number' &&
+    Number.isFinite(item.result.score)
+  );
 
-  if (run && typeof run.avgVoteShare === 'number') {
-    lines.push(`${run.avgVoteShare}% avg community agreement · ${matches}/${total} name matches`);
+  if (voteScored.length > 0) {
+    const avg = Math.round(voteScored.reduce((sum, item) => sum + item.result.score, 0) / voteScored.length);
+    const leaderHits = voteScored.filter(item => isCrowdLeaderResult(item.result)).length;
+    const bestScore = Math.max(...voteScored.map(item => item.result.score));
+    lines.push(
+      `${avg}% avg crowd match · ${leaderHits}/${voteScored.length} #1 crowd ${leaderHits === 1 ? 'call' : 'calls'}` +
+      `${bestScore > 0 ? ` · best ${bestScore}%` : ''}` +
+      `${matches > 0 ? ` · ${matches} exact ${matches === 1 ? 'hit' : 'hits'}` : ''}`
+    );
+  } else if (run && typeof run.avgVoteShare === 'number') {
+    lines.push(
+      `${run.avgVoteShare}% avg crowd match · ${guessed}/${total} guessed` +
+      `${matches > 0 ? ` · ${matches} exact ${matches === 1 ? 'hit' : 'hits'}` : ''}`
+    );
   } else {
-    lines.push(`${guessed}/${total} guessed · ${matches}/${total} name matches`);
+    lines.push(
+      `${guessed}/${total} portraits guessed` +
+      `${matches > 0 ? ` · ${matches} exact ${matches === 1 ? 'hit' : 'hits'}` : ''}`
+    );
   }
 
   if (stats && typeof stats.aheadPercent === 'number' && stats.metricPoolCount > 1) {
     lines.push(`Ahead of ${stats.aheadPercent}% of ${stats.metricPoolCount} players today`);
   }
 
-  lines.push(location.origin);
+  const shareOrigin = (typeof origin === 'string' && origin) ||
+    (typeof location !== 'undefined' && location.origin ? location.origin : 'https://namemyface.com');
+  lines.push(shareOrigin);
   return lines.join('\n');
 }
 

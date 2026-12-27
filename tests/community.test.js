@@ -145,7 +145,20 @@ test('/evaluate.html sample preview, guidelines, 3-tier selector, free cropper s
     await fillAndSubmitFree(page, { name: 'Claire', alsoRight: 'Clare' });
     await page.until(() => !document.getElementById('free-success').hidden && document.querySelectorAll('#eval-list .eval-card').length === 1 && !document.getElementById('submit-btn').disabled);
     await page.until(() => window.scrollY <= 1);
-    assert.ok((await page.run(() => document.querySelector('#eval-list .eval-card').innerText)).includes('Waiting for approval'));
+    const freeSuccessState = await page.run(() => ({
+      guessUrl: document.getElementById('free-guess-url').textContent,
+      resultsUrl: document.getElementById('free-results-url').textContent,
+      copyText: document.getElementById('free-success-copy').textContent,
+      hasCopyGuess: document.getElementById('copy-free-guess').checkVisibility(),
+      cardText: document.querySelector('#eval-list .eval-card').innerText,
+      cardHasCopyGuess: Boolean(document.querySelector('#eval-list .eval-card button[aria-label*="Copy the link to send to friends"]'))
+    }));
+    assert.match(freeSuccessState.guessUrl, /\/guess\/u_[0-9a-f]{16}$/);
+    assert.match(freeSuccessState.resultsUrl, /\/results\/u_[0-9a-f]{16}#key=[0-9a-f]{32}$/);
+    assert.equal(freeSuccessState.copyText, 'Your link for friends works right now. A person will also review your photo before it joins the public game.');
+    assert.equal(freeSuccessState.hasCopyGuess, true);
+    assert.ok(freeSuccessState.cardText.includes('Friend link live · Public review'));
+    assert.equal(freeSuccessState.cardHasCopyGuess, true);
     await approveNewest(server, page);
     await clickVisible(page, '#refresh-evals');
     await page.until(() => document.querySelector('#eval-list .eval-card').innerText.includes('Live in rotation'));
@@ -476,7 +489,7 @@ test('/evaluate.html mobile dashboard buttons do not shrink/clip text and restor
     });
     assert.equal(await freshPage.run(() => localStorage.getItem('profile_owner')), savedKey);
     assert.equal(await freshPage.run(() => document.querySelector('#eval-list .eval-card img.eval-thumb').getAttribute('alt')), 'Submitted portrait for Claire');
-    assert.ok((await freshPage.run(() => document.querySelector('#eval-list .eval-card').innerText)).includes('Waiting for approval'));
+    assert.ok((await freshPage.run(() => document.querySelector('#eval-list .eval-card').innerText)).includes('Friend link live · Public review'));
     assert.ok((await freshPage.run(() => document.getElementById('payment-banner').textContent)).includes('for that private link'));
     assert.deepEqual(freshPage.errors, []);
 
@@ -511,6 +524,139 @@ test('/evaluate.html mobile dashboard buttons do not shrink/clip text and restor
   } finally {
     await freshPage.close();
     await page.close();
+    await server.close();
+  }
+});
+
+test('/guess/:id immediate friend sharing in review, MIN_VOTES=1 singular/plural grammar, Report photo visibility & quarantine, and touch/WCAG checks', { timeout: 90_000 }, async () => {
+  const server = await startServer({ env: { MIN_VOTES: '1', REVIEW_KEY } });
+  const ownerPage = await chrome.open(`${server.url}/evaluate.html`, { width: 1280, height: 800 });
+  const friend1 = await chrome.open(server.url, { width: 1280, height: 800 });
+  const friend2 = await chrome.open(server.url, { width: 1280, height: 800 });
+  const friend3 = await chrome.open(server.url, { width: 1280, height: 800 });
+
+  try {
+    // 1. Curated portrait /guess/c01 hides Report photo control
+    await friend1.go(`${server.url}/guess/c01`);
+    await friend1.until(() => !document.getElementById('guess-stage').hidden && document.getElementById('guess-img').complete);
+    assert.equal(await friend1.run(() => document.getElementById('report-box').hidden), true);
+
+    // 2. Owner uploads portrait (stays in 'review' — NOT approved yet)
+    await ownerPage.until(() => document.querySelector('#sample-preview img')?.complete);
+    await fillAndSubmitFree(ownerPage, { name: 'Claire' });
+    await ownerPage.until(() => !document.getElementById('free-success').hidden);
+    const guessUrl = await ownerPage.run(() => document.getElementById('free-guess-url').textContent);
+    const personId = guessUrl.match(/\/guess\/(u_[0-9a-f]{16})$/)[1];
+    assert.equal(server.votes.profileStatus(personId), 'review');
+
+    // Audit #free-success touch targets & contrast across light & dark desktop/mobile
+    for (const vp of VIEWPORTS) {
+      for (const dark of [false, true]) {
+        await ownerPage.look({ width: vp.width, height: vp.height, touch: vp.touch, dark });
+        await ownerPage.until(w => innerWidth === w, vp.width);
+        await auditPage(ownerPage, `/evaluate.html #free-success (${vp.name}, ${dark ? 'dark' : 'light'})`);
+      }
+    }
+
+    // 3. Friend 1 guesses while photo is still in 'review' -> MIN_VOTES = 1 first-vote copy
+    await friend1.go(guessUrl);
+    await friend1.until(() => !document.getElementById('guess-stage').hidden && document.getElementById('guess-img').complete);
+    assert.equal(await friend1.run(() => document.getElementById('report-box').hidden), false);
+    await friend1.run(() => document.getElementById('guess').focus());
+    await friend1.type('Maren');
+    await friend1.enter();
+    await friend1.until(() => document.getElementById('tag').dataset.mode === 'reveal');
+    const firstReveal = await friend1.run(() => ({
+      verdictExtra: document.getElementById('verdict-extra').textContent,
+      topTitle: document.getElementById('reveal-top-title').textContent,
+      news: document.getElementById('news').textContent
+    }));
+    assert.equal(firstReveal.verdictExtra, 'First vote recorded');
+    assert.equal(firstReveal.topTitle, 'Crowd shares start with the next vote.');
+    assert.ok(firstReveal.news.includes('First vote recorded. Crowd shares start with the next vote.'), firstReveal.news);
+
+    // 4. Friend 2 guesses -> singular "1 vote" / "1/1 vote"
+    await friend2.go(guessUrl);
+    await friend2.until(() => !document.getElementById('guess-stage').hidden && document.getElementById('guess-img').complete);
+    await friend2.run(() => document.getElementById('guess').focus());
+    await friend2.type('Maren');
+    await friend2.enter();
+    await friend2.until(() => document.getElementById('tag').dataset.mode === 'reveal');
+    const secondReveal = await friend2.run(() => ({
+      verdictPill: document.getElementById('verdict-pill').textContent,
+      verdictExtra: document.getElementById('verdict-extra').textContent,
+      topTitle: document.getElementById('reveal-top-title').textContent,
+      news: document.getElementById('news').textContent
+    }));
+    assert.equal(secondReveal.verdictPill, '100% guessed Maren');
+    assert.equal(secondReveal.verdictExtra, '1/1 vote');
+    assert.equal(secondReveal.topTitle, 'Top 5 community guesses (1 vote)');
+    assert.ok(secondReveal.news.includes('100% of 1 community vote (1 of 1).'), secondReveal.news);
+
+    // 5. Friend 3 guesses -> plural "2 votes" / "1/2 votes" + open Report photo UI and audit touch/WCAG across viewports
+    await friend3.go(guessUrl);
+    await friend3.until(() => !document.getElementById('guess-stage').hidden && document.getElementById('guess-img').complete);
+    await friend3.run(() => document.getElementById('guess').focus());
+    await friend3.type('Claire');
+    await friend3.enter();
+    await friend3.until(() => document.getElementById('tag').dataset.mode === 'reveal');
+    const thirdReveal = await friend3.run(() => ({
+      verdictExtra: document.getElementById('verdict-extra').textContent,
+      topTitle: document.getElementById('reveal-top-title').textContent,
+      news: document.getElementById('news').textContent
+    }));
+    assert.equal(thirdReveal.verdictExtra, '0/2 votes');
+    assert.equal(thirdReveal.topTitle, 'Top 5 community guesses (2 votes)');
+    assert.ok(thirdReveal.news.includes('Name match! '), thirdReveal.news);
+
+    await clickVisible(friend3, '#report-toggle');
+    await friend3.until(() => !document.getElementById('report-panel').hidden);
+    for (const vp of VIEWPORTS) {
+      for (const dark of [false, true]) {
+        await friend3.look({ width: vp.width, height: vp.height, touch: vp.touch, dark });
+        await friend3.until(w => innerWidth === w, vp.width);
+        await auditPage(friend3, `/guess/:id report panel (${vp.name}, ${dark ? 'dark' : 'light'})`);
+      }
+    }
+
+    // 6. Submitting report on 'review' portrait shows confirmation, hides #guess-stage, and quarantines it (404 on reload)
+    await clickVisible(friend3, '#report-submit');
+    await friend3.until(() => !document.getElementById('report-error').hidden);
+    assert.equal(await friend3.run(() => document.getElementById('report-error').textContent), 'Choose a reason first.');
+    await friend3.run(() => { document.getElementById('report-reason').value = 'unclear'; });
+    await clickVisible(friend3, '#report-submit');
+    await friend3.until(() => document.getElementById('guess-stage').hidden && !document.getElementById('guess-missing').hidden);
+    assert.equal(await friend3.run(() => document.getElementById('missing-copy').textContent), 'Report received. This photo has been flagged for review.');
+    assert.equal(server.votes.profileStatus(personId), 'quarantined');
+
+    const reloadRes = await fetch(`${server.url}/api/person/${personId}`);
+    assert.equal(reloadRes.status, 404);
+    await friend3.go(guessUrl);
+    await friend3.until(() => !document.getElementById('guess-missing').hidden);
+    assert.equal(await friend3.run(() => document.getElementById('missing-title').textContent), 'Portrait not found');
+    friend3.errors.length = 0;
+
+    // 7. Reporting an already-approved ('active') portrait displays confirmation without hiding #guess-stage
+    assert.equal(server.votes.approvePhoto(personId), true);
+    await friend3.go(guessUrl);
+    await friend3.until(() => !document.getElementById('guess-stage').hidden && document.getElementById('guess-img').complete);
+    await clickVisible(friend3, '#report-toggle');
+    await friend3.run(() => { document.getElementById('report-reason').value = 'group'; });
+    await clickVisible(friend3, '#report-submit');
+    await friend3.until(() => !document.getElementById('report-done').hidden);
+    assert.equal(await friend3.run(() => document.getElementById('report-done').textContent), 'Report received. This photo has been flagged for review.');
+    assert.equal(await friend3.run(() => document.getElementById('guess-stage').hidden), false);
+    assert.equal(server.votes.profileStatus(personId), 'active');
+
+    assert.deepEqual(ownerPage.errors, []);
+    assert.deepEqual(friend1.errors, []);
+    assert.deepEqual(friend2.errors, []);
+    assert.deepEqual(friend3.errors, []);
+  } finally {
+    await ownerPage.close();
+    await friend1.close();
+    await friend2.close();
+    await friend3.close();
     await server.close();
   }
 });
