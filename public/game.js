@@ -2,7 +2,6 @@
 import {
   buildShareText,
   recordDailyCompletion,
-  renderDailyStats,
   renderStreakCard,
   utcToday
 } from './daily-ui.js';
@@ -18,9 +17,7 @@ const news = $('news'), meta = $('meta'), list = $('list');
 const stepEl = $('step'), tallyEl = $('tally'), pipsEl = $('pips');
 const zoomModal = $('zoom-modal'), zoomImg = $('zoom-img'), zoomClose = $('zoom-close');
 const againBtn = $('again'), againWords = $('again-words'), shareBtn = $('share-result'), shareX = $('share-x'), shareToast = $('share-toast');
-const streakCard = $('streak-card'), streakSummary = $('streak-summary'), streakDots = $('streak-dots');
-const dailyStatsEl = $('daily-stats'), statsHeadline = $('stats-headline'), statsSub = $('stats-sub');
-const histogramDetails = $('histogram-details'), histogramBars = $('histogram-bars');
+const streakCard = $('streak-card'), streakSummary = $('streak-summary');
 
 const BOUNCE_GUARD_MS = 140;
 const ROUND_SIZE = 8;
@@ -419,13 +416,12 @@ function showTiles(cards) {
   list.replaceChildren(...cards);
 }
 
-const countMatches = count => `${count || 'No'} name ${count === 1 ? 'match' : 'matches'}`;
-
-/** The score, with its number large. */
-function showScore(big, words, more) {
+/** The score, with its number large. How many faces were guessed or matched isn't counted up here: every face below says it for itself. With no score there is no box. */
+function showScore(big = '', words = '', more = '') {
   $('count').replaceChildren(...(big ? [make('b', '', big), ' '] : []), words);
-  const parts = more.split(' · ');
-  $('subcount').replaceChildren(...(parts.length > 1 ? parts.flatMap((part, i) => [i ? ' · ' : '', make('span', '', part)]) : [more]));
+  $('subcount').textContent = more;
+  $('subcount').hidden = !more;
+  $('end-score').hidden = !big && !words;
 }
 
 function applyEndHeadingAndCta() {
@@ -461,8 +457,6 @@ function startCountdownLoop(statsRun) {
     renderStreakCard({
       streakCard,
       streakSummary,
-      streakDots,
-      date: currentDate,
       resetsAt: currentResetsAt,
       statsRun
     });
@@ -476,23 +470,12 @@ function renderEndSuites(stats) {
     renderStreakCard({
       streakCard,
       streakSummary,
-      streakDots,
-      date: currentDate,
       resetsAt: currentResetsAt,
       statsRun: stats?.run ?? null
-    });
-    renderDailyStats({
-      dailyStats: dailyStatsEl,
-      statsHeadline,
-      statsSub,
-      histogramDetails,
-      histogramBars,
-      stats
     });
     startCountdownLoop(stats?.run ?? null);
   } else {
     streakCard.hidden = true;
-    dailyStatsEl.hidden = true;
   }
 }
 
@@ -506,10 +489,9 @@ function showReturningDailyEnd(stats) {
   const total = stats.roundSize || ROUND_SIZE;
   applyEndHeadingAndCta();
 
-  const matches = countMatches(run.rightCount);
-  if (typeof run.avgVoteShare === 'number') showScore(`${run.avgVoteShare}%`, 'of players agreed with you', `${matches} · ${run.guessedCount} guessed`);
+  if (typeof run.avgVoteShare === 'number') showScore(`${run.avgVoteShare}%`, 'of players agreed with you');
   else if (run.guessedCount === 0) showScore('', `You skipped all ${total} portraits.`, "Play again while you wait for tomorrow's round.");
-  else showScore('', `You guessed ${run.guessedCount} of ${total} portraits.`, `${matches} today`);
+  else showScore();
 
   showTiles(people.map(person => make('li', 'card', face(person).cloneNode(false))));
   renderEndSuites(stats);
@@ -527,15 +509,12 @@ async function finish() {
   const total = history.length;
   const guessed = history.filter(item => !item.skipped);
   const score = average(guessed);
-  const skippedCount = total - guessed.length;
-  const rightCount = guessed.filter(item => item.result?.right === true).length;
 
   applyEndHeadingAndCta();
 
-  const matches = countMatches(rightCount), skips = skippedCount ? ` · ${skippedCount} skipped` : '';
   if (!guessed.length) showScore('', `You skipped all ${total} portraits.`, 'Play again whenever you want to take a guess.');
-  else if (score) showScore(`${score.percent}%`, score.estimated ? 'of players would agree with you' : 'of players agreed with you', `${score.estimated ? 'Estimated · ' : ''}${matches} · ${guessed.length} guessed${skips}`);
-  else showScore('', `You guessed ${guessed.length} of ${total} portraits.`, `${matches}${skips}`);
+  else if (score) showScore(`${score.percent}%`, score.estimated ? 'of players would agree with you' : 'of players agreed with you', score.estimated ? 'Estimated until more players have guessed.' : '');
+  else showScore();
 
   showTiles(history.map(summaryCard));
 

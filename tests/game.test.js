@@ -2,13 +2,33 @@
 import assert from 'node:assert/strict';
 import { createServer, request } from 'node:http';
 import { after, before, describe, test } from 'node:test';
+import { looseKey } from '../public/names.js';
 import { selectDailyDeck, utcToday } from '../src/daily.js';
+import { estimateGuess } from '../src/estimate.js';
 import { madeUp } from '../src/people.js';
 import { startServer } from '../src/server.js';
 import { openChrome } from './chrome.js';
 
 const everybody = selectDailyDeck({ people: madeUp.people, date: utcToday(), mode: 'daily', size: 8 }), [first, second, third] = everybody;
 const WRONG = 'Osmira';                                    // nobody in the game has this name
+
+/** What the screen shows for a face of the deck until enough players have guessed it: the estimate that was saved for it. */
+function estimated(person, guess) {
+  const { score, top } = estimateGuess({ person, guess }), shown = score < 1 ? '<1%' : `${score}%`;
+  return {
+    score,
+    shown,
+    pill: `${shown} would guess ${guess}`,
+    items: top.map(({ name, percent }, index) => {
+      const yours = looseKey(name) === looseKey(guess), theirs = looseKey(name) === looseKey(person.name);
+      const who = yours && theirs ? 'You got it ' : yours ? 'You ' : theirs ? 'Real name ' : '';
+      return { text: `${index + 1}. ${name} ${who}${percent}%`, ariaLabel: `${index + 1}. ${name}, ${percent}%` };
+    }),
+    said: top.map(({ name, percent }, index) => `${index + 1}. ${name} (${percent}%)`).join(', ')
+  };
+}
+const untilVotes = minVotes => `Most likely guesses, estimated until ${minVotes} players have guessed`;
+const mean = scores => Math.round(scores.reduce((sum, score) => sum + score, 0) / scores.length);
 const COMPUTER = { width: 1280, height: 800 }, PHONE = { width: 402, height: 714, touch: true };
 
 let chrome;
@@ -83,25 +103,26 @@ const WAYS = [
 ];
 
 for (const [way, look, act] of WAYS) {
-  game(`${way} shows the real name on the photo and the votes so far, and moves on when the player wants to`, look, async (page, server) => {
+  game(`${way} shows the real name on the photo and the likeliest names with an estimate, and moves on when the player wants to`, look, async (page, server) => {
     await write(page, WRONG);
     await act(page);
     await revealed(page, 'reveal');
 
-    const firstReveal = await now(page);
+    const firstReveal = await now(page), firstLikely = estimated(first, WRONG);
     assert.equal(firstReveal.face, first.face, 'portrait stays on screen while revealing');
-    assert.equal(firstReveal.verdictPill, '', 'no score before there are enough votes');
+    assert.equal(firstReveal.verdictPill, firstLikely.pill, 'before there are enough votes the score is an estimate');
+    assert.equal(firstLikely.pill, '<1% would guess Osmira');
     assert.equal(firstReveal.verdictExtra, '');
     assert.equal(firstReveal.revealMatchHidden, true);
     assert.equal(firstReveal.revealGuessText, `Your guess: ${WRONG}`);
     assert.equal(firstReveal.revealName, WRONG);
     assert.equal(firstReveal.revealSub, `Real name: ${first.name}`);
     assert.equal(firstReveal.revealTopHidden, false);
-    assert.equal(firstReveal.revealTopTitle, `You're the first to guess this face. The top guesses show up here after ${server.settings.minVotes} more votes.`);
-    assert.equal(await page.run(() => document.querySelectorAll('#vote-meter span').length), server.settings.minVotes);
-    assert.equal(await page.run(() => document.querySelectorAll('#vote-meter .is-in').length), 0);
-    assert.equal(firstReveal.revealTopListHidden, true);
-    assert.equal(firstReveal.revealTopItems.length, 0);
+    assert.equal(firstReveal.revealTopTitle, untilVotes(server.settings.minVotes));
+    assert.equal(firstReveal.revealTopListHidden, false);
+    assert.deepEqual(firstReveal.revealTopItems, firstLikely.items);
+    assert.equal(firstReveal.revealTopItems.length, 5);
+    assert.equal(await page.run(() => document.getElementById('vote-meter').checkVisibility()), false, 'the meter of missing votes makes way for the names');
     assert.equal(/AI est\.|AI model top 5 probabilities/i.test(await page.run(() => document.body.innerText)), false);
     await assertNoSlop(page);
 
@@ -113,7 +134,7 @@ for (const [way, look, act] of WAYS) {
     const onSecond = await now(page);
     assert.equal(onSecond.typed, '');
     assert.equal(onSecond.step, `2 / ${everybody.length}`);
-    assert.equal(onSecond.tallyHidden, true, 'pre-minVotes rounds never show vote avg');
+    assert.deepEqual([onSecond.tally, onSecond.tallyHidden], [`Score ${firstLikely.score}%`, false], 'the score so far is the estimate');
     assert.equal(onSecond.hasLastEl, false, 'no #last recap strip under next portrait');
     await assertNoSlop(page);
     if (look === COMPUTER) assert.equal(await page.focused(), 'guess');
@@ -122,16 +143,15 @@ for (const [way, look, act] of WAYS) {
     await write(page, second.name);
     await act(page);
     await revealed(page, 'reveal');
-    const secondReveal = await now(page);
+    const secondReveal = await now(page), secondLikely = estimated(second, second.name);
     assert.equal(secondReveal.revealMatchHidden, false);
-    assert.equal(secondReveal.verdictPill, '');
+    assert.equal(secondReveal.verdictPill, secondLikely.pill);
     assert.equal(secondReveal.revealGuessText, `Your guess: ${second.name}`);
     assert.equal(secondReveal.revealName, second.name);
     assert.equal(secondReveal.revealSub, `Real name: ${second.name}`);
-    assert.equal(secondReveal.revealTopTitle, `You're the first to guess this face. The top guesses show up here after ${server.settings.minVotes} more votes.`);
-    assert.equal(secondReveal.revealTopListHidden, true);
-    assert.equal(secondReveal.revealTopItems.length, 0);
-    assert.equal(secondReveal.tallyHidden, true);
+    assert.equal(secondReveal.revealTopTitle, untilVotes(server.settings.minVotes));
+    assert.deepEqual(secondReveal.revealTopItems, secondLikely.items);
+    assert.deepEqual([secondReveal.tally, secondReveal.tallyHidden], [`Score ${mean([firstLikely.score, secondLikely.score])}%`, false]);
     assert.equal(/AI est\.|AI model top 5 probabilities/i.test(await page.run(() => document.body.innerText)), false);
     await assertNoSlop(page);
 
@@ -215,10 +235,8 @@ game('screen readers hear every landmark, control, answer reveal and next portra
   await page.enter();
   await revealed(page, 'reveal');
   const announcement = await page.run(() => document.getElementById('news').textContent);
-  assert.ok(
-    announcement.startsWith(`Your guess: ${WRONG}. Real name: ${first.name}. You're the first to guess this face.`),
-    `unexpected reveal announcement: ${announcement}`
-  );
+  const likely = estimated(first, WRONG);
+  assert.equal(announcement, `Your guess: ${WRONG}. An estimated ${likely.shown} would guess it. Real name: ${first.name}. ${untilVotes(server.settings.minVotes)}: ${likely.said}.`);
   assert.equal(/AI est\.|AI model top 5|Uncalibrated/i.test(announcement), false);
   await assertNoSlop(page);
   await page.click('#next');
@@ -292,7 +310,7 @@ for (const [look, press] of [[COMPUTER, 'click'], [PHONE, 'tap']]) {
   });
 }
 
-game('a finished round shows every face with its name, how to join in, and Enter starts another round', COMPUTER, async (page, server) => {
+game('a finished round shows the score and every face with its name, one button to send a photo, and Enter starts another round', COMPUTER, async (page, server) => {
   for (const [turn, person] of everybody.entries()) {
     if (turn === 1 || turn === 4) {
       await page.click('#skip');
@@ -307,8 +325,10 @@ game('a finished round shows every face with its name, how to join in, and Enter
   }
   await page.until(() => document.getElementById('end').checkVisibility());
 
-  assert.equal(await page.run(() => document.getElementById('count').textContent), 'You guessed 6 of 8 portraits.');
-  assert.equal(await page.run(() => document.getElementById('subcount').textContent), '2 name matches · 2 skipped');
+  const played = everybody.flatMap((person, turn) => turn === 1 || turn === 4 ? [] : [estimated(person, turn === 0 || turn === 2 ? (person.alsoRight[0] || person.name) : WRONG)]);
+  assert.deepEqual(await page.run(() => ['count', 'subcount'].map(id => document.getElementById(id).textContent.replace(/\s+/g, ' ').trim())),
+    [`${mean(played.map(({ score }) => score))}% of players would agree with you`, 'Estimated until more players have guessed.']);
+  assert.deepEqual(await page.run(() => [...document.querySelectorAll('#list .card-agree')].map(el => el.textContent)), played.map(({ shown }) => `${shown} would agree`));
   assert.equal(await page.run(() => document.querySelectorAll('#list .card').length), 8, 'all 8 portraits accounted for');
   assert.equal(await page.run(() => document.querySelectorAll('#list .card.is-skip').length), 2);
   assert.equal(await page.run(() => document.querySelectorAll('#list .card .status-chip.right').length), 2);
@@ -318,7 +338,10 @@ game('a finished round shows every face with its name, how to join in, and Enter
   assert.equal(await page.run(() => [...document.querySelectorAll('#list .card:not(.is-skip) .credit-link')].every(el => el.textContent === 'Photo origin ↗')), true);
   const endText = await page.run(() => document.getElementById('end').innerText);
   assert.equal(/AI est\.|uncalibrated|Wikimedia Commons|cropped/i.test(endText), false, `Unexpected clutter on Round complete: ${endText}`);
-  assert.ok(endText.includes('needs no account'));
+  assert.equal(/You guessed \d|\d name match|No name match|portraits\./.test(endText), false, `Round complete counts the faces up again: ${endText}`);
+  assert.equal(/needs no account|which name strangers|Your turn|finished today|score distribution/i.test(endText), false, `Round complete explains too much: ${endText}`);
+  assert.equal(await page.run(() => document.getElementById('end-promo-card').innerText.trim()), 'Upload your photo');
+  assert.equal(await page.run(() => document.querySelector('#end-promo-card a[href="/evaluate.html"]').checkVisibility()), true);
   assert.equal(await page.run(() => document.querySelector('.tabs a[href="/privacy.html"]').checkVisibility()), true, 'photo removal stays one click away');
   assert.equal(await page.run(() => document.querySelector('#end a[href="/attribution.html"]')?.textContent.trim()), 'Photo attribution & licenses');
   await assertNoSlop(page);
@@ -382,7 +405,14 @@ game('with enough votes the score and the top five guesses show up', COMPUTER, a
   await assertNoSlop(page);
 }, { env: { MIN_VOTES: String(others.length) } });
 
-game('before there are enough votes it says how many are missing, without a score or a list', COMPUTER, async (page, server) => {
+// Two faces that nothing was saved for: one the deck doesn't know, and one without the answer whose names fit it.
+const NO_NAMES = [
+  { id: 'syn-no-model', cleared: true, name: 'Brelka', alsoRight: [], face: first.face, alt: first.alt, width: 800, height: 1000 },
+  { ...second, gender: null }
+];
+game('a face that has no estimate says how many votes are missing, without a score or a list', COMPUTER, async (page, server) => {
+  // Which of the two comes first changes with the day
+  const shownFirst = await now(page), later = NO_NAMES.find(({ face }) => face !== shownFirst.face);
   await write(page, 'Osmira');
   await page.enter();
   await revealed(page, 'reveal');
@@ -394,10 +424,10 @@ game('before there are enough votes it says how many are missing, without a scor
   assert.equal(rev0.revealTopItems.length, 0);
   assert.equal(rev0.tallyHidden, true);
   await page.click('#next');
-  await upNow(page, second);
+  await upNow(page, later);
 
   for (let i = 0; i < 2; i++) {
-    server.votes.take({ ...server.settings, person: second, player: String(i + 1).padStart(32, 'd'), by: 'player', typed: 'Clara' });
+    server.votes.take({ ...server.settings, person: later, player: String(i + 1).padStart(32, 'd'), by: 'player', typed: 'Clara' });
   }
   await write(page, 'Osmira');
   await page.enter();
@@ -412,18 +442,12 @@ game('before there are enough votes it says how many are missing, without a scor
   assert.equal(rev2.tallyHidden, true);
   await page.click('#next');
   await page.until(() => document.getElementById('end').checkVisibility());
-  assert.equal(await page.run(() => document.getElementById('count').textContent), 'You guessed 2 of 2 portraits.');
-  assert.equal(await page.run(() => document.getElementById('subcount').textContent), 'No name matches');
+  assert.deepEqual(await page.run(() => ['end-score', 'count', 'subcount'].map(id => document.getElementById(id).checkVisibility())), [false, false, false], 'without a score there is nothing to say above the faces');
+  assert.equal(await page.run(() => document.querySelectorAll('#list .card-agree').length), 0);
   assert.equal(await page.run(() => document.querySelectorAll('#list .card .status-chip').length), 0);
 }, {
   env: { MIN_VOTES: '5' },
-  deck: {
-    sample: true,
-    people: [
-      { id: 'syn-no-model', cleared: true, name: 'Brelka', alsoRight: [], face: first.face, alt: first.alt, width: 800, height: 1000 },
-      second
-    ]
-  }
+  deck: { sample: true, people: NO_NAMES }
 });
 
 game('when a guess fails to send, the typed name stays intact and retries cleanly', COMPUTER, async (page, server) => {
@@ -601,7 +625,7 @@ game('until enough people have guessed, an estimate shows and is called one', CO
     if ((await now(page)).mode === 'reveal') await page.click('#next'); else await page.click('#skip');
     await page.wait(170);
   }
-  assert.deepEqual(await page.run(() => ['count', 'subcount'].map(id => document.getElementById(id).textContent.replace(/\s+/g, ' ').trim())), ['12% of players would agree with you', `Estimated · No name matches · 1 guessed · ${everybody.length - 1} skipped`]);
+  assert.deepEqual(await page.run(() => ['count', 'subcount'].map(id => document.getElementById(id).textContent.replace(/\s+/g, ' ').trim())), ['12% of players would agree with you', 'Estimated until more players have guessed.']);
   assert.equal(await page.run(() => document.querySelector('#list .card-agree').textContent), '12% would agree');
 });
 });

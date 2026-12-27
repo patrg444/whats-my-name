@@ -383,26 +383,11 @@ main { grid-area: main; min-height: 0; min-width: 0; }
 #count { font-size: min(6.4cqw, 32px); font-weight: 900; letter-spacing: -0.03em; line-height: 1.1; text-wrap: balance; }
 #count b { display: block; font-size: min(20cqw, 92px); letter-spacing: -0.06em; line-height: 0.95; }
 #subcount { margin-top: 6px; color: #50505b; font-weight: 600; text-wrap: balance; }
-#subcount span { white-space: nowrap; }
 .end-facts { min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .fact { display: grid; gap: 10px; padding: 18px min(4.4cqw, 28px); border-bottom: 1px solid var(--line); }
 .fact-line { font-size: 17px; font-weight: 800; line-height: 1.3; }
 .fact-sub { color: var(--soft); font-size: 15px; }
-.streak-dots { display: grid; grid-template-columns: repeat(14, 1fr); gap: 4px; padding: 0; list-style: none; }
-.streak-dot { height: 24px; background: var(--bar-other); }
-.streak-dot.is-done { background: var(--you); }
-.streak-dot.is-today { box-shadow: inset 0 -5px 0 var(--them); }
 summary { min-height: 44px; padding: 11px 0; font-weight: 700; }
-.histogram-bars { display: grid; gap: 2px; padding: 0 0 6px; list-style: none; }
-.histogram-row { display: grid; grid-template-columns: 118px minmax(0, 1fr) 30px; align-items: center; gap: 10px; font-size: 14px; }
-.histogram-track { height: 18px; }
-.histogram-fill { display: block; width: var(--bar-w, 0%); height: 100%; background: var(--soft); }
-.is-player .histogram-fill { background: var(--you); }
-.is-player .histogram-label { font-weight: 800; }
-.your-bar-badge { color: var(--you); font-size: 12px; font-weight: 800; }
-.histogram-count { text-align: right; font-variant-numeric: tabular-nums; }
-.your-turn { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px; }
-.your-turn h3 { font-size: 19px; font-weight: 900; letter-spacing: -0.02em; line-height: 1.2; }
 .credits-line { padding: 6px min(4.4cqw, 28px) 12px; font-size: 14px; }
 .credits-line a { display: inline-block; padding: 12px 0; }
 
@@ -507,7 +492,6 @@ summary { min-height: 44px; padding: 11px 0; font-weight: 700; }
   #end .end-facts { order: 2; flex: 1 0 auto; overflow: visible; background: var(--board); }
   #end .dock { position: sticky; bottom: 0; z-index: 1; order: 3; }
   .fact { padding: 18px 16px; }
-  .your-turn { grid-template-columns: minmax(0, 1fr); }
   .credits-line { padding: 6px 16px 12px; }
   .message-row { display: grid; }
 }
@@ -569,8 +553,8 @@ summary { min-height: 44px; padding: 11px 0; font-weight: 700; }
 
 @media (forced-colors: active) {
   #tag, .sticker, .side, .top-bar, .end-tag, .card { outline: 1px solid; }
-  .dock > *, .btn, .pip, .vote-meter span, .streak-dot { border: 1px solid; }
-  .pip.done, .pip.now, .vote-meter .is-in, .streak-dot.is-done { forced-color-adjust: none; background: Highlight; }
+  .dock > *, .btn, .pip, .vote-meter span { border: 1px solid; }
+  .pip.done, .pip.now, .vote-meter .is-in { forced-color-adjust: none; background: Highlight; }
 }
 
 @media (prefers-reduced-motion: reduce) {

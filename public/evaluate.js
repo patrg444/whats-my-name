@@ -57,6 +57,8 @@ function setBanner(msg = '', tone = 'info') {
 }
 
 const selectedPlan = () => document.querySelector('input[name="plan"]:checked')?.value ?? 'free';
+/** 'f' or 'm' once the sender has said woman or man. It decides whose names the photo's estimate uses. */
+const selectedGender = () => document.querySelector('input[name="gender"]:checked')?.value ?? '';
 
 /** One of two screens: the photos that were sent, or sending one. */
 function showView(name) {
@@ -212,6 +214,11 @@ function renderProfileCard(item) {
     `${item.rightCount} guessed ${item.name} (${item.rightPercent}%)`
   );
 
+  // Until enough players have guessed, the names they are likely to guess, and that it is an estimate
+  const likely = item.status === 'active' && item.voters < item.minVotes && item.estimate?.topGuesses?.length
+    ? make('p', 'eval-note', `Estimated until ${item.minVotes} players have guessed: ${item.estimate.topGuesses.slice(0, 3).map(({ name, percent }) => `${name} ${percent}%`).join(', ')}`)
+    : '';
+
   const bars = make('ol', 'reveal-top-list');
   bars.setAttribute('aria-label', `Names people guessed for ${item.name}`);
   bars.append(...item.breakdown.slice(0, 5).map((row, index) => guessRow(row, index + 1, { theirs: row.isRight })));
@@ -294,6 +301,7 @@ function renderProfileCard(item) {
         make('div', 'eval-chips', make('span', `status-chip ${stage.tone}`, stage.label), planBadge),
         make('h2', 'eval-headline', item.headline),
         item.status === 'active' || item.voters ? statsLine : '',
+        likely,
         item.alsoRight.length ? make('p', 'eval-note', `Also right: ${item.alsoRight.join(', ')}`) : ''
       ),
       item.breakdown.length ? bars : '',
@@ -402,6 +410,11 @@ evalForm.addEventListener('submit', async event => {
     realNameInput.focus();
     return;
   }
+  if (!selectedGender()) {
+    showError('Choose woman or man, so that your name estimate uses the right names.');
+    document.querySelector('input[name="gender"]').focus();
+    return;
+  }
   if (!consentBox.checked) {
     showError('Please tick the box to agree before continuing.');
     consentBox.focus();
@@ -424,6 +437,7 @@ evalForm.addEventListener('submit', async event => {
         ownerToken: ownerToken(),
         name: realNameInput.value,
         alsoRight: aliasesInput.value,
+        gender: selectedGender(),
         plan,
         consent: consentBox.checked,
         consentVersion: CONSENT.version,
@@ -442,6 +456,7 @@ evalForm.addEventListener('submit', async event => {
       realNameInput.value = '';
       aliasesInput.value = '';
       consentBox.checked = false;
+      for (const choice of document.querySelectorAll('input[name="gender"]')) choice.checked = false;
       await refreshDashboard();
       sent.hidden = false;
       showView('photos');

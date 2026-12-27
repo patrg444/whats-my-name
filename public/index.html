@@ -88,7 +88,7 @@
     <div class="side">
       <div class="end-tag">
         <h2 id="over" tabindex="-1">Round complete</h2>
-        <div class="end-score">
+        <div class="end-score" id="end-score">
           <p id="count"></p>
           <p id="subcount"></p>
         </div>
@@ -98,25 +98,9 @@
         <section id="streak-card" class="fact" aria-labelledby="streak-heading" hidden>
           <h3 id="streak-heading" class="unseen">Daily streak</h3>
           <p id="streak-summary" class="fact-line"></p>
-          <ol id="streak-dots" class="streak-dots" role="list" aria-label="14-day streak history"></ol>
         </section>
 
-        <section id="daily-stats" class="fact" aria-labelledby="stats-headline" hidden>
-          <p id="stats-headline" class="fact-line"></p>
-          <p id="stats-sub" class="fact-sub"></p>
-          <details id="histogram-details">
-            <summary>Today's score distribution</summary>
-            <ol id="histogram-bars" class="histogram-bars" role="list"></ol>
-          </details>
-        </section>
-
-        <section id="end-promo-card" class="fact your-turn" aria-labelledby="promo-heading">
-          <div>
-            <h3 id="promo-heading">Your turn: what do you look like?</h3>
-            <p class="fact-sub">Upload your photo and see which name strangers give you. It's free and needs no account.</p>
-          </div>
-          <a class="btn is-red" href="/evaluate.html">Upload your photo</a>
-        </section>
+        <p id="end-promo-card" class="fact"><a class="btn is-red" href="/evaluate.html">Upload your photo</a></p>
 
         <p class="credits-line"><a href="/attribution.html">Photo attribution &amp; licenses</a></p>
       </div>

@@ -1,6 +1,7 @@
 // A photo's private results (/results/:id): the photo with its owner's name on it, what players guessed, and the buttons to pass the link on or remove the photo.
 import { PLANS, STAGES, showPhoto, whyGone } from '/photo.js';
 import { fitText, guessRow, make } from '/board.js';
+import { looseKey } from '/names.js';
 import { copyText, followScreen } from '/screen.js';
 
 const $ = id => document.getElementById(id);
@@ -126,6 +127,12 @@ function renderResults(item) {
 
   const list = make('ol', 'reveal-top-list', ...item.breakdown.map((entry, index) => guessRow(entry, index + 1, { theirs: entry.isRight })));
   list.setAttribute('aria-label', `What players guessed for ${item.name}`);
+
+  // Until enough players have guessed, the results also show which names players are likely to guess, and say that it is an estimate.
+  const estimate = live && item.voters < item.minVotes && item.estimate?.topGuesses?.length ? item.estimate : null;
+  const own = new Set([item.name, ...item.alsoRight].map(looseKey));
+  const likely = make('ol', 'reveal-top-list', ...(estimate?.topGuesses ?? []).map((entry, index) => guessRow(entry, index + 1, { theirs: own.has(looseKey(entry.name)) })));
+  likely.setAttribute('aria-label', `Estimated guesses for ${item.name}`);
   const friendsPage = make('a', '', 'Open the page your friends see');
   friendsPage.href = guessPath;
 
@@ -143,6 +150,9 @@ function renderResults(item) {
           !item.breakdown.length && live ? make('p', 'res-note', 'No guesses yet. Send your link to friends, or wait for players to guess.') : '',
           item.breakdown.length ? make('h2', 'res-list-title', 'What players guessed') : '',
           item.breakdown.length ? list : '',
+          estimate ? make('h2', 'res-list-title', `Most likely guesses, estimated until ${item.minVotes} players have guessed`) : '',
+          estimate ? likely : '',
+          estimate ? make('p', 'res-note', `An estimated ${estimate.percent < 1 ? '<1%' : `${estimate.percent}%`} would guess ${item.name}.`) : '',
           live ? make('p', 'res-more', friendsPage) : '')),
       make('div', 'dock',
         removeBtn,

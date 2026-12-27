@@ -2,6 +2,9 @@
 import { dayOf, showPhoto } from './photo.js';
 import { followScreen } from './screen.js';
 
+// What a photo's sender answered to woman or man. It decides whose names the photo's estimate uses.
+const WHO = { f: "Women's names", m: "Men's names" };   // what the sender chose, in the words of what it decides
+
 const $ = id => document.getElementById(id);
 const keySection = $('key-section'), keyForm = $('key-form'), keyInput = $('review-key'), keyError = $('key-error');
 const queue = $('queue'), news = $('news'), refreshBtn = $('refresh'), lockBtn = $('lock');
@@ -96,7 +99,7 @@ function card(photo, live) {
   }
 
   const el = make('article', 'prose-card review-card', image, make('div', 'review-facts',
-    make('div', 'eval-chips', make('span', 'status-chip skip', PLANS[photo.plan] ?? photo.plan)),
+    make('div', 'eval-chips', make('span', 'status-chip skip', PLANS[photo.plan] ?? photo.plan), ...(WHO[photo.gender] ? [' ', make('span', 'status-chip skip', WHO[photo.gender])] : [])),
     make('h3', '', photo.name),
     ...(photo.alsoRight.length ? [make('p', 'muted-copy', `Also accepted: ${photo.alsoRight.join(', ')}`)] : []),
     make('p', 'muted-copy', photo.agreedAt ? `Sent ${dayOf(photo.sentAt)}. They confirmed it's their own photo and that they're 18 or older.` : `Sent ${dayOf(photo.sentAt)}, before confirmations were saved.`),
