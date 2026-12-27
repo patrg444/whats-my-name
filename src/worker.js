@@ -54,11 +54,15 @@ export function openDurableVotes(storage) {
     ml_consent INTEGER NOT NULL DEFAULT 0,
     ml_consent_version TEXT,
     ml_consented_at TEXT,
-    ml_consent_revoked_at TEXT
+    ml_consent_revoked_at TEXT,
+    gender TEXT
   )`);
   const profileCols = storage.sql.exec('PRAGMA table_info(profiles)').toArray();
   if (!profileCols.some(col => col.name === 'ai_priors')) {
     storage.sql.exec('ALTER TABLE profiles ADD COLUMN ai_priors TEXT');
+  }
+  if (!profileCols.some(col => col.name === 'gender')) {
+    storage.sql.exec('ALTER TABLE profiles ADD COLUMN gender TEXT');
   }
   if (!profileCols.some(col => col.name === 'ml_consent')) {
     storage.sql.exec('ALTER TABLE profiles ADD COLUMN ml_consent INTEGER NOT NULL DEFAULT 0');
@@ -95,6 +99,8 @@ export function openDurableVotes(storage) {
   )`);
   storage.sql.exec('CREATE INDEX IF NOT EXISTS daily_runs_date_mode_idx ON daily_runs (date, mode)');
 
+  /** The answer to woman or man as it is stored and read back: 'f', 'm', or null for a photo that came without one. */
+  const askedGender = value => (value === 'f' || value === 'm' ? value : null);
   const parseStoredAiPriors = raw => {
     if (!raw || typeof raw !== 'string') return null;
     try {
@@ -143,24 +149,25 @@ export function openDurableVotes(storage) {
       return summarizeTopGuesses(voteRows, { groupAccents, limit });
     },
 
-    createProfileDraft({ id, ownerToken, name, alsoRight, plan, imageBytes, status = 'pending', aiPriors = null, mlConsent = false, mlConsentVersion = ML_CONSENT_VERSION }) {
+    createProfileDraft({ id, ownerToken, name, alsoRight, gender = null, plan, imageBytes, status = 'pending', aiPriors = null, mlConsent = false, mlConsentVersion = ML_CONSENT_VERSION }) {
       const now = new Date().toISOString();
       const optedIn = mlConsent === true;
       storage.sql.exec(
-        `INSERT INTO profiles (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg, ai_priors, ml_consent, ml_consent_version, ml_consented_at, ml_consent_revoked_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+        `INSERT INTO profiles (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg, ai_priors, ml_consent, ml_consent_version, ml_consented_at, ml_consent_revoked_at, gender)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
         id, now, now, ownerToken, name, JSON.stringify(alsoRight), plan, status,
         imageBytes.buffer.slice(imageBytes.byteOffset, imageBytes.byteOffset + imageBytes.byteLength),
         aiPriors ? JSON.stringify(aiPriors) : null,
         optedIn ? 1 : 0,
         optedIn ? mlConsentVersion : null,
-        optedIn ? now : null
+        optedIn ? now : null,
+        askedGender(gender)
       );
       return { id, status, createdAt: now, mlConsent: optedIn, mlConsentVersion: optedIn ? mlConsentVersion : null };
     },
 
     /** The photo that is live stays live until this one is approved. */
-    swapSubscriberPhoto({ ownerToken, newId, name, alsoRight, imageBytes, aiPriors = null, mlConsent = false, mlConsentVersion = ML_CONSENT_VERSION }) {
+    swapSubscriberPhoto({ ownerToken, newId, name, alsoRight, gender = null, imageBytes, aiPriors = null, mlConsent = false, mlConsentVersion = ML_CONSENT_VERSION }) {
       const pass = activePass(ownerToken);
       if (!pass) return null;
       const now = new Date().toISOString();
@@ -172,8 +179,8 @@ export function openDurableVotes(storage) {
       ).toArray()[0] ?? null;
       const stripeCustomerId = customerRow?.stripe_customer_id ?? null;
       storage.sql.exec(
-        `INSERT INTO profiles (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg, stripe_customer_id, stripe_subscription_id, ai_priors, ml_consent, ml_consent_version, ml_consented_at, ml_consent_revoked_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'monthly', 'review', ?, ?, ?, ?, ?, ?, ?, NULL)`,
+        `INSERT INTO profiles (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg, stripe_customer_id, stripe_subscription_id, ai_priors, ml_consent, ml_consent_version, ml_consented_at, ml_consent_revoked_at, gender)
+         VALUES (?, ?, ?, ?, ?, ?, 'monthly', 'review', ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
         newId, now, now, ownerToken, name, JSON.stringify(alsoRight),
         imageBytes.buffer.slice(imageBytes.byteOffset, imageBytes.byteOffset + imageBytes.byteLength),
         stripeCustomerId,
@@ -181,7 +188,8 @@ export function openDurableVotes(storage) {
         aiPriors ? JSON.stringify(aiPriors) : null,
         optedIn ? 1 : 0,
         optedIn ? mlConsentVersion : null,
-        optedIn ? now : null
+        optedIn ? now : null,
+        askedGender(gender)
       );
       return { id: newId, status: 'review', mlConsent: optedIn, mlConsentVersion: optedIn ? mlConsentVersion : null };
     },
@@ -232,7 +240,7 @@ export function openDurableVotes(storage) {
     },
 
     setProfileAiPriors(id, priors) {
-      const found = storage.sql.exec('SELECT id FROM profiles WHERE id = ?', id).toArray();
+      const found = storage.sql.exec("SELECT id FROM profiles WHERE id = ? AND status = 'active'", id).toArray();
       if (!found.length) return false;
       storage.sql.exec(
         'UPDATE profiles SET ai_priors = ?, updated_at = ? WHERE id = ?',
@@ -273,7 +281,7 @@ export function openDurableVotes(storage) {
 
     activeProfiles() {
       return storage.sql.exec(`
-        SELECT p.id, p.owner_token, p.name, p.also_right, p.plan, p.status, p.created_at, p.ai_priors,
+        SELECT p.id, p.owner_token, p.name, p.also_right, p.plan, p.status, p.created_at, p.ai_priors, p.gender,
                (SELECT COUNT(*) FROM guesses g WHERE g.person = p.id AND g.vote = 1) AS vote_count
         FROM profiles p
         WHERE p.status = 'active'
@@ -289,6 +297,7 @@ export function openDurableVotes(storage) {
         width: 800,
         height: 1000,
         community: true,
+        gender: askedGender(row.gender),
         aiPriors: parseStoredAiPriors(row.ai_priors)
       }));
     },
@@ -508,7 +517,8 @@ export class Game {
       people: settings.people === 'none' ? [] : madeUp.people,
       votes,
       settings,
-      ai: env.AI ?? null
+      ai: env.AI ?? null,
+      later: work => { const quiet = work.catch(() => {}); ctx.waitUntil?.(quiet); }
     });
   }
 

@@ -43,7 +43,8 @@ const SCHEMA = `
     ml_consent INTEGER NOT NULL DEFAULT 0,
     ml_consent_version TEXT,
     ml_consented_at TEXT,
-    ml_consent_revoked_at TEXT
+    ml_consent_revoked_at TEXT,
+    gender TEXT
   );
   CREATE INDEX IF NOT EXISTS profiles_owner_idx ON profiles (owner_token);
   CREATE INDEX IF NOT EXISTS profiles_status_idx ON profiles (status);
@@ -62,6 +63,9 @@ const SCHEMA = `
   );
   CREATE INDEX IF NOT EXISTS daily_runs_date_mode_idx ON daily_runs (date, mode);
 `;
+
+/** The answer to woman or man as it is stored and read back: 'f', 'm', or null for a photo that came without one. */
+const askedGender = value => (value === 'f' || value === 'm' ? value : null);
 
 function parseStoredAiPriors(raw) {
   if (!raw || typeof raw !== 'string') return null;
@@ -87,6 +91,10 @@ export function openVotes(file = ':memory:') {
   const profileCols = db.prepare('PRAGMA table_info(profiles)').all();
   if (!profileCols.some(col => col.name === 'ai_priors')) {
     db.exec('ALTER TABLE profiles ADD COLUMN ai_priors TEXT');
+  }
+  // 'f' or 'm': what a photo's owner answered when sending it. It decides whose names its estimate may suggest.
+  if (!profileCols.some(col => col.name === 'gender')) {
+    db.exec('ALTER TABLE profiles ADD COLUMN gender TEXT');
   }
   if (!profileCols.some(col => col.name === 'ml_consent')) {
     db.exec('ALTER TABLE profiles ADD COLUMN ml_consent INTEGER NOT NULL DEFAULT 0');
@@ -127,10 +135,10 @@ export function openVotes(file = ':memory:') {
   const topVotesStmt = db.prepare(`SELECT typed, exact, loose FROM guesses WHERE vote = 1 AND person = ? AND player <> ?`);
 
   const insertProfile = db.prepare(`INSERT INTO profiles
-    (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg, ai_priors, ml_consent, ml_consent_version, ml_consented_at, ml_consent_revoked_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg, ai_priors, ml_consent, ml_consent_version, ml_consented_at, ml_consent_revoked_at, gender)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const findActiveProfiles = db.prepare(`
-    SELECT p.id, p.owner_token, p.name, p.also_right, p.plan, p.status, p.created_at, p.ai_priors,
+    SELECT p.id, p.owner_token, p.name, p.also_right, p.plan, p.status, p.created_at, p.ai_priors, p.gender,
            (SELECT COUNT(*) FROM guesses g WHERE g.person = p.id AND g.vote = 1) AS vote_count
     FROM profiles p
     WHERE p.status = 'active'
@@ -139,7 +147,7 @@ export function openVotes(file = ':memory:') {
   const findProfileStatus = db.prepare(`SELECT status FROM profiles WHERE id = ? LIMIT 1`);
   const countActiveFreeStmt = db.prepare(`SELECT COUNT(*) AS count FROM profiles WHERE owner_token = ? AND plan = 'free' AND status IN ('active', 'review')`);
   const findPhoto = db.prepare('SELECT image_jpeg FROM profiles WHERE id = ?');
-  const updateAiPriors = db.prepare(`UPDATE profiles SET ai_priors = ?, updated_at = ? WHERE id = ?`);
+  const updateAiPriors = db.prepare(`UPDATE profiles SET ai_priors = ?, updated_at = ? WHERE id = ? AND status = 'active'`);
   const findByOwner = db.prepare(`SELECT id, created_at, updated_at, name, also_right, plan, status,
       ml_consent, ml_consent_version, ml_consented_at, ml_consent_revoked_at
     FROM profiles WHERE owner_token = ? ORDER BY created_at DESC`);
@@ -216,7 +224,7 @@ export function openVotes(file = ':memory:') {
       return summarizeTopGuesses(voteRows, { groupAccents, limit });
     },
 
-    createProfileDraft({ id, ownerToken, name, alsoRight, plan, imageBytes, status = 'pending', aiPriors = null, mlConsent = false, mlConsentVersion = ML_CONSENT_VERSION }) {
+    createProfileDraft({ id, ownerToken, name, alsoRight, gender = null, plan, imageBytes, status = 'pending', aiPriors = null, mlConsent = false, mlConsentVersion = ML_CONSENT_VERSION }) {
       const now = new Date().toISOString();
       const optedIn = mlConsent === true;
       insertProfile.run(
@@ -233,13 +241,14 @@ export function openVotes(file = ':memory:') {
         optedIn ? 1 : 0,
         optedIn ? mlConsentVersion : null,
         optedIn ? now : null,
-        null
+        null,
+        askedGender(gender)
       );
       return { id, status, createdAt: now, mlConsent: optedIn, mlConsentVersion: optedIn ? mlConsentVersion : null };
     },
 
     /** The photo that is live stays live until this one is approved. */
-    swapSubscriberPhoto({ ownerToken, newId, name, alsoRight, imageBytes, aiPriors = null, mlConsent = false, mlConsentVersion = ML_CONSENT_VERSION }) {
+    swapSubscriberPhoto({ ownerToken, newId, name, alsoRight, gender = null, imageBytes, aiPriors = null, mlConsent = false, mlConsentVersion = ML_CONSENT_VERSION }) {
       const pass = activePass.get(ownerToken);
       if (!pass) return null;
       const now = new Date().toISOString();
@@ -247,8 +256,8 @@ export function openVotes(file = ':memory:') {
       const customerRow = findCustomerForSubStmt.get(pass.subscription_id);
       const stripeCustomerId = customerRow?.stripe_customer_id ?? null;
       db.prepare(`INSERT INTO profiles
-        (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg, stripe_customer_id, stripe_subscription_id, ai_priors, ml_consent, ml_consent_version, ml_consented_at, ml_consent_revoked_at)
-        VALUES (?, ?, ?, ?, ?, ?, 'monthly', 'review', ?, ?, ?, ?, ?, ?, ?, NULL)`)
+        (id, created_at, updated_at, owner_token, name, also_right, plan, status, image_jpeg, stripe_customer_id, stripe_subscription_id, ai_priors, ml_consent, ml_consent_version, ml_consented_at, ml_consent_revoked_at, gender)
+        VALUES (?, ?, ?, ?, ?, ?, 'monthly', 'review', ?, ?, ?, ?, ?, ?, ?, NULL, ?)`)
         .run(
           newId,
           now,
@@ -262,7 +271,8 @@ export function openVotes(file = ':memory:') {
           aiPriors ? JSON.stringify(aiPriors) : null,
           optedIn ? 1 : 0,
           optedIn ? mlConsentVersion : null,
-          optedIn ? now : null
+          optedIn ? now : null,
+          askedGender(gender)
         );
       return { id: newId, status: 'review', mlConsent: optedIn, mlConsentVersion: optedIn ? mlConsentVersion : null };
     },
@@ -332,6 +342,7 @@ export function openVotes(file = ':memory:') {
         width: 800,
         height: 1000,
         community: true,
+        gender: askedGender(row.gender),
         aiPriors: parseStoredAiPriors(row.ai_priors)
       }));
     },

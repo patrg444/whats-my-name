@@ -9,6 +9,8 @@ import {
   utcNextMidnight,
   utcToday
 } from './daily.js';
+import { ensureProfileAiPriors } from './ai.js';
+import { estimateGuess } from './estimate.js';
 import { ML_CONSENT_VERSION } from './evaluation.js';
 import { REASONS } from './review.js';
 import { whole } from './score.js';
@@ -19,6 +21,7 @@ const HEX_32 = /^[0-9a-f]{32}$/;
 const PERSON_ID_RE = /^[a-zA-Z0-9_-]{1,40}$/;
 const CLOSED = "We're not taking new photos right now. Please check back soon.";
 const NOT_AGREED = 'Please tick the box to agree before sending your photo. If you already have, reload the page and try again.';
+const NO_GENDER = 'Choose woman or man before sending your photo. If you already have, reload the page and try again.';
 
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), {
   status,
@@ -88,7 +91,9 @@ export function createApp({
     stripeWebhookSecret = '',
     reviewKey = ''
   },
-  ai = null
+  ai = null,
+  // Work that nobody waits for. The worker passes its own way of letting it finish after the answer has gone out.
+  later = work => { work.catch(() => {}); }
 }) {
   // The monthly pass is only sold while customers have somewhere to cancel it.
   const monthlyOffered = Boolean(stripeMonthlyUrl && stripePortalUrl);
@@ -98,6 +103,32 @@ export function createApp({
   /** An owner's key or the review key, sent in a header so that it stays out of addresses and logs. */
   const keyOf = request => (request.headers.get('Authorization') ?? '').replace(/^Bearer /, '');
   const isReviewer = request => Boolean(reviewKey) && sameSecret(keyOf(request), reviewKey);
+
+  /**
+   * A submitted photo goes to the name model after a person approved it, and only if its owner agreed to the wording
+   * that says so: photos sent under an earlier wording never go, also not when they are approved later. The model
+   * gets the cropped photo and whether its owner said woman or man, never the name itself. Nobody waits for it, and
+   * a photo is asked about twice at most: the count is saved before the model is asked.
+   */
+  const MODEL_TRIES = 2;
+  const askingModel = new Set();
+  function askModel(person) {
+    const { id, gender, aiPriors } = person ?? {};
+    const tries = Number(aiPriors?.tries ?? 0);
+    if (!ai || !id || (gender !== 'f' && gender !== 'm') || askingModel.has(id) || aiPriors?.top?.length || tries >= MODEL_TRIES) return;
+    if (!votes.aiAllowed?.(id, CONSENT.version)) return;
+    askingModel.add(id);
+    later((async () => {
+      try {
+        const imageBytes = votes.photoBytes?.(id);
+        if (!imageBytes || !votes.setProfileAiPriors?.(id, { top: [], tries: tries + 1 })) return;
+        const found = await ensureProfileAiPriors({ ai, imageBytes, gender });
+        if (found) votes.setProfileAiPriors(id, { ...found, tries: tries + 1 });   // changes nothing if the photo was deleted meanwhile
+      } finally {
+        askingModel.delete(id);
+      }
+    })());
+  }
 
   function listPeople(request) {
     const url = new URL(request.url);
@@ -164,20 +195,31 @@ export function createApp({
     if (typeof player !== 'string' || !HEX_32.test(player)) return json({ error: 'No player.' }, 400);
     const person = fullPool().find(one => one.id === id);
     if (!person) return json({ error: 'Nobody by that id.' }, 404);
+    if (person.community) askModel(person);                  // one more try if the first one brought nothing
     const result = votes.take({ person, player, by: guessesBy, typed, groupAccents, minVotes });
+    let score = whole(result.score), source = result.source;
     let topGuesses = [];
     let topGuessesSource = 'unavailable';
     if (result.source === 'votes') {
       topGuesses = votes.topGuesses?.({ personId: person.id, player, groupAccents, limit: 5 }) ?? [];
       topGuessesSource = 'votes';
+    } else {
+      // Until enough players have guessed this face, the result is an estimate. It is sent as one, with no counts,
+      // and it never turns into a vote or into a day's shared numbers.
+      const estimate = estimateGuess({ person, guess: typed });
+      if (estimate) {
+        score = estimate.score;
+        topGuesses = estimate.top;
+        source = topGuessesSource = 'estimate';
+      }
     }
 
     return json({
       guess: written(typed),
       name: person.name,
       right: result.right,
-      score: whole(result.score),
-      source: result.source,
+      score,
+      source,
       voters: result.voters,
       minVotes: result.minVotes,
       same: result.source === 'votes' ? result.same : null,
@@ -232,7 +274,21 @@ export function createApp({
       pass: { active: votes.hasActivePass(owner), manageUrl: stripePortalUrl || null },
       replacementDue: votes.replacementDue(owner),
       notices: votes.notices(owner),
-      profiles: votes.ownerEvaluations(owner, groupAccents)
+      profiles: withEstimates(votes.ownerEvaluations(owner, groupAccents))
+    });
+  }
+
+  /**
+   * Until enough players have guessed a photo, its owner's results come with the estimate that players see for it:
+   * the share who would guess the owner's own name, and the most likely names. Only for a photo that is in the game
+   * and that the model has looked at, so that the results never say more than is known about that very photo.
+   */
+  function withEstimates(profiles) {
+    const inGame = profiles.some(({ status, voters }) => status === 'active' && voters < minVotes) ? votes.activeProfiles?.() ?? [] : [];
+    return profiles.map(profile => {
+      const person = profile.status === 'active' && profile.voters < minVotes ? inGame.find(({ id }) => id === profile.id) : null;
+      const estimate = person ? estimateGuess({ person, guess: person.name }) : null;
+      return { ...profile, minVotes, estimate: estimate?.seen ? { percent: estimate.score, topGuesses: estimate.top } : null };
     });
   }
 
@@ -243,10 +299,11 @@ export function createApp({
     if (text.length > LONGEST_PROFILE_REQ) return json({ error: 'Too long.' }, 413);
     let body = null;
     try { body = JSON.parse(text); } catch { /* handled below */ }
-    const { ownerToken, name: rawName, alsoRight: rawAliases, plan, imageBase64, mlConsent } = body ?? {};
+    const { ownerToken, name: rawName, alsoRight: rawAliases, gender, plan, imageBase64, mlConsent } = body ?? {};
     if (typeof ownerToken !== 'string' || !HEX_32.test(ownerToken)) return json({ error: 'Invalid owner token.' }, 400);
     if (typeof rawName !== 'string' || rawName.length > LONGEST_GUESS || !isName(rawName)) return json({ error: 'Enter a valid first name.' }, 400);
     if (!['free', 'single', 'monthly'].includes(plan)) return json({ error: 'Choose free, single, or monthly plan.' }, 400);
+    if (gender !== 'f' && gender !== 'm') return json({ error: NO_GENDER }, 400);
     if (!agreed(body)) return json({ error: NOT_AGREED }, 400);
     if (mlConsent !== undefined && typeof mlConsent !== 'boolean') {
       return json({ error: 'mlConsent must be true or false.' }, 400);
@@ -264,12 +321,13 @@ export function createApp({
     const alsoRight = parseAliases(rawAliases, name);
     const id = randomProfileId();
     const needsPayment = plan !== 'free' && !(plan === 'single' && votes.useReplacement(ownerToken));
-    votes.saveConsent({ id, version: CONSENT.version, ai: false });
+    votes.saveConsent({ id, version: CONSENT.version, ai: true });
     votes.createProfileDraft({
       id,
       ownerToken,
       name,
       alsoRight,
+      gender,
       plan,
       imageBytes,
       status: needsPayment ? 'pending' : 'review',
@@ -311,9 +369,10 @@ export function createApp({
     if (text.length > LONGEST_PROFILE_REQ) return json({ error: 'Too long.' }, 413);
     let body = null;
     try { body = JSON.parse(text); } catch { /* handled below */ }
-    const { ownerToken, name: rawName, alsoRight: rawAliases, imageBase64, mlConsent } = body ?? {};
+    const { ownerToken, name: rawName, alsoRight: rawAliases, gender, imageBase64, mlConsent } = body ?? {};
     if (typeof ownerToken !== 'string' || !HEX_32.test(ownerToken)) return json({ error: 'Invalid owner token.' }, 400);
     if (typeof rawName !== 'string' || rawName.length > LONGEST_GUESS || !isName(rawName)) return json({ error: 'Enter a valid first name.' }, 400);
+    if (gender !== 'f' && gender !== 'm') return json({ error: NO_GENDER }, 400);
     if (!agreed(body)) return json({ error: NOT_AGREED }, 400);
     if (mlConsent !== undefined && typeof mlConsent !== 'boolean') {
       return json({ error: 'mlConsent must be true or false.' }, 400);
@@ -328,12 +387,13 @@ export function createApp({
     const name = written(rawName);
     const alsoRight = parseAliases(rawAliases, name);
     const newId = randomProfileId();
-    votes.saveConsent({ id: newId, version: CONSENT.version, ai: false });
+    votes.saveConsent({ id: newId, version: CONSENT.version, ai: true });
     return json(votes.swapSubscriberPhoto({
       ownerToken,
       newId,
       name,
       alsoRight,
+      gender,
       imageBytes,
       mlConsent: optedInMl,
       mlConsentVersion: ML_CONSENT_VERSION
@@ -390,6 +450,7 @@ export function createApp({
     if (typeof id !== 'string' || !/^u_[0-9a-f]{16}$/.test(id)) return json({ error: 'Invalid profile id.' }, 400);
     if (decision === 'approve') {
       if (!votes.approvePhoto(id)) return json({ error: 'This photo is no longer waiting.' }, 404);
+      askModel(fullPool().find(one => one.id === id));
       return json({ id, status: 'active' });
     }
     if (decision !== 'reject' || typeof reason !== 'string' || !Object.hasOwn(REASONS, reason)) return json({ error: 'Approve it, or give one of the reasons.' }, 400);

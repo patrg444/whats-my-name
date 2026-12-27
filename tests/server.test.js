@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { selectDailyDeck, utcPrevDay, utcToday } from '../src/daily.js';
+import { estimateGuess } from '../src/estimate.js';
 import { madeUp } from '../src/people.js';
 import { whole } from '../src/score.js';
 import { startServer } from '../src/server.js';
@@ -38,7 +39,7 @@ served('before a guess, nothing the server gives out holds a name, AI priors, or
   for (const name of [...madeUp.people.map(p => p.name), 'Osmira']) {
     assert.equal(new RegExp(`\\b${name.toLowerCase()}\\b`).test(peopleLower), false, `/api/people gives away ${name}`);
   }
-  for (const leak of ['wikimedia', 'aipriors', 'ai_priors', '"cohort"', '"scores"', 'alsoright', 'credit']) {
+  for (const leak of ['wikimedia', 'aipriors', 'ai_priors', '"cohort"', '"scores"', 'alsoright', 'credit', 'gender']) {
     assert.equal(peopleLower.includes(leak), false, `/api/people must not expose ${leak}`);
   }
   const { sample, people } = JSON.parse(peopleRes.text);
@@ -52,31 +53,38 @@ served('before a guess, nothing the server gives out holds a name, AI priors, or
   for (const name of [first.name, ...(first.alsoRight ?? []), 'Osmira']) {
     assert.equal(new RegExp(`\\b${name.toLowerCase()}\\b`).test(personLower), false, `/api/person/:id gives away ${name}`);
   }
-  for (const leak of ['wikimedia', 'aipriors', 'ai_priors', '"cohort"', '"scores"', 'alsoright', 'credit', 'topguesses']) {
+  for (const leak of ['wikimedia', 'aipriors', 'ai_priors', '"cohort"', '"scores"', 'alsoright', 'credit', 'topguesses', 'gender']) {
     assert.equal(personLower.includes(leak), false, `/api/person/:id must not expose ${leak}`);
   }
   assert.deepEqual(Object.keys(JSON.parse(personRes.text).person), ['id', 'face', 'alt', 'width', 'height', 'community']);
 });
 
-served('a guess gets the name, explicit score provenance and denominator, Top-5 guesses, and photo credit', async server => {
+served('a guess gets the name, a score that says where it comes from, the five likeliest names, and the photo credit', async server => {
   const lower = first.name.toLowerCase();
   const extra = first.credit ? { credit: first.credit } : {};
   const { minVotes } = server.settings;
+
+  // Before enough players have guessed, the score and the list are an estimate: marked as one, and without counts.
+  const likely = estimateGuess({ person: first, guess: first.name });
+  assert.equal(likely.top.length, 5);
+  for (const { percent, count } of likely.top) assert.ok(Number.isInteger(percent) && percent >= 1 && percent <= 99 && count === null);
+  assert.deepEqual(likely.top.map(({ percent }) => percent), likely.top.map(({ percent }) => percent).sort((one, two) => two - one), 'the likeliest name comes first');
 
   const realTrial = JSON.parse((await guess(server, { person: first.id, player: player(1), guess: ` ${lower}` })).text);
   assert.deepEqual(realTrial, {
     guess: first.name,
     name: first.name,
     right: true,
-    score: null,
-    source: 'unavailable',
+    score: likely.score,
+    source: 'estimate',
     voters: 0,
     minVotes,
     same: null,
-    topGuesses: [],
-    topGuessesSource: 'unavailable',
+    topGuesses: likely.top,
+    topGuessesSource: 'estimate',
     ...extra
   });
+  assert.ok(realTrial.score >= 1, 'the real name is a name that players would guess');
   assert.equal('calibrated' in realTrial, false);
 
   const novelTrial = JSON.parse((await guess(server, { person: first.id, player: player(2), guess: 'osmira' })).text);
@@ -84,13 +92,13 @@ served('a guess gets the name, explicit score provenance and denominator, Top-5 
     guess: 'Osmira',
     name: first.name,
     right: false,
-    score: null,
-    source: 'unavailable',
+    score: 0,
+    source: 'estimate',
     voters: 1,
     minVotes,
     same: null,
-    topGuesses: [],
-    topGuessesSource: 'unavailable',
+    topGuesses: likely.top,
+    topGuessesSource: 'estimate',
     ...extra
   });
   assert.equal('calibrated' in novelTrial, false);
@@ -295,8 +303,7 @@ served('the settings reach the game', async server => {
 served('guesses made as a test are never votes', async server => {
   for (let i = 0; i < 3; i++) {
     const res = JSON.parse((await guess(server, { person: first.id, player: player(i), guess: 'Osmira' })).text);
-    assert.equal(res.score, null);
-    assert.equal(res.source, 'unavailable');
+    assert.deepEqual([res.source, res.voters, res.same], ['estimate', 0, null], 'only an estimate, since nobody has voted');
   }
   assert.deepEqual(server.votes.all().map(row => row.vote), [0, 0, 0]);
 }, { env: { MIN_VOTES: '1', GUESSES_BY: 'test' } });
