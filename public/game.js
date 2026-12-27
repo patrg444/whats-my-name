@@ -586,6 +586,8 @@ play.addEventListener('submit', event => {
   event.preventDefault();
   submitOrAdvance();
 });
+// The second half of a double click on Guess must not press Next and skip the answer.
+next.addEventListener('click', event => { if (event.detail > 1 && phase === 'revealing' && !touch.matches && performance.now() - phaseAt < 500) event.preventDefault(); });
 
 field.addEventListener('input', () => {
   if (note.textContent) setNote('');
