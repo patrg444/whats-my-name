@@ -1,38 +1,59 @@
-/* The private page where submitted photos are approved (/review.html). */
-.review-queue { display: grid; gap: 32px; }
-.review-head { display: grid; gap: 6px; margin-bottom: 14px; }
-.review-head h1, .review-head h2 { font-size: 24px; font-weight: 800; line-height: 1.2; }
-.review-head h1:focus { outline: none; }
+/* The private screen where submitted photos are approved (/review.html): the photos in a grid, each with its decision under it. */
 
-.review-card {
-  display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
-  gap: 20px;
-  align-items: start;
+.review-queue { height: 100%; }
+.review-queue .banner { position: sticky; top: 0; z-index: 2; }
+.review-head { display: grid; gap: 6px; padding: 24px min(4.4cqw, 28px) 16px; }
+.review-head h1, .review-head h2 { font-size: clamp(24px, 3.4cqw, 34px); font-weight: 900; letter-spacing: -0.035em; line-height: 1.1; outline: 0; }
+.review-head p { max-width: 52em; color: var(--soft); }
+
+.review-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); border-top: 1px solid var(--line); }
+.review-list > .muted-copy { grid-column: 1 / -1; padding: 16px min(4.4cqw, 28px) 28px; color: var(--soft); }
+.review-card { display: grid; align-content: start; min-width: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.review-photo { display: block; width: 100%; height: auto; aspect-ratio: 4 / 5; object-fit: cover; object-position: 50% 22%; background: var(--stage); }
+.review-facts { display: grid; gap: 8px; padding: 14px 16px 18px; }
+.review-facts h3 { overflow-wrap: anywhere; font-size: 30px; font-weight: 900; letter-spacing: -0.03em; line-height: 1.1; }
+.review-facts .muted-copy { color: var(--soft); }
+.review-facts .eval-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.review-facts .status-chip { padding: 4px 9px 5px; background: var(--bar-other); }
+.review-facts .muted-copy { font-size: 15px; }
+.review-facts .eval-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+
+.review-list button {
+  min-height: 48px;
+  padding: 10px 18px;
+  border: 2px solid var(--text);
+  border-radius: 0;
+  background: none;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.2;
 }
-.review-photo {
+.review-list button.primary { flex: 1; background: var(--text); color: var(--board); }
+.review-list button.danger-btn { border-color: #8c1d1d; background: #8c1d1d; color: #fff; }
+.review-list button:disabled { cursor: default; opacity: 0.55; }
+
+.review-reasons { display: grid; gap: 10px; margin-top: 6px; padding: 14px; background: var(--bar-other); }
+.review-reasons label { font-size: 15px; font-weight: 800; }
+.review-reasons select {
   width: 100%;
-  height: auto;
-  aspect-ratio: 4 / 5;
-  object-fit: cover;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface-muted);
+  min-height: 48px;
+  padding: 0 12px;
+  border: 2px solid var(--text);
+  border-radius: 0;
+  background: var(--board);
+  color: var(--text);
+  font-size: 16px;
 }
-.review-facts { display: grid; gap: 10px; }
-.review-facts h3 { font-size: 22px; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
+.review-reasons .muted-copy { color: var(--text); }
+.review-list .form-error { color: var(--bad); font-weight: 800; }
 
-.review-reasons {
-  display: grid;
-  gap: 10px;
-  padding: 14px 16px;
-  border: 1.5px solid var(--border-strong);
-  border-radius: 12px;
-  background: var(--bg);
-}
-.review-reasons label { font-size: 15px; font-weight: 700; }
+/* A photo that players reported stands out, with their reasons. */
+.review-facts .status-chip.reported { background: var(--bad-bg); color: var(--bad); }
+.review-report-box { display: grid; gap: 4px; padding: 10px 12px; border-left: 4px solid var(--bad); background: var(--bar-other); font-size: 15px; }
+.review-report-title { font-weight: 800; }
 
-@media (max-width: 600px) {
-  .review-card { grid-template-columns: minmax(0, 1fr); }
-  .review-photo { max-width: 320px; }
+@media (max-width: 540px), (orientation: portrait) and (max-width: 1100px) {
+  .review-head { padding: 20px 16px 14px; }
+  .review-list > .muted-copy { padding: 14px 16px 24px; }
 }

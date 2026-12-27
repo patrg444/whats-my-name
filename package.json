@@ -5,6 +5,6 @@
   "engines": { "node": ">=22.13" },
   "scripts": {
     "start": "tools/run.sh node src/server.js",
-    "test": "tools/run.sh node --test \"tests/*.test.js\""
+    "test": "tools/run.sh node --test --test-force-exit \"tests/*.test.js\""
   }
 }

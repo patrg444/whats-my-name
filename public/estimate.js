@@ -11,7 +11,7 @@ export const listOf = result => (['votes', 'estimate'].includes(result?.topGuess
 /** What stands above that list. */
 export const listTitle = result => (result.topGuessesSource === 'estimate'
   ? `Top ${listOf(result).length} names for this photo`
-  : `Top 5 community guesses (${result.voters} ${result.voters === 1 ? 'vote' : 'votes'})`);
+  : 'What people guessed');
 /** Behind a listed name: its share, and in brackets how many people really guessed it. */
 export const countOf = ({ percent, count }) => `${shown(percent)}${count > 0 ? ` (${count})` : ''}`;
 /** The same for screen readers. */

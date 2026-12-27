@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Photo Attribution &amp; Licenses · What's My Name?</title>
 <meta name="description" content="Photographer credits and licenses for the portraits in What's My Name?, listed without names so the answers stay hidden.">
 <link rel="canonical" href="https://namemyface.com/attribution">
@@ -14,109 +14,97 @@
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="Photo Attribution &amp; Licenses · What's My Name?">
 <meta name="twitter:description" content="Photographer credits and licenses for the portraits in What's My Name?, listed without names so the answers stay hidden.">
+<meta name="theme-color" content="#141413">
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/community.css">
 </head>
 <body>
-<main class="text-page">
-  <nav class="app-bar eval-nav" aria-label="Site">
-    <a class="app-brand" href="/">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <span>What's My Name?</span>
-    </a>
-    <div class="eval-nav-links">
-      <a class="nav-pill" href="/">Play</a>
-      <a class="nav-pill" href="/evaluate.html">Upload<span class="nav-more"> your photo</span></a>
-      <a class="nav-pill" href="/privacy.html">Privacy<span class="nav-more"> &amp; photo removal</span></a>
-      <a class="nav-pill is-current" href="/attribution.html" aria-current="page">Attribution</a>
+<header id="topbar" class="bar"><a class="brand" href="/">What's My Name?</a></header>
+
+<nav class="tabs" aria-label="Site">
+  <a href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg><span>Play</span></a>
+  <a href="/evaluate.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg><span>Upload<span class="more"> your photo</span></span></a>
+  <a href="/privacy.html" aria-current="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 5 3 8 7 10 4-2 7-5 7-10V6z"/></svg><span>Privacy<span class="more"> &amp; photo removal</span></span></a>
+</nav>
+
+<main>
+  <div class="split stacks">
+    <section class="tag-panel tag-words" aria-labelledby="attr-title">
+      <h1 id="attr-title" class="tag-title">Photo attribution &amp; licenses</h1>
+      <p class="tag-lede">The portraits chosen for the game come from Wikimedia Commons and the Library of Congress. Each one was cropped to a 4:5 portrait and is otherwise unchanged.</p>
+
+      <h2 id="attr-why-heading" class="tag-sub">Why no photos or links here</h2>
+      <p>A photo's original page says who is in it, so linking each portrait from here would give the answers away. The photographers and licenses are listed without the photos they belong to.</p>
+      <p>After you guess a portrait, it has a "Photo origin" link at the end of the round. That goes to the original page, where the full credit is.</p>
+
+      <h2 id="attr-ask-heading" class="tag-sub">Is one of these photos of you, or did you take it?</h2>
+      <p>You can ask for it to be taken out of the game.</p>
+      <a class="btn" href="/privacy.html">Privacy &amp; photo removal</a>
+    </section>
+
+    <div class="side">
+      <div class="side-scroll">
+        <!-- The two tables are checked against src/people.js by tests/credits.test.js: one row for each photographer and license, in alphabetical order, and never a name or a link that says who is pictured. -->
+        <section class="credits" aria-labelledby="attr-modern-heading">
+          <div class="credits-head">
+            <h2 id="attr-modern-heading">From Wikimedia Commons</h2>
+            <p class="attr-count">21 photos</p>
+          </div>
+          <table class="attr-table">
+            <thead>
+              <tr><th scope="col">Photographer or source</th><th scope="col">License</th><th scope="col" class="attr-num">Photos</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Batterbu</td><td><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></td><td class="attr-num">1</td></tr>
+              <tr><td>Cnmirose</td><td><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a></td><td class="attr-num">1</td></tr>
+              <tr><td>Elisandrecar</td><td><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a></td><td class="attr-num">1</td></tr>
+              <tr><td>IWIECZ</td><td><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></td><td class="attr-num">1</td></tr>
+              <tr><td>Melissa Highton</td><td><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a></td><td class="attr-num">1</td></tr>
+              <tr><td>New Zealand Government, Office of the Governor-General</td><td><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></td><td class="attr-num">3</td></tr>
+              <tr><td>New Zealand Government, Office of the Governor-General</td><td><a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener noreferrer">CC0</a></td><td class="attr-num">1</td></tr>
+              <tr><td>Nicc99</td><td><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></td><td class="attr-num">1</td></tr>
+              <tr><td>Nnds1996</td><td><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></td><td class="attr-num">1</td></tr>
+              <tr><td>Office of the Governor-General of New Zealand</td><td><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></td><td class="attr-num">1</td></tr>
+              <tr><td>Rike McLernon</td><td><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a></td><td class="attr-num">1</td></tr>
+              <tr><td>Royal Society Te Aparangi</td><td><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></td><td class="attr-num">1</td></tr>
+              <tr><td>Scottkmd</td><td><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a></td><td class="attr-num">1</td></tr>
+              <tr><td>Simon Dumas, Productions Rhizome</td><td><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a></td><td class="attr-num">2</td></tr>
+              <tr><td>Victuallers</td><td><a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 3.0</a></td><td class="attr-num">1</td></tr>
+              <tr><td>Virginia Department of Education</td><td><a href="https://creativecommons.org/licenses/by/2.0/" target="_blank" rel="noopener noreferrer">CC BY 2.0</a></td><td class="attr-num">1</td></tr>
+              <tr><td>Vlad 0133</td><td><a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener noreferrer">CC0</a></td><td class="attr-num">1</td></tr>
+              <tr><td>Voksy at English Wikipedia</td><td><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></td><td class="attr-num">1</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section class="credits" aria-labelledby="attr-vintage-heading">
+          <div class="credits-head">
+            <h2 id="attr-vintage-heading">From the Library of Congress</h2>
+            <p class="attr-count">8 photos</p>
+          </div>
+          <p class="credits-about">Color photographs taken for the Farm Security Administration and the Office of War Information.</p>
+          <table class="attr-table">
+            <thead>
+              <tr><th scope="col">Photographer or source</th><th scope="col">License</th><th scope="col" class="attr-num">Photos</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Howard R. Hollem</td><td><a href="https://guides.loc.gov/p-and-p-rights-and-restrictions/rights#072_fsac.html" target="_blank" rel="noopener noreferrer">Public domain</a></td><td class="attr-num">1</td></tr>
+              <tr><td>Jack Delano</td><td><a href="https://guides.loc.gov/p-and-p-rights-and-restrictions/rights#072_fsac.html" target="_blank" rel="noopener noreferrer">Public domain</a></td><td class="attr-num">6</td></tr>
+              <tr><td>Russell Lee</td><td><a href="https://guides.loc.gov/p-and-p-rights-and-restrictions/rights#072_fsac.html" target="_blank" rel="noopener noreferrer">Public domain</a></td><td class="attr-num">1</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section class="credits" aria-labelledby="attr-players-heading">
+          <div class="credits-head">
+            <h2 id="attr-players-heading">Photos uploaded by players</h2>
+          </div>
+          <p class="credits-about">These were uploaded by the people in them, who agreed to their being shown to players and can remove them at any time. They are not listed here.</p>
+        </section>
+      </div>
     </div>
-  </nav>
-
-  <header class="attr-header">
-    <h1>Photo attribution &amp; licenses</h1>
-    <p class="attr-lede">The portraits chosen for the game come from Wikimedia Commons and the Library of Congress. Each one was cropped to a 4:5 portrait and is otherwise unchanged.</p>
-  </header>
-
-  <section class="attr-why" aria-labelledby="attr-why-heading">
-    <h2 id="attr-why-heading">Why this page shows no photos or links</h2>
-    <p>A photo's original page says who is in it, so linking each portrait from here would give the answers away. The photographers and licenses are listed below without the photos they belong to.</p>
-    <p>After you guess a portrait, its entry on the results screen has a "Photo origin" link to the original page, where the full credit is.</p>
-  </section>
-
-  <!-- The two tables are checked against src/people.js by tests/credits.test.js: one row for each photographer and license, in alphabetical order, and never a name or a link that says who is pictured. -->
-  <section class="attr-section" aria-labelledby="attr-modern-heading">
-    <div class="attr-section-head">
-      <h2 id="attr-modern-heading">From Wikimedia Commons</h2>
-      <p class="attr-count">21 photos</p>
-    </div>
-    <table class="attr-table">
-      <thead>
-        <tr><th scope="col">Photographer or source</th><th scope="col">License</th><th scope="col" class="attr-num">Photos</th></tr>
-      </thead>
-      <tbody>
-        <tr><td>Batterbu</td><td><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></td><td class="attr-num">1</td></tr>
-        <tr><td>Cnmirose</td><td><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a></td><td class="attr-num">1</td></tr>
-        <tr><td>Elisandrecar</td><td><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a></td><td class="attr-num">1</td></tr>
-        <tr><td>IWIECZ</td><td><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></td><td class="attr-num">1</td></tr>
-        <tr><td>Melissa Highton</td><td><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a></td><td class="attr-num">1</td></tr>
-        <tr><td>New Zealand Government, Office of the Governor-General</td><td><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></td><td class="attr-num">3</td></tr>
-        <tr><td>New Zealand Government, Office of the Governor-General</td><td><a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener noreferrer">CC0</a></td><td class="attr-num">1</td></tr>
-        <tr><td>Nicc99</td><td><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></td><td class="attr-num">1</td></tr>
-        <tr><td>Nnds1996</td><td><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></td><td class="attr-num">1</td></tr>
-        <tr><td>Office of the Governor-General of New Zealand</td><td><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></td><td class="attr-num">1</td></tr>
-        <tr><td>Rike McLernon</td><td><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a></td><td class="attr-num">1</td></tr>
-        <tr><td>Royal Society Te Aparangi</td><td><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></td><td class="attr-num">1</td></tr>
-        <tr><td>Scottkmd</td><td><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a></td><td class="attr-num">1</td></tr>
-        <tr><td>Simon Dumas, Productions Rhizome</td><td><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a></td><td class="attr-num">2</td></tr>
-        <tr><td>Victuallers</td><td><a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 3.0</a></td><td class="attr-num">1</td></tr>
-        <tr><td>Virginia Department of Education</td><td><a href="https://creativecommons.org/licenses/by/2.0/" target="_blank" rel="noopener noreferrer">CC BY 2.0</a></td><td class="attr-num">1</td></tr>
-        <tr><td>Vlad 0133</td><td><a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener noreferrer">CC0</a></td><td class="attr-num">1</td></tr>
-        <tr><td>Voksy at English Wikipedia</td><td><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></td><td class="attr-num">1</td></tr>
-      </tbody>
-    </table>
-  </section>
-
-  <section class="attr-section" aria-labelledby="attr-vintage-heading">
-    <div class="attr-section-head">
-      <h2 id="attr-vintage-heading">From the Library of Congress</h2>
-      <p class="attr-count">8 photos</p>
-    </div>
-    <p class="attr-about">Color photographs from the 1940s, taken for the Farm Security Administration and the Office of War Information.</p>
-    <table class="attr-table">
-      <thead>
-        <tr><th scope="col">Photographer or source</th><th scope="col">License</th><th scope="col" class="attr-num">Photos</th></tr>
-      </thead>
-      <tbody>
-        <tr><td>Howard R. Hollem</td><td><a href="https://guides.loc.gov/p-and-p-rights-and-restrictions/rights#072_fsac.html" target="_blank" rel="noopener noreferrer">Public domain</a></td><td class="attr-num">1</td></tr>
-        <tr><td>Jack Delano</td><td><a href="https://guides.loc.gov/p-and-p-rights-and-restrictions/rights#072_fsac.html" target="_blank" rel="noopener noreferrer">Public domain</a></td><td class="attr-num">6</td></tr>
-        <tr><td>Russell Lee</td><td><a href="https://guides.loc.gov/p-and-p-rights-and-restrictions/rights#072_fsac.html" target="_blank" rel="noopener noreferrer">Public domain</a></td><td class="attr-num">1</td></tr>
-      </tbody>
-    </table>
-  </section>
-
-  <section class="attr-section" aria-labelledby="attr-players-heading">
-    <div class="attr-section-head">
-      <h2 id="attr-players-heading">Photos uploaded by players</h2>
-    </div>
-    <p class="attr-about">Player portraits were uploaded by the people in them, who agreed to their being shown to players and can remove them at any time. They are not listed here.</p>
-  </section>
-
-  <section class="attr-ask" aria-labelledby="attr-ask-heading">
-    <div class="attr-ask-copy">
-      <h2 id="attr-ask-heading">Is one of these photos of you, or did you take it?</h2>
-      <p>You can ask for it to be taken out of the game. The privacy page says how.</p>
-    </div>
-    <a class="action-link-btn is-primary" href="/privacy.html">Privacy &amp; photo removal</a>
-  </section>
-
-  <footer class="end-foot">
-    <div class="foot-links">
-      <a class="foot-link privacy-link" href="/privacy.html">Privacy &amp; photo removal</a>
-      <span class="foot-sep" aria-hidden="true">·</span>
-      <a class="foot-link" href="/">Back to Play</a>
-    </div>
-  </footer>
+  </div>
 </main>
 </body>
 </html>

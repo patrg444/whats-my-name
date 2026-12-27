@@ -301,7 +301,7 @@ test('#end daily suite renders share/X, one line with the streak and the countdo
     assert.ok(decodedShare.includes(`What's My Name? (${today})`));
     assert.match(decodedShare, /\n(<1|\d+)% average score( · best \d+%)? · 2 exact hits\n/);
     const average = await page.run(() => document.getElementById('count').textContent);
-    assert.equal(average, `Your average score: ${decodedShare.match(/\n((?:<1|\d+)%) average score/)[1]}`, 'the shared text and the page name the same number');
+    assert.equal(average, `${decodedShare.match(/\n((?:<1|\d+)%) average score/)[1]} your average score`, 'the shared text and the page name the same number');
     assert.equal(/0\/8 name matches/i.test(decodedShare), false);
 
     // One line: the streak and the UTC countdown

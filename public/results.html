@@ -2,70 +2,64 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>Live Portrait Results · What's My Name?</title>
+<title>Your Photo's Results · What's My Name?</title>
 <meta name="description" content="Your private results: the first names players guessed for your portrait, and a button to remove it.">
+<meta name="theme-color" content="#141413">
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/community.css">
 <script type="module" src="/results.js"></script>
 </head>
 <body>
-<main class="results-page">
-  <nav class="app-bar eval-nav" aria-label="Site">
-    <a class="app-brand" href="/">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <span>What's My Name?</span>
-    </a>
-    <div class="eval-nav-links">
-      <a class="nav-pill" href="/">Play</a>
-      <a class="nav-pill" href="/evaluate.html">Upload<span class="nav-more"> your photo</span></a>
-      <a class="nav-pill" href="/privacy.html">Privacy<span class="nav-more"> &amp; photo removal</span></a>
-      <button id="refresh-results" class="secondary small-btn" type="button" hidden>Refresh</button>
-    </div>
-  </nav>
+<header id="topbar" class="bar">
+  <a class="brand" href="/">What's My Name?</a>
+  <button id="refresh-results" class="bar-btn" type="button" hidden>Refresh</button>
+</header>
 
-  <div id="results-banner" class="banner" role="status" hidden></div>
+<nav class="tabs" aria-label="Site">
+  <a href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg><span>Play</span></a>
+  <a href="/evaluate.html" aria-current="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg><span>Upload<span class="more"> your photo</span></span></a>
+  <a href="/privacy.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 5 3 8 7 10 4-2 7-5 7-10V6z"/></svg><span>Privacy<span class="more"> &amp; photo removal</span></span></a>
+</nav>
 
-  <section id="results-loading" class="prose-card state-card">
-    <h1>Loading portrait results…</h1>
+<main class="results-app">
+  <p id="results-banner" class="banner" role="status" hidden></p>
+
+  <section id="results-loading" class="message">
+    <h1>Loading your results…</h1>
   </section>
 
-  <section id="token-section" class="prose-card state-card" hidden>
-    <h1>Open your results</h1>
-    <p class="muted-copy">Paste the private link you got when you sent this photo, to see what players guessed or to remove it.</p>
-    <form id="token-form" class="token-form" novalidate>
-      <label for="owner-key-input">Your private link</label>
-      <div class="token-input-row">
-        <input id="owner-key-input" class="text-input" type="text" maxlength="200" placeholder="Paste the whole link here" autocomplete="off" spellcheck="false" required>
-        <button id="token-submit" class="primary small-btn" type="submit">View results</button>
+  <section id="token-section" class="split stacks" aria-labelledby="token-title" hidden>
+    <div class="tag-panel tag-words">
+      <h1 id="token-title" class="tag-title">Open your results</h1>
+      <p class="tag-lede">Paste the private link you got when you sent this photo, to see what players guessed or to remove it.</p>
+    </div>
+    <form id="token-form" class="side" novalidate>
+      <div class="side-scroll">
+        <div class="ask">
+          <label for="owner-key-input">Your private link</label>
+          <input id="owner-key-input" type="text" maxlength="200" placeholder="Paste the whole link here" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+          <p id="token-error" class="ask-error" role="alert" hidden></p>
+        </div>
       </div>
-      <p id="token-error" class="form-error" role="alert" hidden></p>
+      <div class="dock">
+        <button id="token-submit" class="go" type="submit">Show my results</button>
+      </div>
     </form>
   </section>
 
-  <section id="results-not-found" class="prose-card state-card" hidden>
+  <section id="results-not-found" class="message" hidden>
     <h1 id="not-found-title">Portrait not found</h1>
-    <p id="not-found-copy" class="muted-copy">This photo may have been removed already, or this private link belongs to a different photo.</p>
-    <div class="eval-actions">
-      <button id="try-different-key" class="secondary small-btn" type="button">Try another link</button>
-      <a class="action-link-btn is-primary" href="/evaluate.html">Upload your photo →</a>
-      <a class="action-link-btn" href="/">Play game</a>
+    <p id="not-found-copy">This photo may have been removed already, or this private link belongs to a different photo.</p>
+    <div class="message-row">
+      <button id="try-different-key" class="btn" type="button">Try another link</button>
+      <a class="btn" href="/evaluate.html">Upload your photo</a>
     </div>
   </section>
 
-  <section id="results-panel" class="prose-card results-summary-card" hidden></section>
-
-  <footer class="end-foot">
-    <div class="foot-links">
-      <a class="foot-link" href="/evaluate.html">Your photos</a>
-      <span class="foot-sep" aria-hidden="true">·</span>
-      <a class="foot-link" href="/attribution.html">Photo attribution &amp; licenses</a>
-      <span class="foot-sep" aria-hidden="true">·</span>
-      <a class="foot-link privacy-link" href="/privacy.html">Privacy &amp; photo removal</a>
-    </div>
-  </footer>
+  <section id="results-panel" class="split stacks" aria-label="Your photo's results" hidden></section>
 </main>
 </body>
 </html>

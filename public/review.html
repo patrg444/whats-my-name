@@ -2,9 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>Photo Review · What's My Name?</title>
+<meta name="theme-color" content="#141413">
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/community.css">
@@ -12,50 +13,58 @@
 <script type="module" src="/review.js"></script>
 </head>
 <body>
-<main class="eval-page">
-  <nav class="app-bar eval-nav" aria-label="Site">
-    <a class="app-brand" href="/">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <span>What's My Name?</span>
-    </a>
-    <div class="eval-nav-links">
-      <a class="nav-pill" href="/">Play</a>
-      <button id="refresh" class="secondary small-btn" type="button" hidden>Refresh</button>
-      <button id="lock" class="secondary small-btn" type="button" hidden>Lock</button>
-    </div>
-  </nav>
+<header id="topbar" class="bar"><a class="brand" href="/">What's My Name?</a></header>
 
-  <section id="key-section" class="prose-card state-card" hidden>
-    <h1>Photo review</h1>
-    <p class="muted-copy">This page is for whoever approves submitted photos.</p>
-    <form id="key-form" class="token-form" novalidate>
-      <label for="review-key">Review key</label>
-      <div class="token-input-row">
-        <input id="review-key" class="text-input" type="password" autocomplete="current-password" spellcheck="false" required>
-        <button class="primary small-btn" type="submit">Open</button>
+<nav class="tabs" aria-label="Site">
+  <a href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg><span>Play</span></a>
+  <a href="/evaluate.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg><span>Upload<span class="more"> your photo</span></span></a>
+  <a href="/privacy.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 5 3 8 7 10 4-2 7-5 7-10V6z"/></svg><span>Privacy<span class="more"> &amp; photo removal</span></span></a>
+</nav>
+
+<main>
+  <section id="key-section" class="split stacks" aria-labelledby="key-title" hidden>
+    <div class="tag-panel tag-words">
+      <h1 id="key-title" class="tag-title">Photo review</h1>
+      <p class="tag-lede">This page is for whoever approves submitted photos.</p>
+    </div>
+    <form id="key-form" class="side" novalidate>
+      <div class="side-scroll">
+        <div class="ask">
+          <label for="review-key">Review key</label>
+          <input id="review-key" type="password" autocomplete="current-password" spellcheck="false" required>
+          <p id="key-error" class="ask-error" role="alert" hidden></p>
+        </div>
       </div>
-      <p id="key-error" class="form-error" role="alert" hidden></p>
+      <div class="dock">
+        <button class="go" type="submit">Open</button>
+      </div>
     </form>
   </section>
 
-  <div id="queue" class="review-queue" hidden>
-    <p id="news" class="banner" role="status" hidden></p>
+  <div id="queue" class="side review-queue" hidden>
+    <div id="queue-scroll" class="side-scroll">
+      <p id="news" class="banner" role="status" hidden></p>
 
-    <section aria-labelledby="waiting-title">
-      <header class="review-head">
-        <h1 id="waiting-title" tabindex="-1">Waiting for approval</h1>
-        <p class="muted-copy">Approve a photo only if it shows one adult's face clearly, looks like the sender's own photo (no watermark, screenshot or famous person), and the photo and name suit the game.</p>
-      </header>
-      <div id="waiting-list" class="eval-list"></div>
-    </section>
+      <section aria-labelledby="waiting-title">
+        <header class="review-head">
+          <h1 id="waiting-title" tabindex="-1">Waiting for approval</h1>
+          <p>Approve a photo only if it shows one adult's face clearly, looks like the sender's own photo (no watermark, screenshot or famous person), and the photo and name suit the game.</p>
+        </header>
+        <div id="waiting-list" class="review-list"></div>
+      </section>
 
-    <section aria-labelledby="live-title">
-      <header class="review-head">
-        <h2 id="live-title">Live now</h2>
-        <p class="muted-copy">Take a photo down if it shouldn't have been approved, or if the person in it asks.</p>
-      </header>
-      <div id="live-list" class="eval-list"></div>
-    </section>
+      <section aria-labelledby="live-title">
+        <header class="review-head">
+          <h2 id="live-title">Live now</h2>
+          <p>Take a photo down if it shouldn't have been approved, or if the person in it asks.</p>
+        </header>
+        <div id="live-list" class="review-list"></div>
+      </section>
+    </div>
+    <div class="dock">
+      <button id="lock" type="button" hidden>Lock</button>
+      <button id="refresh" class="go" type="button" hidden>Refresh</button>
+    </div>
   </div>
 </main>
 </body>

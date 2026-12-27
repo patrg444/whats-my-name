@@ -88,16 +88,22 @@ function remote(ask, listen) {
     sent, errors, ask, run, until, wait,
     async look(change) {
       now = { ...now, ...change };
-      const { width, height, touch, dark, forced } = now;
+      const { width, height, touch, dark, forced, calm } = now;
       await ask('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: touch ? 2 : 1, mobile: touch });
       await ask('Emulation.setTouchEmulationEnabled', { enabled: touch, maxTouchPoints: touch ? 5 : 1 });
-      await ask('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }, { name: 'forced-colors', value: forced ? 'active' : 'none' }] });
+      await ask('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }, { name: 'forced-colors', value: forced ? 'active' : 'none' }, { name: 'prefers-reduced-motion', value: calm ? 'reduce' : 'no-preference' }] });
+      // A page of the site follows its window in the next moment. Nothing is pressed or measured before that.
+      await until((wide, high) => {
+        const height = document.documentElement.style.getPropertyValue('--h');
+        return !height || (innerWidth === wide && Math.abs(parseFloat(height) - high) < 1.5);
+      }, width, height);
     },
     async go(url) {
       await Promise.all(['Page', 'Runtime', 'Network', 'Log'].map(part => ask(`${part}.enable`)));
       const { errorText } = await ask('Page.navigate', { url });
       if (errorText) throw new Error(errorText);
-      await until(() => document.readyState === 'complete');
+      // The upload page shows itself once it knows whether its visitor has photos. Nobody can read or press anything before that.
+      await until(() => document.readyState === 'complete' && !document.body?.classList.contains('loading'));
     },
     type: text => ask('Input.insertText', { text }),
     async enter({ held = 0 } = {}) {
