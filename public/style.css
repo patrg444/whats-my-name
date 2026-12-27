@@ -836,6 +836,7 @@ button:focus-visible, a:focus-visible, [tabindex="0"]:focus-visible {
   .reveal-summary { gap: 1px; }
   #reveal-name { font-size: 18px; }
   #reveal-sub { font-size: 16px; }
+  .top-until { display: none; }
   #bottom, #bottom .play-blurb { display: none; }
 }
 
@@ -1210,144 +1211,8 @@ button:focus-visible, a:focus-visible, [tabindex="0"]:focus-visible {
 }
 
 .streak-summary { font-size: 15px; font-weight: 600; line-height: 1.4; font-variant-numeric: tabular-nums; }
-.streak-dots {
-  display: grid;
-  grid-template-columns: repeat(14, minmax(0, 1fr));
-  gap: 5px;
-  padding: 0;
-  list-style: none;
-}
-.streak-dot {
-  height: 12px;
-  border-radius: 4px;
-  border: 1px solid var(--border-strong);
-  background-color: var(--surface-muted);
-}
-.streak-dot.is-done {
-  border-color: var(--right-border);
-  background-color: var(--right-fg);
-}
-.streak-dot.is-today:not(.is-done) {
-  border-color: var(--red);
-  border-width: 2px;
-}
-
-.stats-headline { font: 800 18px/1.25 var(--display); letter-spacing: -0.015em; }
-.stats-sub { color: var(--muted); font-size: 15px; line-height: 1.35; }
-#histogram-details summary {
-  cursor: pointer;
-  font-size: 15px;
-  font-weight: 700;
-  padding: 4px 0;
-}
-.histogram-bars {
-  display: grid;
-  gap: 8px;
-  margin-top: 10px;
-  padding: 0;
-  list-style: none;
-}
-.histogram-row {
-  display: grid;
-  grid-template-columns: minmax(76px, auto) minmax(0, 1fr) auto;
-  gap: 10px;
-  align-items: center;
-  font-size: 15px;
-  font-weight: 600;
-}
-.histogram-label { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.your-bar-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 6px;
-  border-radius: 2px;
-  background-color: var(--btn-bg);
-  color: var(--btn-fg);
-  font-size: 12.5px;
-  font-weight: 700;
-}
-.histogram-track {
-  height: 8px;
-  border-radius: 2px;
-  background-color: var(--surface-muted);
-  overflow: hidden;
-}
-.histogram-fill {
-  display: block;
-  width: var(--bar-w, 0%);
-  height: 100%;
-  border-radius: 2px;
-  background-color: var(--muted);
-}
-.histogram-row.is-player .histogram-fill {
-  background-color: var(--red);
-}
-.histogram-count {
-  min-width: 24px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-/* Mode Switcher Cards inside #end */
-.checklist-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.checklist-count { color: var(--muted); font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.checklist-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
-  gap: 8px;
-}
-button.checklist-btn {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  justify-items: stretch;
-  gap: 3px;
-  width: 100%;
-  min-height: 58px;
-  padding: 10px 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background-color: var(--surface);
-  text-align: left;
-  font-size: 15px;
-  box-shadow: none;
-}
-@media (hover: hover) {
-  button.checklist-btn:hover { background-color: var(--surface-muted); }
-}
-.checklist-btn-top {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.checklist-title { font-size: 16px; font-weight: 700; }
-.checklist-sub { color: var(--muted); font-size: 15px; font-weight: 500; }
-.checklist-state { color: var(--muted); font-size: 15px; font-weight: 700; white-space: nowrap; }
-.checklist-state.is-play { color: var(--accent); }
-.checklist-state.is-done { color: var(--right-fg); }
-
-.promo-panel {
-  background-color: var(--surface-ink);
-  border-color: var(--stage-border);
-  color: var(--ink-on-dark);
-}
-.promo-panel .panel-title { color: var(--ink-on-dark); }
 .promo-copy { display: grid; gap: 6px; }
-.promo-sub { color: var(--ink-on-dark-muted); font-size: 15px; line-height: 1.45; }
-.promo-panel .promo-cta {
-  background-color: #f2f2ef;
-  color: #141413;
-}
-@media (hover: hover) {
-  .promo-panel .promo-cta:hover { background-color: #deded9; color: #141413; }
-}
+#end-promo-card .promo-cta { width: 100%; min-height: 52px; font-size: 17px; }
 
 .removal-panel {
   display: flex;
@@ -1356,7 +1221,7 @@ button.checklist-btn {
   justify-content: space-between;
   gap: 12px 16px;
 }
-.removal-panel .promo-sub { color: var(--muted); }
+.removal-panel .promo-sub { color: var(--muted); font-size: 15px; line-height: 1.45; }
 .removal-cta {
   display: inline-flex;
   align-items: center;
@@ -1493,5 +1358,5 @@ button.checklist-btn {
 }
 
 @media (forced-colors: active) {
-  #tag, .prose-card, .trouble-card, .zoom-card, .empty-card, .promo-panel, .removal-callout, .attr-ask, button { outline: 1px solid; }
+  #tag, .prose-card, .trouble-card, .zoom-card, .empty-card, .removal-callout, .attr-ask, button { outline: 1px solid; }
 }

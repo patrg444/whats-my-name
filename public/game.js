@@ -2,10 +2,10 @@
 import {
   buildShareText,
   recordDailyCompletion,
-  renderDailyStats,
   renderStreakCard,
   utcToday
 } from './daily-ui.js';
+import { countOf, hasEstimate, listOf, listTitle, percentOf, putTitle, spokenCount } from './estimate.js';
 import { isName } from './names.js';
 import { typeInto } from './typing.js';
 
@@ -22,9 +22,7 @@ const playBlurb = play.querySelector('.play-blurb'), news = $('news');
 const stepEl = $('step'), tallyDotEl = $('tally-dot'), tallyEl = $('tally'), pipsEl = $('pips');
 const zoomModal = $('zoom-modal'), zoomImg = $('zoom-img'), zoomClose = $('zoom-close');
 const againBtn = $('again'), againWords = $('again-words'), shareBtn = $('share-result'), shareX = $('share-x'), shareToast = $('share-toast');
-const streakCard = $('streak-card'), streakSummary = $('streak-summary'), streakDots = $('streak-dots');
-const dailyStatsEl = $('daily-stats'), statsHeadline = $('stats-headline'), statsSub = $('stats-sub');
-const histogramDetails = $('histogram-details'), histogramBars = $('histogram-bars');
+const streakCard = $('streak-card'), streakSummary = $('streak-summary');
 const touch = matchMedia('(pointer: coarse)');
 
 const BOUNCE_GUARD_MS = 140;
@@ -100,20 +98,26 @@ function resolveResultSource(result) {
     result.voters > 0 &&
     Number.isFinite(result.same)
   ) return 'votes';
-  return 'unavailable';
+  return hasEstimate(result) ? 'estimate' : 'unavailable';
 }
 
 const hasVoteProgress = result =>
   Number.isFinite(result?.voters) && result.voters >= 0 &&
   Number.isFinite(result?.minVotes) && result.minVotes > 0;
 
+/** The average over the faces that have a score, and whether part of it is an estimate. */
+function average(items) {
+  const results = items.filter(item => !item.skipped && resolveResultSource(item.result) !== 'unavailable').map(item => item.result);
+  if (!results.length) return null;
+  return { percent: Math.round(results.reduce((sum, { score }) => sum + score, 0) / results.length), estimated: results.some(hasEstimate) };
+}
+
 function syncProgress() {
-  const voteScored = history.filter(item => !item.skipped && resolveResultSource(item.result) === 'votes');
+  const score = average(history);
   const shownTurn = Math.min(turn + 1, Math.max(1, round.length));
   stepEl.textContent = round.length ? `${shownTurn} / ${round.length}` : '0 / 0';
-  if (voteScored.length) {
-    const avg = Math.round(voteScored.reduce((sum, item) => sum + item.result.score, 0) / voteScored.length);
-    tallyEl.textContent = `${avg}% avg`;
+  if (score) {
+    tallyEl.textContent = `${score.percent}% avg`;
     tallyEl.hidden = false;
     tallyDotEl.hidden = false;
   } else {
@@ -198,6 +202,10 @@ function showReveal(_person, result) {
     verdictPill.textContent = `${result.score}% guessed ${guess}`;
     verdictExtra.textContent = `${result.same}/${result.voters} votes`;
     newsText = `Your guess: ${guess}. ${result.score}% of ${result.voters} community votes (${result.same} of ${result.voters}). Real name: ${name}.`;
+  } else if (source === 'estimate') {
+    verdictPill.textContent = `${percentOf(result)} would guess ${guess}`;
+    verdictExtra.textContent = 'Estimate';
+    newsText = `Your guess: ${guess}. An estimated ${percentOf(result)} would guess it. Real name: ${name}.`;
   } else {
     verdictPill.textContent = result.right ? 'Name match' : 'Real name revealed';
     verdictExtra.textContent = showProgress ? `${result.voters}/${result.minVotes} community votes` : '';
@@ -210,17 +218,15 @@ function showReveal(_person, result) {
   revealName.textContent = guess;
   revealSub.textContent = `Real name: ${name}`;
 
-  const topList = Array.isArray(result.topGuesses) ? result.topGuesses.slice(0, 5) : [];
-  const topSource = result.topGuessesSource;
-  if (topList.length > 0 && topSource === 'votes') {
-    const titleText = `Top 5 community guesses (${result.voters} votes)`;
-    revealTopTitle.textContent = titleText;
+  const topList = listOf(result);
+  if (topList.length) {
+    const titleText = listTitle(result);
+    putTitle(revealTopTitle, result);
     const items = topList.map((item, idx) => {
       const rank = make('span', 'top-rank', `${idx + 1}.`);
       const topName = make('span', 'top-name', item.name);
-      const countVal = Number.isFinite(item.count) ? item.count : 0;
       const pctVal = Math.max(0, Math.min(100, Number(item.percent) || 0));
-      const meta = make('span', 'top-meta', `(${countVal})`);
+      const meta = make('span', 'top-meta', countOf(item));
       const rowHead = make('span', 'top-row-head', rank, ' ', topName, ' ', meta);
       const fill = make('span', 'top-bar-fill');
       fill.style.setProperty('--bar-w', `${pctVal}%`);
@@ -229,15 +235,14 @@ function showReveal(_person, result) {
       const isGuess = item.name.toLowerCase() === guess.toLowerCase();
       const isReal = item.name.toLowerCase() === name.toLowerCase();
       const li = make('li', `top-item${idx === 0 ? ' is-leader' : ''}${isGuess ? ' is-you' : ''}${isReal ? ' is-real' : ''}`, rowHead, bar);
-      const guessWord = countVal === 1 ? 'guess' : 'guesses';
-      li.setAttribute('aria-label', `${idx + 1}. ${item.name}, ${countVal} ${guessWord}, ${item.percent}%`);
+      li.setAttribute('aria-label', `${idx + 1}. ${item.name}, ${spokenCount(item)}`);
       return li;
     });
     revealTopList.replaceChildren(...items);
     revealTopList.hidden = false;
     revealTop.hidden = false;
 
-    const spokenTop = topList.map((item, idx) => `${idx + 1}. ${item.name} (${item.count ?? 0})`).join(', ');
+    const spokenTop = topList.map((item, idx) => `${idx + 1}. ${item.name} ${countOf(item)}`).join(', ');
     newsText += ` ${titleText}: ${spokenTop}.`;
   } else {
     const statusText = showProgress && result.voters === 0
@@ -526,10 +531,13 @@ function summaryCard(entry) {
     badge = make('span', 'status-chip right', 'Matched');
   } else if (source === 'votes') {
     badge = make('span', 'status-chip agree', `${score}% (${same}/${voters} votes)`);
+  } else if (source === 'estimate') {
+    badge = make('span', 'status-chip agree', `${percentOf(result)} (estimate)`);
   }
 
   const detail = isRight && source === 'votes'
     ? `Your guess: ${guess} · ${score}% agreed (${same}/${voters})`
+    : isRight && source === 'estimate' ? `Your guess: ${guess} · ${percentOf(result)} would agree (estimate)`
     : `Your guess: ${guess}`;
 
   return make('li', `card${isRight ? ' is-right' : ''}`,
@@ -540,6 +548,14 @@ function summaryCard(entry) {
       creditNode(credit)
     )
   );
+}
+
+/** The score of the round. How many faces were guessed or matched isn't counted up here: every face below says it for itself. */
+function showScore(words = '', more = '') {
+  for (const [id, text] of [['count', words], ['subcount', more]]) {
+    $(id).textContent = text;
+    $(id).hidden = !text;
+  }
 }
 
 function applyEndHeadingAndCta() {
@@ -575,8 +591,6 @@ function startCountdownLoop(statsRun) {
     renderStreakCard({
       streakCard,
       streakSummary,
-      streakDots,
-      date: currentDate,
       resetsAt: currentResetsAt,
       statsRun
     });
@@ -590,23 +604,12 @@ function renderEndSuites(stats) {
     renderStreakCard({
       streakCard,
       streakSummary,
-      streakDots,
-      date: currentDate,
       resetsAt: currentResetsAt,
       statsRun: stats?.run ?? null
-    });
-    renderDailyStats({
-      dailyStats: dailyStatsEl,
-      statsHeadline,
-      statsSub,
-      histogramDetails,
-      histogramBars,
-      stats
     });
     startCountdownLoop(stats?.run ?? null);
   } else {
     streakCard.hidden = true;
-    dailyStatsEl.hidden = true;
   }
 }
 
@@ -620,16 +623,9 @@ function showReturningDailyEnd(stats) {
   const total = stats.roundSize || ROUND_SIZE;
   applyEndHeadingAndCta();
 
-  if (typeof run.avgVoteShare === 'number') {
-    $('count').textContent = `${run.avgVoteShare}% avg community agreement`;
-    $('subcount').textContent = `${run.rightCount} of ${total} name ${run.rightCount === 1 ? 'match' : 'matches'} · ${run.guessedCount} guessed`;
-  } else if (run.guessedCount === 0) {
-    $('count').textContent = `You skipped all ${total} portraits.`;
-    $('subcount').textContent = 'Press Play again for another round while waiting for tomorrow.';
-  } else {
-    $('count').textContent = `You guessed ${run.guessedCount} of ${total} portraits.`;
-    $('subcount').textContent = `${run.rightCount} of ${total} name ${run.rightCount === 1 ? 'match' : 'matches'} today · Press Play again for more faces.`;
-  }
+  if (typeof run.avgVoteShare === 'number') showScore(`${run.avgVoteShare}% of players agreed with you`);
+  else if (run.guessedCount === 0) showScore(`You skipped all ${total} portraits.`, "Play again while you wait for tomorrow's round.");
+  else showScore();
 
   $('list').replaceChildren();
   renderEndSuites(stats);
@@ -646,25 +642,13 @@ async function finish() {
 
   const total = history.length;
   const guessed = history.filter(item => !item.skipped);
-  const voteScored = guessed.filter(item => resolveResultSource(item.result) === 'votes');
-  const skippedCount = total - guessed.length;
-  const rightCount = guessed.filter(item => item.result?.right === true).length;
+  const score = average(guessed);
 
   applyEndHeadingAndCta();
 
-  if (!guessed.length) {
-    $('count').textContent = `You skipped all ${total} portraits.`;
-    $('subcount').textContent = 'Press Play again whenever you are ready to take a guess.';
-  } else if (voteScored.length) {
-    const avg = Math.round(voteScored.reduce((sum, item) => sum + item.result.score, 0) / voteScored.length);
-    const matchWord = rightCount === 1 ? 'match' : 'matches';
-    $('count').textContent = `${avg}% avg community agreement`;
-    $('subcount').textContent = `${rightCount} of ${total} name ${matchWord} · ${guessed.length} guessed · ${skippedCount} skipped`;
-  } else {
-    $('count').textContent = `You guessed ${guessed.length} of ${total} portraits.`;
-    const matchWord = rightCount === 1 ? 'match' : 'matches';
-    $('subcount').textContent = `${rightCount} of ${total} name ${matchWord}${skippedCount > 0 ? ` · ${skippedCount} skipped` : ''}`;
-  }
+  if (!guessed.length) showScore(`You skipped all ${total} portraits.`, 'Play again whenever you want to take a guess.');
+  else if (score) showScore(`${score.percent}% of players ${score.estimated ? 'would agree' : 'agreed'} with you`, score.estimated ? 'Estimated until more players have guessed.' : '');
+  else showScore();
 
   $('list').replaceChildren(...history.map(summaryCard));
 
