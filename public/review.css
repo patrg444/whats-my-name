@@ -12,7 +12,9 @@
 .review-photo { display: block; width: 100%; height: auto; aspect-ratio: 4 / 5; object-fit: cover; object-position: 50% 22%; background: var(--stage); }
 .review-facts { display: grid; gap: 8px; padding: 14px 16px 18px; }
 .review-facts h3 { overflow-wrap: anywhere; font-size: 30px; font-weight: 900; letter-spacing: -0.03em; line-height: 1.1; }
-.review-facts .status-chip, .review-facts .muted-copy { color: var(--soft); }
+.review-facts .muted-copy { color: var(--soft); }
+.review-facts .eval-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.review-facts .status-chip { padding: 4px 9px 5px; background: var(--bar-other); }
 .review-facts .muted-copy { font-size: 15px; }
 .review-facts .eval-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 
@@ -47,7 +49,7 @@
 .review-list .form-error { color: var(--bad); font-weight: 800; }
 
 /* A photo that players reported stands out, with their reasons. */
-.review-facts .status-chip.reported { color: var(--bad); }
+.review-facts .status-chip.reported { background: var(--bad-bg); color: var(--bad); }
 .review-report-box { display: grid; gap: 4px; padding: 10px 12px; border-left: 4px solid var(--bad); background: var(--bar-other); font-size: 15px; }
 .review-report-title { font-weight: 800; }
 

@@ -112,7 +112,7 @@ function card(photo, live) {
     make('p', '', reports.length ? reports.map(report => `${report.text} (${report.count})`).join(', ') : 'No reason was given.'))] : [];
 
   const el = make('article', 'prose-card review-card', image, make('div', 'review-facts',
-    make('div', 'eval-chips', ...chips.flatMap(chip => [chip, ' '])),
+    make('div', 'eval-chips', ...chips),
     ...reportBox,
     make('h3', '', photo.name),
     ...(photo.alsoRight.length ? [make('p', 'muted-copy', `Also accepted: ${photo.alsoRight.join(', ')}`)] : []),
