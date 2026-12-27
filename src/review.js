@@ -66,7 +66,7 @@ export function initMlTombstones({ all }) {
 
 /** Run one at a time, in this order, whenever the database is opened. Each is safe to repeat. */
 export const REVIEW_SETUP = [
-  // One row for each photo, which outlives it. `owner_token` is only filled in while its owner still has something to be told or is owed another photo.
+  // One row for each photo, which outlives it. `owner_token` is only filled in while its owner still has something to be told.
   `CREATE TABLE IF NOT EXISTS photo_records (
     id TEXT PRIMARY KEY,
     consent_version TEXT,
@@ -80,6 +80,8 @@ export const REVIEW_SETUP = [
     replacement_due INTEGER NOT NULL DEFAULT 0
   )`,
   'CREATE INDEX IF NOT EXISTS photo_records_owner_idx ON photo_records (owner_token)',
+  // Sending a photo used to cost money, and whoever paid for one that was never shown was owed another. It is free now, so nobody's key is kept for that.
+  `UPDATE photo_records SET replacement_due = 0, owner_token = CASE WHEN ended_as = 'rejected' THEN owner_token END WHERE replacement_due = 1`,
 
   `CREATE TABLE IF NOT EXISTS photo_reports (
     id TEXT NOT NULL,
@@ -101,7 +103,7 @@ export function reviewStore({ all, transaction, erased = () => {} }) {
   const now = () => new Date().toISOString();
 
   /** Deletes the photo, the name and every guess about it. Only the row in `photo_records` stays (plus salted SHA-256 ML revocation tombstones when applicable). */
-  function erase({ id, endedAs, reason = null, tell = null, replacementDue = false }) {
+  function erase({ id, endedAs, reason = null, tell = null }) {
     const time = now();
     const profile = first(
       'SELECT owner_token, stripe_customer_id, stripe_subscription_id, ml_consent, ml_consented_at, ml_consent_revoked_at FROM profiles WHERE id = ?',
@@ -112,8 +114,7 @@ export function reviewStore({ all, transaction, erased = () => {} }) {
     all('DELETE FROM guesses WHERE person = ?', id);
     all('DELETE FROM profiles WHERE id = ?', id);
     all('INSERT OR IGNORE INTO photo_records (id) VALUES (?)', id);
-    all('UPDATE photo_records SET ended_at = ?, ended_as = ?, reason = ?, owner_token = ?, replacement_due = ? WHERE id = ?',
-      time, endedAs, reason, tell, Number(replacementDue), id);
+    all('UPDATE photo_records SET ended_at = ?, ended_as = ?, reason = ?, owner_token = ? WHERE id = ?', time, endedAs, reason, tell, id);
   }
   function eraseIf(work) {
     const done = transaction(work);
@@ -164,34 +165,6 @@ export function reviewStore({ all, transaction, erased = () => {} }) {
       }));
     },
 
-    /** Records a player report. Unreviewed 'review' photos auto-quarantine on the 1st new report; already-approved 'active' photos stay active for moderator review. */
-    reportPhoto: ({ id, reporter, reason }) => transaction(() => {
-      const photo = first("SELECT status, plan FROM profiles WHERE id = ? AND status IN ('review', 'active', 'quarantined')", id);
-      if (!photo) return { found: false };
-      if (photo.status === 'quarantined') {
-        return { found: true, alreadyQuarantined: true, inserted: false, status: 'quarantined', plan: photo.plan };
-      }
-      const existing = first('SELECT 1 AS yes FROM photo_reports WHERE id = ? AND reporter = ? LIMIT 1', id, reporter);
-      if (existing) {
-        return { found: true, alreadyQuarantined: false, inserted: false, status: photo.status, plan: photo.plan };
-      }
-      const time = now();
-      all('INSERT OR IGNORE INTO photo_reports (id, reporter, reason, created_at) VALUES (?, ?, ?, ?)', id, reporter, reason, time);
-      let nextStatus = photo.status;
-      if (photo.status === 'review') {
-        all("UPDATE profiles SET status = 'quarantined', updated_at = ? WHERE id = ? AND status = 'review'", time, id);
-        nextStatus = 'quarantined';
-      }
-      return {
-        found: true,
-        alreadyQuarantined: false,
-        inserted: true,
-        status: nextStatus,
-        previousStatus: photo.status,
-        plan: photo.plan
-      };
-    }),
-
     /** Puts a waiting or quarantined photo live. A monthly pass has one photo live at a time, so its earlier one is paused now and not before. */
     approvePhoto: id => transaction(() => {
       const photo = first("SELECT stripe_subscription_id AS subscription FROM profiles WHERE id = ? AND status IN ('review', 'quarantined')", id);
@@ -205,40 +178,37 @@ export function reviewStore({ all, transaction, erased = () => {} }) {
       return true;
     }),
 
-    /** Deletes a photo that is waiting, live, or quarantined, and leaves its owner the reason. Whoever paid for just this photo can send another. */
+    /** For its owner, while the photo was never paid for: until sending one was free, that kept it from being checked. */
+    sendUnpaid: ({ id, ownerToken }) => transaction(() => {
+      const photo = first("SELECT id FROM profiles WHERE id = ? AND owner_token = ? AND status = 'pending'", id, ownerToken);
+      if (photo) all("UPDATE profiles SET status = 'review', plan = 'free', updated_at = ? WHERE id = ?", now(), id);
+      return photo !== null;
+    }),
+
+    /** Deletes a photo that is waiting, live, or quarantined, and leaves its owner the reason. */
     rejectPhoto: (id, reason) => eraseIf(() => {
-      const photo = first("SELECT plan, owner_token AS owner FROM profiles WHERE id = ? AND status IN ('review', 'active', 'quarantined')", id);
+      const photo = first("SELECT owner_token AS owner FROM profiles WHERE id = ? AND status IN ('review', 'active', 'quarantined')", id);
       if (!photo) return false;
-      erase({ id, endedAs: 'rejected', reason, tell: photo.owner, replacementDue: photo.plan === 'single' });
+      erase({ id, endedAs: 'rejected', reason, tell: photo.owner });
       return true;
     }),
 
-    /** For its owner. A monthly pass is not touched, and a photo that was paid for but never shown can be replaced. */
+    /** For its owner. A monthly pass is not touched. */
     removeProfile: ({ id, ownerToken }) => eraseIf(() => {
-      const photo = first('SELECT p.plan, p.status, r.approved_at FROM profiles p LEFT JOIN photo_records r ON r.id = p.id WHERE p.id = ? AND p.owner_token = ?', id, ownerToken);
-      if (!photo) return false;
-      const replacementDue = photo.plan === 'single' && (photo.status === 'review' || (photo.status === 'quarantined' && photo.approved_at === null));
-      erase({ id, endedAs: 'removed', tell: replacementDue ? ownerToken : null, replacementDue });
+      if (!first('SELECT id FROM profiles WHERE id = ? AND owner_token = ?', id, ownerToken)) return false;
+      erase({ id, endedAs: 'removed' });
       return true;
     }),
     wasRemoved: id => first("SELECT id FROM photo_records WHERE id = ? AND ended_as = 'removed'", id) !== null,
 
     /** What an owner still has to be told about photos that were not approved. */
-    notices: ownerToken => all("SELECT id, approved_at, ended_at, reason, replacement_due FROM photo_records WHERE owner_token = ? AND ended_as = 'rejected' ORDER BY ended_at DESC", ownerToken)
-      .map(row => ({ id: row.id, at: row.ended_at, reason: REASONS[row.reason] ?? null, wasLive: row.approved_at !== null, replacement: Number(row.replacement_due) === 1 })),
-    /** One that comes with a replacement stays until that is used. */
+    notices: ownerToken => all("SELECT id, approved_at, ended_at, reason FROM photo_records WHERE owner_token = ? AND ended_as = 'rejected' ORDER BY ended_at DESC", ownerToken)
+      .map(row => ({ id: row.id, at: row.ended_at, reason: REASONS[row.reason] ?? null, wasLive: row.approved_at !== null })),
     dismissNotice({ id, ownerToken }) {
-      const found = first('SELECT id FROM photo_records WHERE id = ? AND owner_token = ? AND replacement_due = 0', id, ownerToken);
+      const found = first('SELECT id FROM photo_records WHERE id = ? AND owner_token = ?', id, ownerToken);
       if (found) all('UPDATE photo_records SET owner_token = NULL WHERE id = ?', id);
       return found !== null;
     },
-
-    replacementDue: ownerToken => first('SELECT id FROM photo_records WHERE owner_token = ? AND replacement_due = 1', ownerToken) !== null,
-    useReplacement: ownerToken => transaction(() => {
-      const due = first('SELECT id FROM photo_records WHERE owner_token = ? AND replacement_due = 1 ORDER BY ended_at ASC LIMIT 1', ownerToken);
-      if (due) all('UPDATE photo_records SET replacement_due = 0, owner_token = NULL WHERE id = ?', due.id);
-      return due !== null;
-    }),
 
     isWaiting: (ownerToken, plan) => first("SELECT id FROM profiles WHERE owner_token = ? AND plan = ? AND status IN ('review', 'quarantined') LIMIT 1", ownerToken, plan) !== null,
     /** Who may look at a photo depends on whether it is live and whose it is. */

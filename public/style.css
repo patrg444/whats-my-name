@@ -368,6 +368,7 @@ main { grid-area: main; min-height: 0; min-width: 0; }
 #subcount { margin-top: 6px; color: var(--quiet); font-weight: 600; text-wrap: balance; }
 .end-facts { min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .fact { display: grid; gap: 10px; padding: 18px min(6cqw, 36px); border-bottom: 1px solid var(--line); }
+.fact.buttons { display: flex; flex-wrap: wrap; }
 .fact-line { font-size: 17px; font-weight: 800; line-height: 1.3; }
 .fact-sub { color: var(--soft); font-size: 15px; }
 summary { min-height: 44px; padding: 11px 0; font-weight: 700; }

@@ -225,11 +225,6 @@ export function openDurableVotes(storage) {
       return rows.length ? rows[0].status : null;
     },
 
-    profilePlan(id) {
-      const rows = storage.sql.exec('SELECT plan FROM profiles WHERE id = ? LIMIT 1', id).toArray();
-      return rows.length ? rows[0].plan : null;
-    },
-
     guessableProfile(id) {
       const rows = storage.sql.exec(
         `SELECT id, owner_token, name, also_right, gender, ai_priors FROM profiles WHERE id = ? AND status = 'active' LIMIT 1`,

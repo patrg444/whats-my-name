@@ -8,7 +8,7 @@ const WHO = { f: "Women's names", m: "Men's names" };   // what the sender chose
 const $ = id => document.getElementById(id);
 const keySection = $('key-section'), keyForm = $('key-form'), keyInput = $('review-key'), keyError = $('key-error');
 const queue = $('queue'), news = $('news'), refreshBtn = $('refresh'), lockBtn = $('lock');
-const PLANS = { free: 'Free', single: 'Paid for this photo', monthly: 'Monthly pass' };
+const PAID = { single: 'Paid for this photo', monthly: 'Monthly pass' };   // from when sending a photo cost money
 
 let key = '', reasons = [];
 try { key = sessionStorage.getItem('review_key') ?? ''; } catch { /* the key is asked for again after a reload */ }
@@ -74,7 +74,6 @@ function card(photo, live) {
     else fail('Choose a reason first.');
   });
   const panel = make('div', 'review-reasons', label, choice,
-    ...(photo.plan === 'single' ? [make('p', 'muted-copy', 'They paid for this photo, so they can send another one without paying again.')] : []),
     make('div', 'eval-actions', drop, button('secondary small-btn', 'Cancel', () => { panel.hidden = true; error.hidden = true; refuse.focus(); })));
   panel.hidden = true;
 
@@ -104,7 +103,7 @@ function card(photo, live) {
   const chips = [
     ...(reported ? [make('span', 'status-chip reported', 'Reported')] : []),
     ...(photo.quarantined ? [make('span', 'status-chip skip', 'Hidden until checked')] : []),
-    make('span', 'status-chip skip', PLANS[photo.plan] ?? photo.plan),
+    ...(PAID[photo.plan] ? [make('span', 'status-chip skip', PAID[photo.plan])] : []),
     ...(WHO[photo.gender] ? [make('span', 'status-chip skip', WHO[photo.gender])] : [])
   ];
   const reportBox = reported ? [make('div', 'review-report-box',

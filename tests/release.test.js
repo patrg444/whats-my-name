@@ -8,7 +8,7 @@ import { check } from '../tools/release-check.js';
 const person = { id: 'p1', cleared: true, name: 'Brelka', alsoRight: [], face: '/faces/a1.jpg', alt: 'Someone in a red coat' };
 const fine = { sample: false, people: [person], files: ['index.html', 'faces/a1.jpg'], privacy: '<p>Write to us.</p>' };
 const cleanInfra = {
-  wrangler: JSON.stringify({ name: 'whats-my-name', workers_dev: false, vars: { STRIPE_SINGLE_LINK: 'https://buy.stripe.com/test_single' } }),
+  wrangler: JSON.stringify({ name: 'whats-my-name', workers_dev: false, vars: { SUPPORT_LINK: '' } }),
   workerJs: 'export default { fetch(req) { return new Response("ok"); } };',
   gameJs: 'console.log("normal url");'
 };
@@ -26,6 +26,7 @@ test('the site as it is now passes the live release check with zero warnings or 
   for (const file of files.filter(f => /\.(html|js)$/.test(f))) {
     const text = readFileSync(new URL(file, publicDir), 'utf8');
     assert.equal(/friend link|Placement tier|Free Community Share|Unlimited Profile Pass/i.test(text), false, `${file} must not contain removed tier or friend-link copy`);
+    assert.equal(/\$\d|\d ?(?:dollars|USD)|stripe\.com|checkout/i.test(text), false, `${file} must not ask for money: playing and sending a photo are free`);
   }
 
   const { status, stdout } = spawnSync(process.execPath, ['tools/release-check.js'], { encoding: 'utf8' });
@@ -46,9 +47,12 @@ test('each thing that is made up, missing or gives a name away is enough to stop
   assert.equal(check({ ...fine, people: [accentedOnly] }).look.length, 1);
   const accentedWithAlias = { ...person, name: 'Kóvrik', alsoRight: ['Kovrik'] };
   assert.deepEqual(check({ ...fine, people: [accentedWithAlias] }), { wrong: [], look: [] });
-  const selling = single => ({ ...fine, ...cleanInfra, wrangler: JSON.stringify({ workers_dev: false, vars: { STRIPE_SINGLE_LINK: single } }) });
-  assert.deepEqual(check(selling('https://buy.stripe.com/x')), { wrong: [], look: [] });
-  for (const single of [undefined, '', 'buy.stripe.com/x']) assert.equal(check(selling(single)).look.length, 1, 'missing or non-https STRIPE_SINGLE_LINK is noted');
+  // The button for Buy Me a Coffee needs a real page, and the privacy page has to say what happens there.
+  const support = (link, privacy) => check({ ...fine, ...cleanInfra, ...(privacy && { privacy }), wrangler: JSON.stringify({ workers_dev: false, vars: { SUPPORT_LINK: link } }) });
+  for (const none of [undefined, '']) assert.deepEqual(support(none), { wrong: [], look: [] });
+  assert.deepEqual(support('https://buymeacoffee.com/somebody', '<p>Buy Me a Coffee has its own page.</p>'), { wrong: [], look: [] });
+  assert.match(support('https://buymeacoffee.com/somebody').wrong.join(), /privacy\.html/);
+  for (const link of ['buymeacoffee.com/somebody', 'http://buymeacoffee.com/somebody', 'https://buymeacoffee.com/yourname', 'https://example.com']) assert.match(support(link, 'coffee').wrong.join(), /not the address of a real page/, link);
   for (const change of [
     { sample: true }, { files: ['faces/sample-3.svg'] }, { files: ['ai-priors.json'] }, { files: ['data/ai-priors.json'] },
     { privacy: '<span data-missing>' }, { people: [] }, { people: [{ ...person, cleared: undefined }] }, { people: [person, person] },

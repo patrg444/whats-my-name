@@ -554,6 +554,17 @@ served('a finished round averages the scores that the player was shown, also whe
   assert.equal((await complete(1)).run.avgVoteShare, Math.round(share / 2), 'a finished round keeps its average, whatever is guessed afterwards');
 });
 
+test('the page only hears where to support the site once there is a safe address for it', async () => {
+  for (const [link, expected] of [[undefined, undefined], ['', undefined], ['http://buymeacoffee.com/somebody', undefined], ['javascript:alert(1)', undefined], ['https://buymeacoffee.com/somebody', 'https://buymeacoffee.com/somebody']]) {
+    const server = await startServer({ env: link === undefined ? {} : { SUPPORT_LINK: link } });
+    try {
+      for (const list of ['/api/people', '/api/people?mode=daily']) assert.equal(JSON.parse((await ask(server, list)).text).supportUrl, expected, `${link} ${list}`);
+    } finally {
+      await server.close();
+    }
+  }
+});
+
 served('GET /api/people?mode=daily places up to 2 active priority/community portraits first and POST /api/daily/complete scores ids including mid-round deletions', async server => {
   const date = utcToday();
   const baseDaily = selectDailyDeck({ people: madeUp.people, date, mode: 'daily', size: 8 }).map(p => p.id);
@@ -566,15 +577,14 @@ served('GET /api/people?mode=daily places up to 2 active priority/community port
   // Add 1 free active, 2 paid active, 1 review, 1 quarantined, 1 pending, 1 paused
   const add = (id, plan, status) => {
     server.votes.saveConsent({ id, version: '2026-12-27', ai: false });
-    server.votes.createProfileDraft({ id, ownerToken: player(900), name: 'Maren', alsoRight: [], plan, imageBytes: jpegBytes, status: 'review' });
+    server.votes.createProfileDraft({ id, ownerToken: player(900), name: 'Maren', alsoRight: [], plan, imageBytes: jpegBytes, status: status === 'active' ? 'review' : status });
     if (status === 'active') server.votes.approvePhoto(id);
   };
   add('u_00000000000000a1', 'free', 'active');
   add('u_00000000000000a2', 'single', 'active');
   add('u_00000000000000a3', 'monthly', 'active');
   add('u_00000000000000a4', 'single', 'review');
-  add('u_00000000000000a5', 'free', 'review');
-  server.votes.reportPhoto({ id: 'u_00000000000000a5', reporter: player(901), reason: 'unclear' }); // quarantined
+  add('u_00000000000000a5', 'free', 'quarantined');
   server.votes.saveConsent({ id: 'u_00000000000000a6', version: '2026-12-27', ai: false });
   server.votes.createProfileDraft({ id: 'u_00000000000000a6', ownerToken: player(900), name: 'Maren', alsoRight: [], plan: 'single', imageBytes: jpegBytes, status: 'pending' });
 

@@ -24,17 +24,17 @@ const both = (name, run) => {
   for (const backend of backends) test(`${name} (${backend})`, () => run(backend));
 };
 
-async function submit(site, { plan = 'single', name = 'Zebulon', ownerToken = OWNER, mark, aiConsent, mlConsent } = {}) {
+async function submit(site, { name = 'Zebulon', ownerToken = OWNER, mark, aiConsent, mlConsent } = {}) {
   const { status, body } = await site.call('/api/profile/draft', {
-    ownerToken, name, alsoRight: 'Zeb', plan, imageBase64: photo(mark), ...AGREED, aiConsent,
+    ownerToken, name, alsoRight: 'Zeb', imageBase64: photo(mark), ...AGREED, aiConsent,
     ...(mlConsent !== undefined ? { mlConsent } : {})
   });
   assert.equal(status, 201, JSON.stringify(body));
   return body.id;
 }
-/** Paid for and approved, so players see it. */
-async function goLive(site, id, subscription, customer = 'cus_test') {
-  await site.pay(id, subscription, customer);
+/** Approved, so players see it. With a `customer` it is one from when sending a photo cost money, and was paid for. */
+async function goLive(site, id, subscription = null, customer = null) {
+  if (customer) await site.paid(id, subscription, customer);
   assert.equal((await site.approve(id)).status, 200);
 }
 const remove = (site, id, ownerToken = OWNER) => site.call('/api/profile/remove', { id, ownerToken });
@@ -45,8 +45,7 @@ const inPlay = async (site, id) => (await site.call('/api/people')).body.people.
 both('removing a photo deletes the photo, the name and every guess about it, and nothing else', async backend => {
   const site = openSite(backend);
   try {
-    assert.deepEqual((await dashboard(site)).plans, { singleConfigured: true, monthlyConfigured: false });
-    assert.deepEqual((await dashboard(site)).pass, { active: false, manageUrl: null });
+    assert.deepEqual(await dashboard(site), { open: true, enough: false, notices: [], profiles: [] }, 'nothing in it is about paying');
     assert.equal((await site.call('/api/profile/swap', { ownerToken: OWNER, name: 'Zebulon', imageBase64: photo(), ...AGREED })).status, 404);
 
     const id = await submit(site), kept = await submit(site, { name: 'Quillon', ownerToken: SOMEBODY_ELSE });
@@ -127,7 +126,6 @@ both('opening an older database deletes what was only marked as removed, and leg
     const left = ['u_0000000000000002', 'u_0000000000000003', 'u_0000000000000004', 'u_0000000000000005', 'u_0000000000000006'];
     assert.deepEqual(site.rows('SELECT id FROM profiles ORDER BY id').map(row => row.id), left);
     assert.deepEqual(site.rows('SELECT person FROM guesses ORDER BY number').map(row => row.person), [...left, CURATED]);
-    assert.deepEqual((await dashboard(site)).pass, { active: false, manageUrl: null });
     assert.deepEqual((await site.toCheck()).waiting.map(one => one.id), ['u_0000000000000003', 'u_0000000000000004', 'u_0000000000000006'], 'what was live without anybody checking it waits for approval');
 
     // Historical customer.subscription.deleted webhook cleanly pauses legacy monthly rows without crashing
@@ -137,26 +135,6 @@ both('opening an older database deletes what was only marked as removed, and leg
     assert.equal(await inPlay(site, 'u_0000000000000006'), true);
   } finally {
     site.close();
-  }
-});
-
-both('non-single plans are rejected with 400 and swap returns 404 regardless of portal env', async backend => {
-  for (const link of ['', 'billing.stripe.com/p/login/no-https']) {
-    const site = openSite(backend, { env: { STRIPE_PORTAL_LINK: link } });
-    try {
-      const { plans, pass } = await dashboard(site);
-      assert.deepEqual([plans, pass], [{ singleConfigured: true, monthlyConfigured: false }, { active: false, manageUrl: null }]);
-      for (const badPlan of ['monthly', 'free', '', null]) {
-        const refused = await site.call('/api/profile/draft', { ownerToken: OWNER, name: 'Zebulon', plan: badPlan, imageBase64: photo(), ...AGREED });
-        assert.equal(refused.status, 400);
-        assert.match(refused.body.error, /Only the \$2 single-photo submission is available/);
-      }
-      assert.equal((await site.call('/api/profile/swap', { ownerToken: OWNER, name: 'Zebulon', imageBase64: photo(), ...AGREED })).status, 404);
-      assert.deepEqual(site.rows('SELECT id FROM profiles'), []);
-      await submit(site);
-    } finally {
-      site.close();
-    }
   }
 });
 
@@ -207,7 +185,7 @@ both('the model answering after a photo was removed changes nothing', async back
   }
 });
 
-test('the evaluation page offers only the $2 single submission, handles replacement credits, and enforces 2-click removal', { skip: !process.env.CHROME, timeout: 60_000 }, async () => {
+test('the upload page asks for no money, and removing a photo takes two clicks', { skip: !process.env.CHROME, timeout: 60_000 }, async () => {
   const chrome = await openChrome();
   /** `use` gets a way to open the page afresh. `ready` has to be something that only shows once the dashboard has loaded. */
   const visit = async (env, use) => {
@@ -225,8 +203,7 @@ test('the evaluation page offers only the $2 single submission, handles replacem
     try { await use(open, server.votes); } finally { await server.close(); }
   };
   const addPhoto = (votes, { id = 'u_00000000000000aa', approve = true } = {}) => {
-    votes.createProfileDraft({ id, ownerToken: OWNER, name: 'Zebulon', alsoRight: [], plan: 'single', imageBytes: Buffer.from(photo(), 'base64') });
-    votes.markPaid({ id, sessionId: 'cs_test' });
+    votes.createProfileDraft({ id, ownerToken: OWNER, name: 'Zebulon', alsoRight: [], plan: 'free', status: 'review', imageBytes: Buffer.from(photo(), 'base64') });
     if (approve) votes.approvePhoto(id);
   };
   const hasCard = () => document.querySelector('#eval-list .eval-card') !== null;
@@ -234,11 +211,7 @@ test('the evaluation page offers only the $2 single submission, handles replacem
   const shown = page => page.run(() => {
     const text = id => document.getElementById(id)?.checkVisibility() ? document.getElementById(id).textContent.trim() : null;
     return {
-      hasTierPicker: Boolean(document.getElementById('plan-fieldset') || document.getElementById('monthly-plan')),
-      hasPassPanel: Boolean(document.getElementById('pass-panel')),
-      manageLinks: document.querySelectorAll('a[data-manage-pass]').length,
-      replacementVisible: !document.getElementById('replacement-note').hidden,
-      priceVisible: !document.getElementById('price-note').hidden,
+      money: document.querySelector('main').textContent.match(/\$|\bpa(?:y|id|ying|yment)\b|price|plan|pass/i)?.[0] ?? null,
       cards: document.querySelectorAll('#eval-list .eval-card').length,
       title: document.getElementById('builder-title').textContent.trim(),
       button: document.getElementById('submit-label').textContent,
@@ -266,25 +239,23 @@ test('the evaluation page offers only the $2 single submission, handles replacem
   };
   const buttonSays = page => page.run(() => document.querySelector('.eval-actions .danger-btn').textContent);
   const NEW = {
-    hasTierPicker: false,
-    hasPassPanel: false,
-    manageLinks: 0,
+    money: null,
     title: 'What do strangers think your name is?',
-    button: 'Pay $2 & send for approval'
+    button: 'Send for approval'
   };
 
   try {
-    // 1. Fresh page without photos: zero tier picker, zero pass UI
+    // 1. Fresh page without photos
     await visit({}, async (open, votes) => {
       await open(loaded, async page => {
-        assert.deepEqual(await shown(page), { ...NEW, replacementVisible: false, priceVisible: true, cards: 0, banner: null, copy: false });
+        assert.deepEqual(await shown(page), { ...NEW, cards: 0, banner: null, copy: false });
         await legible(page, 'empty dashboard');
       });
 
-      // 2. Active single photo: failed removal preserves card and shows error; successful active removal does NOT grant replacement credit
+      // 2. A photo in the game: a removal that failed keeps the card and says so
       addPhoto(votes, { id: 'u_00000000000000aa', approve: true });
       await open(hasCard, async page => {
-        const live = { ...NEW, replacementVisible: false, priceVisible: true, cards: 1, banner: null, copy: true };
+        const live = { ...NEW, cards: 1, banner: null, copy: true };
         assert.deepEqual(await shown(page), live);
 
         await page.cut('*/api/profile/remove');
@@ -304,8 +275,6 @@ test('the evaluation page offers only the $2 single submission, handles replacem
         await page.until(() => document.getElementById('payment-banner').checkVisibility());
         assert.deepEqual(await shown(page), {
           ...NEW,
-          replacementVisible: false,
-          priceVisible: true,
           cards: 0,
           banner: 'Photo and results deleted.',
           copy: false
@@ -314,7 +283,7 @@ test('the evaluation page offers only the $2 single submission, handles replacem
         await legible(page, 'after an active removal');
       });
 
-      // 3. Review single photo removed before approval: grants replacement credit & updates button/banner
+      // 3. A photo that is removed while it waits
       addPhoto(votes, { id: 'u_00000000000000ab', approve: false });
       await open(hasCard, async page => {
         await press(page);
@@ -322,14 +291,11 @@ test('the evaluation page offers only the $2 single submission, handles replacem
         await page.until(() => document.getElementById('payment-banner').checkVisibility());
         assert.deepEqual(await shown(page), {
           ...NEW,
-          replacementVisible: true,
-          priceVisible: false,
           cards: 0,
-          button: 'Send for approval (already paid)',
-          banner: 'Photo and results deleted. You can send another one without paying again.',
+          banner: 'Photo and results deleted.',
           copy: false
         });
-        await legible(page, 'after a pre-approval removal with replacement credit');
+        await legible(page, 'after taking back one that waited');
       });
     });
   } finally {
@@ -341,9 +307,9 @@ both('deleting or rejecting an ML-consented photo scrubs disk, records salted to
   const site = openSite(backend);
   try {
     // 1. Submit two ML-consented single portraits under the same owner & Stripe customer
-    const first = await submit(site, { plan: 'single', name: 'Zebulon', mlConsent: true });
+    const first = await submit(site, { name: 'Zebulon', mlConsent: true });
     await goLive(site, first, 'sub_ml_1', 'cus_test');
-    const second = await submit(site, { plan: 'single', name: 'Zebulon', mlConsent: true });
+    const second = await submit(site, { name: 'Zebulon', mlConsent: true });
     await goLive(site, second, null, 'cus_test');
 
     // Delete first -> tombstones for OWNER, cus_test, sub_ml_1
@@ -358,7 +324,7 @@ both('deleting or rejecting an ML-consented photo scrubs disk, records salted to
 
     // Even a new portrait under a different owner_token sharing the same stripe_customer_id is excluded via tombstone
     const thirdOwner = 'f'.repeat(32);
-    const otherBrowserSameCustomer = await submit(site, { plan: 'single', name: 'Quillon', ownerToken: thirdOwner, mlConsent: true });
+    const otherBrowserSameCustomer = await submit(site, { name: 'Quillon', ownerToken: thirdOwner, mlConsent: true });
     await goLive(site, otherBrowserSameCustomer, null, 'cus_test');
     // Open a read handle via openVotes on the same DB file to check consentedCalibrationDataset
     const checker = openVotes(site.file);
@@ -371,8 +337,8 @@ both('deleting or rejecting an ML-consented photo scrubs disk, records salted to
     }
 
     // Rejecting a paid ML-consented portrait also records tombstones and leaves 0 rows in profiles/guesses
-    const rejectedId = await submit(site, { plan: 'single', name: 'Wren', ownerToken: SOMEBODY_ELSE, mlConsent: true });
-    await site.pay(rejectedId, null, 'cus_other');
+    const rejectedId = await submit(site, { name: 'Wren', ownerToken: SOMEBODY_ELSE, mlConsent: true });
+    await site.paid(rejectedId, null, 'cus_other');
     assert.equal((await site.reject(rejectedId, 'unclear')).status, 200);
     assert.equal(site.rows('SELECT COUNT(*) AS n FROM profiles WHERE id = ?', rejectedId)[0].n, 0);
     assert.equal(site.rows('SELECT COUNT(*) AS n FROM ml_revoked_tombstones WHERE namespace = ?', 'owner_token')[0].n, 2);
@@ -386,7 +352,7 @@ test('removing an ML-consented photo scrubs WAL bytes on disk while preserving s
   const onDisk = text => [site.file, `${site.file}-wal`].some(file => existsSync(file) && readFileSync(file).includes(text));
   try {
     const id = await submit(site, { name: 'Zebulon', mlConsent: true });
-    await goLive(site, id);
+    await goLive(site, id, null, 'cus_test');
     await guess(site, id, 1, 'Wrenlock');
     for (const text of [MARK, 'Zebulon', 'Wrenlock', OWNER]) assert.equal(onDisk(text), true);
     await remove(site, id);
@@ -401,8 +367,8 @@ test('removing an ML-consented photo scrubs WAL bytes on disk while preserving s
 both('cancelled-before-review legacy monthly photo stays excluded from consentedCalibrationDataset even after becoming paused', async backend => {
   const site = openSite(backend);
   try {
-    const first = await submit(site, { plan: 'single', name: 'Zebulon', mlConsent: true });
-    await site.pay(first, 'sub_cancel_review');
+    const first = await submit(site, { name: 'Zebulon', mlConsent: true });
+    await site.paid(first, 'sub_cancel_review');
 
     // Cancel subscription BEFORE photo is approved: transitions review -> paused with approved_at IS NULL
     await site.endSubscription('sub_cancel_review');
@@ -517,8 +483,7 @@ both('opening a legacy database backfills ml_revoked_tombstones for removed ML-c
     );
 
     // A newly uploaded approved ML-consented portrait by OWNER stays excluded by the backfilled tombstone
-    const newId = await submit(site, { plan: 'single', name: 'Quillon', mlConsent: true });
-    await site.pay(newId);
+    const newId = await submit(site, { name: 'Quillon', mlConsent: true });
     assert.equal((await site.approve(newId)).status, 200);
     const checker = openVotes(site.file);
     try {
@@ -531,64 +496,32 @@ both('opening a legacy database backfills ml_revoked_tombstones for removed ML-c
   }
 });
 
-both('POST /api/report enforces review auto-quarantine, active DoS protection, replacementDue, and queue cleanup', async backend => {
+both('nobody can report a photo any more, and what was reported before stays with the reviewer', async backend => {
   const site = openSite(backend);
   try {
-    // Validation checks
-    assert.equal((await site.call('/api/report', 'not json')).status, 400);
-    assert.equal((await site.call('/api/report', { id: 'c01', player: player(1), reason: 'unclear' })).status, 400);
-    assert.equal((await site.call('/api/report', { id: 'u_0000000000000001', player: 'bad', reason: 'unclear' })).status, 400);
-    assert.equal((await site.call('/api/report', { id: 'u_0000000000000001', player: player(1), reason: 'nope' })).status, 400);
-    assert.equal((await site.call('/api/report', { id: 'u_0000000000000001', player: player(1), reason: 'unclear' })).status, 404);
+    const waiting = await submit(site), live = await submit(site, { name: 'Quillon' });
+    await goLive(site, live);
+    assert.equal((await site.call('/api/report', { id: live, player: player(1), reason: 'unclear' })).status, 404);
+    site.reported(waiting);
+    site.reported(live, 'group');
 
-    // 1. Paid single photo in review: locked down before approval, 1st report auto-quarantines, keeps replacementDue on owner removal
-    const singleReview = await submit(site, { plan: 'single', name: 'Zebulon', mlConsent: true });
-    await site.pay(singleReview);
-    assert.equal((await site.call(`/api/person/${singleReview}`)).status, 404);
-    assert.equal((await site.call(`/api/photo/${singleReview}.jpg`)).status, 404);
-    assert.equal((await guess(site, singleReview, 2)).status, 404);
-    const rep1 = await site.call('/api/report', { id: singleReview, player: player(1), reason: 'unclear' });
-    assert.deepEqual([rep1.status, rep1.body], [200, { reported: true }]);
-    assert.equal((await site.call(`/api/person/${singleReview}`)).status, 404);
-    assert.equal((await site.call(`/api/photo/${singleReview}.jpg`)).status, 404);
-    assert.equal((await guess(site, singleReview, 2)).status, 404);
-    assert.equal(await inPlay(site, singleReview), false);
+    assert.equal(await inPlay(site, waiting), false);
+    assert.deepEqual([(await site.call(`/api/person/${waiting}`)).status, (await site.call(`/api/photo/${waiting}.jpg`)).status, (await guess(site, waiting, 2)).status], [404, 404, 404]);
+    assert.equal(await inPlay(site, live), true, 'one that was approved stays in the game');
+    const queue = await site.toCheck();
+    assert.deepEqual(queue.waiting.map(({ id, quarantined, reports }) => [id, quarantined, reports]), [[waiting, true, [{ reason: 'unclear', text: "your face isn't clear enough to guess from", count: 1 }]]]);
+    assert.deepEqual(queue.live.map(({ id, reports }) => [id, reports]), [[live, [{ reason: 'group', text: 'it shows more than one person', count: 1 }]]]);
 
-    // Quarantined appears first in review waiting queue with reports attached
-    const queue1 = await site.toCheck();
-    assert.equal(queue1.waiting[0].id, singleReview);
-    assert.equal(queue1.waiting[0].quarantined, true);
-    assert.deepEqual(queue1.waiting[0].reports, [{ reason: 'unclear', text: "your face isn't clear enough to guess from", count: 1 }]);
-
-    // Removing a never-approved quarantined single photo grants replacementDue
-    assert.equal((await remove(site, singleReview)).status, 200);
-    assert.equal((await dashboard(site)).replacementDue, true);
-
-    // 2. Replacement photo in review: reporting quarantines it; approving clears reports and puts it active
-    const p1 = await submit(site, { plan: 'single', name: 'Quillon' });
-    await site.call('/api/report', { id: p1, player: player(1), reason: 'not-you' });
-    assert.equal((await site.approve(p1)).status, 200);
-    assert.equal(await inPlay(site, p1), true);
-    assert.equal(site.rows('SELECT COUNT(*) AS n FROM photo_reports WHERE id = ?', p1)[0].n, 0, 'approving clears reports');
-
-    // 3. Already-approved active photo NEVER auto-quarantines from anonymous reports (anti-DoS), but surfaces reports in live queue
-    const activeRep1 = await site.call('/api/report', { id: p1, player: player(10), reason: 'group' });
-    assert.deepEqual([activeRep1.status, activeRep1.body], [200, { reported: true }]);
-    assert.equal(await inPlay(site, p1), true);
-    assert.equal((await site.call(`/api/person/${p1}`)).status, 200);
-    assert.equal((await guess(site, p1, 11)).status, 200);
-    const liveRow = (await site.toCheck()).live.find(item => item.id === p1);
-    assert.deepEqual(liveRow.reports, [{ reason: 'group', text: 'it shows more than one person', count: 1 }]);
-
-    // Rejecting active photo erases photo_reports too
-    assert.equal((await site.reject(p1, 'group')).status, 200);
-    assert.equal(site.rows('SELECT COUNT(*) AS n FROM photo_reports WHERE id = ?', p1)[0].n, 0);
+    assert.equal((await site.approve(waiting)).status, 200);
+    assert.equal(await inPlay(site, waiting), true);
+    assert.equal((await site.reject(live, 'group')).status, 200);
+    assert.deepEqual(site.rows('SELECT id FROM photo_reports'), [], 'a decision settles what was reported');
   } finally {
     site.close();
   }
 });
 
-both('REVIEW_WEBHOOK_URL fires without PII on review draft (replacement), Stripe webhook, and new reports, deduplicates spam, and never blocks when unreachable', async backend => {
+both('REVIEW_WEBHOOK_URL is told about each photo to check, without who sent it, and never holds anything up', async backend => {
   const received = [];
   const server = createServer((req, res) => {
     let raw = '';
@@ -605,42 +538,27 @@ both('REVIEW_WEBHOOK_URL fires without PII on review draft (replacement), Stripe
 
   const site = openSite(backend, { env: { REVIEW_WEBHOOK_URL: webhookUrl } });
   try {
-    // 1. Paid single -> pending (no webhook) -> Stripe webhook -> photo_paid
-    const paidId = await submit(site, { plan: 'single', name: 'SecretSingle', ownerToken: OWNER });
-    assert.equal(received.length, 0);
-    await site.pay(paidId);
+    const first = await submit(site, { name: 'SecretFirst' });
     await waitForHooks(1);
-    // Repeated Stripe webhook must not fire duplicate notification
-    await site.pay(paidId);
-    await new Promise(r => setTimeout(r, 40));
-    assert.equal(received.length, 1);
+    await site.reject(first, 'unclear');
 
-    // 2. Rejecting grants replacement credit -> replacement draft goes straight to review -> photo_submitted
-    assert.equal((await site.reject(paidId, 'unclear')).status, 200);
-    const repId = await submit(site, { plan: 'single', name: 'SecretReplacement', ownerToken: OWNER });
-    await waitForHooks(2);
-
-    // 3. Report on review photo -> photo_reported once; repeat report on quarantined photo does NOT fire again
-    await site.call('/api/report', { id: repId, player: player(1), reason: 'unclear' });
+    // From when sending a photo cost money: one that is sent after all, and one whose payment was still under way. Stripe can say so twice.
+    const never = await submit(site, { name: 'SecretNever' }), paid = await submit(site, { name: 'SecretPaid', ownerToken: SOMEBODY_ELSE });
     await waitForHooks(3);
-    await site.call('/api/report', { id: repId, player: player(2), reason: 'group' });
-    await new Promise(r => setTimeout(r, 40));
-    assert.equal(received.length, 3);
-
-    // 4. Report on active photo -> photo_reported once per unique reporter; duplicate reporter ignored
-    const activeId = await submit(site, { plan: 'single', name: 'SecretActive', ownerToken: SOMEBODY_ELSE });
-    await site.pay(activeId);
+    site.unpaid(never);
+    assert.equal((await site.call('/api/profile/send', { id: never, ownerToken: OWNER })).status, 200);
     await waitForHooks(4);
-    assert.equal((await site.approve(activeId)).status, 200);
-    await site.call('/api/report', { id: activeId, player: player(1), reason: 'not-you' });
+    site.unpaid(paid);
+    await site.pay(paid);
     await waitForHooks(5);
-    await site.call('/api/report', { id: activeId, player: player(1), reason: 'group' });
+    await site.pay(paid);
     await new Promise(r => setTimeout(r, 40));
-    assert.equal(received.length, 5);
 
-    assert.deepEqual(received.map(e => e.event), ['photo_paid', 'photo_submitted', 'photo_reported', 'photo_paid', 'photo_reported']);
+    assert.deepEqual(received.map(e => [e.event, e.id, e.waitingCount]), [
+      ['photo_submitted', first, 1], ['photo_submitted', never, 1], ['photo_submitted', paid, 2], ['photo_submitted', never, 2], ['photo_paid', paid, 2]
+    ]);
     const serialized = JSON.stringify(received);
-    for (const pii of ['SecretSingle', 'SecretReplacement', 'SecretActive', OWNER, SOMEBODY_ELSE, player(1), player(2), MARK]) {
+    for (const pii of ['SecretFirst', 'SecretNever', 'SecretPaid', OWNER, SOMEBODY_ELSE, MARK]) {
       assert.equal(serialized.includes(pii), false, `webhook payload must not contain ${pii}`);
     }
     assert.ok(received.every(e => e.reviewUrl === '/review.html' && typeof e.waitingCount === 'number' && e.content && e.text));
@@ -652,16 +570,13 @@ both('REVIEW_WEBHOOK_URL fires without PII on review draft (replacement), Stripe
   // Unreachable / failing webhook never fails or blocks API responses
   const deadSite = openSite(backend, { env: { REVIEW_WEBHOOK_URL: 'http://127.0.0.1:1/unreachable' } });
   try {
-    const id = await submit(deadSite, { plan: 'single', name: 'Zebulon' });
-    await deadSite.pay(id);
-    const rep = await deadSite.call('/api/report', { id, player: player(1), reason: 'unclear' });
-    assert.equal(rep.status, 200);
+    assert.match(await submit(deadSite), /^u_/);
   } finally {
     deadSite.close();
   }
 });
 
-both('REVIEW_EMAIL sends valid RFC 5322 alerts without PII or em/en dashes across payments, replacements, and reports, and never blocks on error', async backend => {
+both('the reviewer gets a valid email about each photo to check, without who sent it, and never holds anything up', async backend => {
   const sentEmails = [];
   const site = openSite(backend, {
     env: {
@@ -680,19 +595,12 @@ both('REVIEW_EMAIL sends valid RFC 5322 alerts without PII or em/en dashes acros
   };
 
   try {
-    const paidId = await submit(site, { plan: 'single', name: 'PrivateAlice', ownerToken: OWNER });
-    assert.equal(sentEmails.length, 0);
-    await site.pay(paidId);
+    const first = await submit(site, { name: 'PrivateAlice' });
     await waitForEmails(1);
-
-    assert.equal((await site.reject(paidId, 'unclear')).status, 200);
-    const repId = await submit(site, { plan: 'single', name: 'PrivateBob', ownerToken: OWNER });
+    const second = await submit(site, { name: 'PrivateBob', ownerToken: SOMEBODY_ELSE });
     await waitForEmails(2);
 
-    await site.call('/api/report', { id: repId, player: player(1), reason: 'unclear' });
-    await waitForEmails(3);
-
-    assert.equal(sentEmails.length, 3);
+    assert.deepEqual(sentEmails.map(({ raw }) => raw.match(/\r\nSubject: (.*)\r\n/)[1]), [`[What's My Name?] Photo ${first} awaiting review (1 waiting)`, `[What's My Name?] Photo ${second} awaiting review (2 waiting)`]);
     for (const msg of sentEmails) {
       assert.equal(msg.from, 'alerts@namemyface.com');
       assert.equal(msg.to, 'moderator@example.test');
@@ -703,7 +611,7 @@ both('REVIEW_EMAIL sends valid RFC 5322 alerts without PII or em/en dashes acros
       assert.match(msg.raw, /\r\nMIME-Version: 1\.0\r\nContent-Type: text\/plain; charset=utf-8\r\n/);
       assert.ok(msg.raw.includes('https://namemyface.com/review.html'));
       assert.equal(/[\u2014\u2013]/.test(msg.raw), false, 'email must contain zero em dashes or en dashes');
-      for (const pii of ['PrivateAlice', 'PrivateBob', OWNER, player(1), MARK]) {
+      for (const pii of ['PrivateAlice', 'PrivateBob', OWNER, SOMEBODY_ELSE, MARK]) {
         assert.equal(msg.raw.includes(pii), false, `email must not leak ${pii}`);
       }
     }
@@ -724,10 +632,7 @@ both('REVIEW_EMAIL sends valid RFC 5322 alerts without PII or em/en dashes acros
     }
   });
   try {
-    const id = await submit(throwingSite, { plan: 'single', name: 'Zebulon' });
-    await throwingSite.pay(id);
-    const rep = await throwingSite.call('/api/report', { id, player: player(1), reason: 'unclear' });
-    assert.equal(rep.status, 200);
+    assert.match(await submit(throwingSite), /^u_/);
   } finally {
     throwingSite.close();
   }

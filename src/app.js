@@ -20,6 +20,8 @@ const LONGEST_GUESS = 40, LONGEST_GUESS_REQ = 1_000, LONGEST_DAILY_REQ = 10_000,
 const HEX_32 = /^[0-9a-f]{32}$/;
 const PERSON_ID_RE = /^[a-zA-Z0-9_-]{1,40}$/;
 const CLOSED = "We're not taking new photos right now. Please check back soon.";
+const PHOTOS_EACH = 2;
+const ENOUGH = `You already have ${PHOTOS_EACH} photos in the game or waiting for approval. Remove one to send another.`;
 const NOT_AGREED = 'Please tick the box to agree before sending your photo. If you already have, reload the page and try again.';
 const NO_GENDER = 'Choose woman or man before sending your photo. If you already have, reload the page and try again.';
 
@@ -80,22 +82,15 @@ function parseAliases(raw, mainName) {
 const stripCrLf = value => String(value ?? '').replace(/[\r\n]+/g, ' ').trim();
 
 /** Builds a zero-PII RFC 5322 plain-text moderator alert email without em or en dashes. */
-export function buildReviewEmail({ from, to, event, id, plan, waitingCount, now = new Date() }) {
+export function buildReviewEmail({ from, to, id, waitingCount, now = new Date() }) {
   const safeFrom = stripCrLf(from);
   const safeTo = stripCrLf(to);
   const domain = safeFrom.split('@')[1] || 'namemyface.com';
-  const reported = event === 'photo_reported';
-  const subject = stripCrLf(
-    reported
-      ? `[What's My Name?] Photo ${id} (${plan}) reported for review (${waitingCount} waiting)`
-      : `[What's My Name?] Photo ${id} (${plan}) awaiting review (${waitingCount} waiting)`
-  );
+  const subject = stripCrLf(`[What's My Name?] Photo ${id} awaiting review (${waitingCount} waiting)`);
   const bodyLines = [
     "A submitted portrait needs moderator review on What's My Name?.",
     '',
-    `Status: ${reported ? 'Reported by a player' : 'Awaiting approval'}`,
     `Photo ID: ${id}`,
-    `Plan: ${plan}`,
     `Queue waiting: ${waitingCount}`,
     '',
     'Open the review queue:',
@@ -125,7 +120,7 @@ export function createApp({
     minVotes,
     groupAccents,
     guessesBy,
-    stripeSingleUrl = '',
+    supportUrl = '',
     stripeWebhookSecret = '',
     reviewKey = '',
     reviewWebhookUrl = '',
@@ -142,6 +137,9 @@ export function createApp({
   /** Every name that players really guessed for a face, with how many guessed it. `player` is left out: nobody's own guess scores for them. */
   const ALL_NAMES = 1_000_000, NO_PLAYER = '';
   const realGuesses = (personId, player) => votes.topGuesses?.({ personId, player, groupAccents, limit: ALL_NAMES }) ?? [];
+
+  /** Sending a photo is free, so everybody gets the same number at a time, and nobody fills the game with theirs. */
+  const hasEnough = ownerToken => votes.countActiveFreeProfiles(ownerToken) >= PHOTOS_EACH;
 
   /** An owner's key or the review key, sent in a header so that it stays out of addresses and logs. */
   const keyOf = request => (request.headers.get('Authorization') ?? '').replace(/^Bearer /, '');
@@ -174,19 +172,16 @@ export function createApp({
     })().catch(() => {}));
   }
 
-  function notifyReview({ event, id, plan }) {
+  function notifyReview({ event, id }) {
     const emailReady = typeof sendEmail === 'function' && Boolean(reviewEmailFrom && reviewEmailTo);
     if (!reviewWebhookUrl && !emailReady) return;
     const waitingCount = votes.photosToCheck?.('review')?.length ?? 0;
-    const summary = event === 'photo_reported'
-      ? `Photo ${id} (${plan}) reported for review (${waitingCount} waiting)`
-      : `Photo ${id} (${plan}) awaiting review (${waitingCount} waiting)`;
+    const summary = `Photo ${id} awaiting review (${waitingCount} waiting)`;
 
     if (reviewWebhookUrl) {
       const payload = {
         event,
         id,
-        plan,
         waitingCount,
         reviewUrl: '/review.html',
         content: summary,
@@ -208,9 +203,7 @@ export function createApp({
       const message = buildReviewEmail({
         from: reviewEmailFrom,
         to: reviewEmailTo,
-        event,
         id,
-        plan,
         waitingCount
       });
       waitUntil(
@@ -221,13 +214,15 @@ export function createApp({
     }
   }
 
+  const support = supportUrl ? { supportUrl } : {};
   function listPeople(request) {
     const url = new URL(request.url);
     const mode = url.searchParams.get('mode');
     if (mode === null) {
       return json({
         sample,
-        people: fullPool().map(publicPerson)
+        people: fullPool().map(publicPerson),
+        ...support
       });
     }
     if (!VALID_MODES.includes(mode)) return json({ error: 'Invalid mode.' }, 400);
@@ -246,7 +241,8 @@ export function createApp({
       mode: 'daily',
       date,
       resetsAt: utcNextMidnight(date),
-      people: openingDeck.map(publicPerson)
+      people: openingDeck.map(publicPerson),
+      ...support
     });
   }
 
@@ -386,12 +382,7 @@ export function createApp({
     if (!HEX_32.test(owner)) return json({ error: 'Invalid owner token.' }, 400);
     return json({
       open: Boolean(reviewKey),
-      plans: {
-        singleConfigured: Boolean(stripeSingleUrl),
-        monthlyConfigured: false
-      },
-      pass: { active: false, manageUrl: null },
-      replacementDue: votes.replacementDue(owner),
+      enough: hasEnough(owner),
       notices: votes.notices(owner),
       profiles: withEstimates(votes.ownerEvaluations(owner, groupAccents))
     });
@@ -418,11 +409,9 @@ export function createApp({
     if (text.length > LONGEST_PROFILE_REQ) return json({ error: 'Too long.' }, 413);
     let body = null;
     try { body = JSON.parse(text); } catch { /* handled below */ }
-    const { ownerToken, name: rawName, alsoRight: rawAliases, gender, plan: rawPlan, imageBase64, mlConsent } = body ?? {};
+    const { ownerToken, name: rawName, alsoRight: rawAliases, gender, imageBase64, mlConsent } = body ?? {};
     if (typeof ownerToken !== 'string' || !HEX_32.test(ownerToken)) return json({ error: 'Invalid owner token.' }, 400);
     if (typeof rawName !== 'string' || rawName.length > LONGEST_GUESS || !isName(rawName)) return json({ error: 'Enter a valid first name.' }, 400);
-    if (rawPlan !== undefined && rawPlan !== 'single') return json({ error: 'Only the $2 single-photo submission is available.' }, 400);
-    const plan = 'single';
     if (gender !== 'f' && gender !== 'm') return json({ error: NO_GENDER }, 400);
     if (!agreed(body)) return json({ error: NOT_AGREED }, 400);
     if (mlConsent !== undefined && typeof mlConsent !== 'boolean') {
@@ -431,11 +420,11 @@ export function createApp({
     const optedInMl = mlConsent === true;
     const imageBytes = decodeJpegBase64(imageBase64);
     if (!imageBytes) return json({ error: 'Upload a valid cropped JPEG portrait under 350 KB.' }, 400);
+    if (hasEnough(ownerToken)) return json({ error: ENOUGH }, 429);
 
     const name = written(rawName);
     const alsoRight = parseAliases(rawAliases, name);
     const id = randomProfileId();
-    const needsPayment = !votes.useReplacement(ownerToken);
     votes.saveConsent({ id, version: CONSENT.version, ai: true });
     votes.createProfileDraft({
       id,
@@ -443,34 +432,17 @@ export function createApp({
       name,
       alsoRight,
       gender,
-      plan,
+      plan: 'free',
       imageBytes,
-      status: needsPayment ? 'pending' : 'review',
+      status: 'review',
       mlConsent: optedInMl,
       mlConsentVersion: ML_CONSENT_VERSION
     });
-    if (!needsPayment) {
-      notifyReview({ event: 'photo_submitted', id, plan });
-      return json({
-        id,
-        status: 'review',
-        plan,
-        checkoutUrl: null,
-        resultsUrl: `/results/${id}`,
-        mlConsent: optedInMl,
-        mlConsentVersion: optedInMl ? ML_CONSENT_VERSION : null
-      }, 201);
-    }
-
-    const checkoutUrl = stripeSingleUrl
-      ? `${stripeSingleUrl}${stripeSingleUrl.includes('?') ? '&' : '?'}client_reference_id=${encodeURIComponent(id)}`
-      : null;
-
+    notifyReview({ event: 'photo_submitted', id });
     return json({
       id,
-      status: 'pending',
-      plan,
-      checkoutUrl,
+      status: 'review',
+      resultsUrl: `/results/${id}`,
       mlConsent: optedInMl,
       mlConsentVersion: optedInMl ? ML_CONSENT_VERSION : null
     }, 201);
@@ -496,7 +468,8 @@ export function createApp({
     return json(updated);
   }
 
-  async function removeProfile(request) {
+  /** For the owner of a photo: the request says which one, and carries their private key. */
+  const forOwner = act => async request => {
     if (!/^application\/json\b/i.test(request.headers.get('Content-Type') ?? '')) return json({ error: 'Send JSON.' }, 415);
     const text = await request.text();
     if (text.length > LONGEST_GUESS_REQ) return json({ error: 'Too long.' }, 413);
@@ -505,29 +478,21 @@ export function createApp({
     const { id, ownerToken } = body ?? {};
     if (typeof id !== 'string' || !/^u_[0-9a-f]{16}$/.test(id)) return json({ error: 'Invalid profile id.' }, 400);
     if (typeof ownerToken !== 'string' || !HEX_32.test(ownerToken)) return json({ error: 'Invalid owner token.' }, 400);
-    const removed = votes.removeProfile({ id, ownerToken }) || votes.dismissNotice({ id, ownerToken });
-    if (!removed) return json({ error: 'Profile not found.' }, 404);
-    return json({ removed: true, id });
-  }
+    return act({ id, ownerToken });
+  };
 
-  async function report(request) {
-    if (!/^application\/json\b/i.test(request.headers.get('Content-Type') ?? '')) return json({ error: 'Send JSON.' }, 415);
-    const text = await request.text();
-    if (text.length > LONGEST_GUESS_REQ) return json({ error: 'Too long.' }, 413);
-    let body = null;
-    try { body = JSON.parse(text); } catch { /* handled below */ }
-    const { id, player, reason } = body ?? {};
-    if (typeof id !== 'string' || !/^u_[0-9a-f]{16}$/.test(id)) return json({ error: 'Invalid profile id.' }, 400);
-    if (typeof player !== 'string' || !HEX_32.test(player)) return json({ error: 'Invalid player.' }, 400);
-    if (typeof reason !== 'string' || !Object.hasOwn(REASONS, reason)) return json({ error: 'Choose one of the report reasons.' }, 400);
+  const removeProfile = forOwner(photo => (votes.removeProfile(photo) || votes.dismissNotice(photo)
+    ? json({ removed: true, id: photo.id })
+    : json({ error: 'Profile not found.' }, 404)));
 
-    const outcome = votes.reportPhoto?.({ id, reporter: player, reason });
-    if (!outcome?.found) return json({ error: 'Portrait not found.' }, 404);
-    if (!outcome.alreadyQuarantined && outcome.inserted) {
-      notifyReview({ event: 'photo_reported', id, plan: outcome.plan });
-    }
-    return json({ reported: true }, 200);
-  }
+  /** A photo from when sending one cost money, whose owner left the payment page: they can still send it, for free. */
+  const sendUnpaid = forOwner(photo => {
+    if (!reviewKey) return json({ error: CLOSED }, 503);
+    if (hasEnough(photo.ownerToken)) return json({ error: ENOUGH }, 429);
+    if (!votes.sendUnpaid(photo)) return json({ error: 'Profile not found.' }, 404);
+    notifyReview({ event: 'photo_submitted', id: photo.id });
+    return json({ id: photo.id, status: 'review' });
+  });
 
   /** For whoever holds the review key: what is waiting and what is live, and one decision at a time. */
   async function review(request) {
@@ -572,7 +537,7 @@ export function createApp({
           customerId: typeof obj.customer === 'string' ? obj.customer : null,
           subscriptionId: typeof obj.subscription === 'string' ? obj.subscription : null
         });
-        if (moved) notifyReview({ event: 'photo_paid', id: refId, plan: votes.profilePlan?.(refId) ?? 'single' });
+        if (moved) notifyReview({ event: 'photo_paid', id: refId });
       }
     } else if (type === 'customer.subscription.deleted') {
       if (typeof obj.id === 'string') votes.pauseSubscription(obj.id);
@@ -600,13 +565,13 @@ export function createApp({
   const routes = {
     '/api/people': [['GET', 'HEAD'], listPeople],
     '/api/guess': [['POST'], guess],
-    '/api/report': [['POST'], report],
     '/api/daily/complete': [['POST'], completeDaily],
     '/api/daily/stats': [['GET', 'HEAD'], dailyStats],
     '/api/profile': [['GET', 'HEAD'], getProfile],
     '/api/profile/draft': [['POST'], createDraft],
     '/api/profile/consent': [['POST'], updateConsent],
     '/api/profile/remove': [['POST'], removeProfile],
+    '/api/profile/send': [['POST'], sendUnpaid],
     '/api/review': [['GET', 'HEAD', 'POST'], review],
     '/api/stripe/webhook': [['POST'], stripeWebhook]
   };

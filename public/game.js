@@ -19,7 +19,7 @@ const news = $('news'), meta = $('meta'), list = $('list');
 const stepEl = $('step'), tallyEl = $('tally'), pipsEl = $('pips');
 const zoomModal = $('zoom-modal'), zoomImg = $('zoom-img'), zoomClose = $('zoom-close');
 const againBtn = $('again'), againWords = $('again-words'), shareBtn = $('share-result'), shareX = $('share-x'), shareToast = $('share-toast');
-const streakCard = $('streak-card'), streakSummary = $('streak-summary');
+const streakCard = $('streak-card'), streakSummary = $('streak-summary'), support = $('support');
 
 const BOUNCE_GUARD_MS = 140;
 const ROUND_SIZE = 8;
@@ -256,6 +256,8 @@ async function load({ daily = true, skipReturningCheck = false } = {}) {
     return;
   }
 
+  if (sent.supportUrl) support.href = sent.supportUrl;
+  support.hidden = !sent.supportUrl;                       // no button before there is a page for it
   if (daily) {
     currentDate = sent.date ?? utcToday();
     currentResetsAt = sent.resetsAt ?? null;

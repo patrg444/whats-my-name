@@ -1,5 +1,5 @@
 // A photo's private results (/results/:id): the photo, the scores of its names, what players really guessed, and the buttons to copy the private link or remove the photo.
-import { PLANS, STAGES, showPhoto, whyGone } from '/photo.js';
+import { STAGES, showPhoto, whyGone } from '/photo.js';
 import { guessRow, make } from '/board.js';
 import { countOf, headlineOf, scoresOf } from '/estimate.js';
 import { copyText, followScreen } from '/screen.js';
@@ -145,7 +145,7 @@ function renderResults(item) {
     make('div', 'side',
       make('div', 'side-scroll',
         make('div', 'res',
-          make('p', 'res-state', make('span', `status-chip ${stage.tone}`, stage.label), ' ', make('span', 'status-chip skip', PLANS[item.plan] ?? PLANS.single)),
+          make('p', 'res-state', make('span', `status-chip ${stage.tone}`, stage.label)),
           make('h1', 'res-headline', headlineOf(item)),
           make('p', 'res-name', `Real name: ${item.name}`),
           item.alsoRight.length ? make('p', 'res-note', `Also accepted: ${item.alsoRight.join(', ')}`) : '',

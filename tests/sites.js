@@ -15,7 +15,6 @@ const WEBHOOK_SECRET = 'made-up-for-these-tests';
 export const REVIEW_KEY = 'also-made-up-for-these-tests';
 const ENV = {
   GUESSES_BY: 'player',
-  STRIPE_SINGLE_LINK: 'https://buy.stripe.com/test_single',
   STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
   REVIEW_KEY
 };
@@ -129,13 +128,28 @@ export function openSite(backend, { env = {}, ai = null, prepare } = {}) {
     return call('/api/stripe/webhook', body, { 'Stripe-Signature': `t=${time},v1=${await computeStripeHmacHex(WEBHOOK_SECRET, time, body)}` });
   }
 
+  /** Changes the database behind the site's back, to leave it the way an earlier version did. */
+  function write(query, ...values) {
+    const db = new DatabaseSync(file);
+    try { db.prepare(query).run(...values); } finally { db.close(); }
+  }
+  /** Turns a photo into one from when sending it cost money, and nobody has paid for it yet. */
+  const unpaid = id => write("UPDATE profiles SET status = 'pending', plan = 'single' WHERE id = ?", id);
+  const pay = (id, subscription = null, customer = 'cus_test') => stripe('checkout.session.completed', { id: 'cs_test', client_reference_id: id, payment_status: 'paid', customer, subscription });
+
   const decide = decision => call('/api/review', decision, bearer(REVIEW_KEY));
   return {
-    file, call,
+    file, call, write, unpaid, pay,
+    /** Turns a photo into one from when sending it cost money, and that was paid for. */
+    paid: (id, ...by) => { unpaid(id); return pay(id, ...by); },
+    /** Players could once report a photo. One that was reported before anybody had checked it is hidden until then. */
+    reported(id, reason = 'unclear') {
+      write("UPDATE profiles SET status = 'quarantined' WHERE id = ? AND status = 'review'", id);
+      write('INSERT INTO photo_reports (id, reporter, reason, created_at) VALUES (?, ?, ?, ?)', id, 'f'.repeat(32), reason, new Date().toISOString());
+    },
     approve: id => decide({ id, decision: 'approve' }),
     reject: (id, reason = 'not-you') => decide({ id, decision: 'reject', reason }),
     toCheck: async () => (await decide()).body,
-    pay: (id, subscription = null, customer = 'cus_test') => stripe('checkout.session.completed', { id: 'cs_test', client_reference_id: id, payment_status: 'paid', customer, subscription }),
     endSubscription: id => stripe('customer.subscription.deleted', { id }),
     /** Looks straight into the database, past everything the site itself would leave out. */
     rows(query, ...values) {

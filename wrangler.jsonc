@@ -32,6 +32,7 @@
     "MIN_VOTES": "1",
     "GROUP_ACCENTS": "yes",
     "REVIEW_EMAIL_FROM": "alerts@namemyface.com",
-    "STRIPE_SINGLE_LINK": "https://buy.stripe.com/cNiaEWdjkb3mdmfbCN2881Z"
+    // The Buy Me a Coffee page. While this is empty, the site shows no button for it.
+    "SUPPORT_LINK": ""
   }
 }

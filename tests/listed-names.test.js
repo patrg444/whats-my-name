@@ -10,9 +10,8 @@ const both = (name, run) => { for (const backend of backends) test(`${name} (${b
 
 /** One photo and the ways this file looks at it. */
 async function upload(site, more) {
-  const { status, body } = await site.call('/api/profile/draft', { ownerToken: OWNER, name: 'Thomas', plan: 'single', imageBase64: photo('a picture '), ...AGREED, ...more });
+  const { status, body } = await site.call('/api/profile/draft', { ownerToken: OWNER, name: 'Thomas', imageBase64: photo('a picture '), ...AGREED, ...more });
   assert.equal(status, 201, JSON.stringify(body));
-  assert.equal((await site.pay(body.id)).status, 200);
   let guesses = 0;
   return {
     id: body.id,

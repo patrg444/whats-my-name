@@ -35,8 +35,9 @@ export function check({ sample, people, files, privacy, wrangler, workerJs, game
       const config = parseJsonc(wrangler);
       if (config?.workers_dev !== false) wrong.push('wrangler.jsonc must set "workers_dev": false.');
       for (const secret of ['REVIEW_KEY', 'STRIPE_WEBHOOK_SECRET', 'STRIPE_SECRET_KEY', 'REVIEW_WEBHOOK_URL', 'REVIEW_EMAIL_TO']) if (config?.vars?.[secret]) wrong.push(`${secret} is in wrangler.jsonc, where anyone who reads the project can see it. Store it with: npx wrangler secret put ${secret}`);
-      const { STRIPE_SINGLE_LINK: single } = config?.vars ?? {};
-      if (!/^https:\/\//.test(single ?? '')) look.push('STRIPE_SINGLE_LINK is missing or not an https:// URL in wrangler.jsonc, so the $2 submission checkout is not configured.');
+      const { SUPPORT_LINK: support } = config?.vars ?? {};
+      if (support && (!/^https:\/\/\S+\.\S+$/.test(support) || /example|your-?(?:name|page|handle)/i.test(support))) wrong.push('SUPPORT_LINK in wrangler.jsonc is not the address of a real page. Without a page yet, leave it empty.');
+      else if (support && !/coffee/i.test(privacy ?? '')) wrong.push('SUPPORT_LINK in wrangler.jsonc is set, but privacy.html does not say yet what happens on that page.');
     } catch {
       wrong.push('wrangler.jsonc is not valid JSONC.');
     }

@@ -125,7 +125,7 @@ test('the nametag and primary button stay anchored in place across turns', { tim
 );
 
 test('the end of a round fills the screen at every size, and only its panels scroll', { timeout: 60_000 }, () =>
-  visit([long, short], { MIN_VOTES: '1' }, async (page, server) => {
+  visit([long, short], { MIN_VOTES: '1', SUPPORT_LINK: 'https://buymeacoffee.com/a-test-page' }, async (page, server) => {
     server.votes.take({ ...server.settings, person: long, player: 'x', by: 'player', typed: 'Jean-Christopha' });
     await answerAndAdvance(page, 'Jean-Christopha');
     await page.click('#skip');
@@ -149,6 +149,7 @@ test('the end of a round fills the screen at every size, and only its panels scr
           }
           return false;
         }).map(line => line.textContent);
+        const buttons = [...document.querySelectorAll('#end-promo-card .btn')].map(button => button.getBoundingClientRect());
         const pictures = [...document.querySelectorAll('#list img')].map(picture => ({ box: picture.getBoundingClientRect(), fit: getComputedStyle(picture).objectFit }));
         return {
           sideways: document.documentElement.scrollWidth > innerWidth + 1,
@@ -156,17 +157,18 @@ test('the end of a round fills the screen at every size, and only its panels scr
           inside,
           broken,
           whole: pictures.every(({ box, fit }) => fit === 'cover' && box.width >= 80 && box.height >= Math.min(80, innerHeight - 60)),
-          page: document.documentElement.scrollHeight > innerHeight + 1
+          page: document.documentElement.scrollHeight > innerHeight + 1,
+          buttons: buttons.length === 2 && buttons.every(({ left, right, height }) => left >= 0 && right <= innerWidth && height >= 40) && (buttons[0].bottom <= buttons[1].top || buttons[0].right <= buttons[1].left)
         };
       });
-      assert.deepEqual(found, { sideways: false, count: 2, inside: true, broken: [], whole: true, page: false }, `${width}x${height}`);
+      assert.deepEqual(found, { sideways: false, count: 2, inside: true, broken: [], whole: true, page: false, buttons: true }, `${width}x${height}`);
     }
   })
 );
 
 for (const dark of [false, true]) for (const touch of [false, true]) {
   test(`every text and control meets WCAG AA contrast and distinct button affordance (${dark ? 'dark' : 'light'}, ${touch ? 'touch' : 'desktop'})`, { timeout: 60_000 }, () =>
-    visit([short, madeUp.people[1]], {}, async page => {
+    visit([short, madeUp.people[1]], { SUPPORT_LINK: 'https://buymeacoffee.com/a-test-page' }, async page => {
       await page.look({ width: touch ? 402 : 1280, height: touch ? 714 : 800, touch, dark });
       const checkContrast = async state => {
         const { contrast } = await page.run(colours);

@@ -371,6 +371,7 @@ game('a finished round shows the score and every face with its name, one button 
   assert.equal(/needs no account|which name strangers|Your turn|finished today|score distribution/i.test(endText), false, `Round complete explains too much: ${endText}`);
   assert.equal(await page.run(() => document.getElementById('end-promo-card').innerText.trim()), 'Upload your photo');
   assert.equal(await page.run(() => document.querySelector('#end-promo-card a[href="/evaluate.html"]').checkVisibility()), true);
+  assert.equal(await page.run(() => document.getElementById('support').checkVisibility()), false, 'no button for a page that does not exist');
   assert.equal(await page.run(() => document.querySelector('.tabs a[href="/privacy.html"]').checkVisibility()), true, 'photo removal stays one click away');
   assert.equal(await page.run(() => document.querySelector('#end a[href="/attribution.html"]')?.textContent.trim()), 'Photo attribution & licenses');
   await assertNoSlop(page);
@@ -393,6 +394,19 @@ game('a finished round shows the score and every face with its name, one button 
   const votes = server.votes.all().filter(({ vote }) => vote).map(({ person }) => person);
   assert.equal(new Set(votes).size, votes.length, 'nobody votes twice about the same person');
 });
+
+for (const look of [COMPUTER, PHONE]) game(`the support button waits at the end of a round, next to sending a photo (${look === PHONE ? 'phone' : 'computer'})`, look, async page => {
+  const button = () => page.run(() => { const link = document.getElementById('support'); return [link.checkVisibility(), link.textContent, link.href, link.target, link.rel]; });
+  assert.equal((await button())[0], false, 'nobody is asked for money while they play');
+  for (const _ of everybody) await page.click('#skip');
+  await page.until(() => document.getElementById('end').checkVisibility());
+  assert.deepEqual(await button(), [true, 'Buy me a coffee', 'https://buymeacoffee.com/a-test-page', '_blank', 'noopener noreferrer']);
+  assert.equal(await page.run(() => document.getElementById('end-promo-card').innerText.replace(/\s+/g, ' ').trim()), 'Upload your photo Buy me a coffee', 'two buttons and no pitch');
+  await page.wait(160);
+  await page.enter();
+  await page.until(() => document.getElementById('play').checkVisibility());
+  assert.equal((await button())[0], false);
+}, { env: { SUPPORT_LINK: 'https://buymeacoffee.com/a-test-page' } });
 
 game('a round of all skips states clearly that all portraits were skipped', COMPUTER, async page => {
   for (const _ of everybody) await page.click('#skip');

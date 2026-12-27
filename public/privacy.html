@@ -53,7 +53,7 @@
     <div class="side">
       <div class="side-scroll">
         <h2 id="data-heading" class="unseen">How data is handled</h2>
-        <p class="fact fact-intro">What's My Name? is <a href="/">a daily game of guessing first names from 8 portraits</a>. Adults can also <a href="/evaluate.html">upload a photo of themselves</a> to see what name strangers give them. No account or password is needed.</p>
+        <p class="fact fact-intro">What's My Name? is <a href="/">a daily game of guessing first names from 8 portraits</a>. Adults can also <a href="/evaluate.html">upload a photo of themselves</a> to see what name strangers give them. Both are free, and no account or password is needed.</p>
 
         <details class="fact data-col" open>
           <summary><h3>What is stored</h3></summary>
@@ -61,26 +61,25 @@
             <li><strong>Your guesses</strong> Each guess is stored as you typed it, with the time and an anonymous random ID for your browser, so that each browser counts at most once per portrait.</li>
             <li><strong>Finished daily rounds</strong> Finishing today's 8-portrait round stores one anonymous line: the date and time, your browser's random ID, how many portraits you guessed, skipped and matched, and your average score. It brings your result back when you return the same day, and lets the text you share say how you did compared with other players. Your streak is kept only in your browser.</li>
             <li><strong>Portraits you upload</strong> Your cropped portrait, your first name and any nicknames you added, whether you chose woman or man, the names and scores your photo got, which wording you agreed to and when, and a random private key. Your browser keeps that key: it opens your results and lets you remove the portrait.</li>
-            <li><strong>What stays after a photo is gone</strong> A record under its random ID: which wording you agreed to and when, and when the photo was approved and removed. It has no name, photo or guesses in it. If we didn't approve your photo it also has the reason, and your private key until you dismiss that message. Your private key stays there too while you can still replace a photo you paid for.</li>
-            <li><strong>Reports</strong> If you report a photo, the reason, the time and your browser's random ID are stored with it until a person clears the report or deletes the photo.</li>
-            <li><strong>Payments</strong> Submitting a photo costs $2 one-time through Stripe. The server stores Stripe's references to your payment and customer record, and grants a free re-upload if a photo isn't approved or is removed by you before approval.</li>
+            <li><strong>What stays after a photo is gone</strong> A record under its random ID: which wording you agreed to and when, and when the photo was approved and removed. It has no name, photo or guesses in it. If we didn't approve your photo it also has the reason, and your private key until you dismiss that message.</li>
+            <li><strong>Earlier payments</strong> Uploading used to cost money. If you paid for a photo then, the server keeps Stripe's references to that payment and customer record until the photo is removed.</li>
           </ul>
         </details>
 
         <details class="fact data-col">
           <summary><h3>What is never collected</h3></summary>
           <ul class="data-list">
-            <li><strong>No accounts or passwords</strong> Playing rounds and uploading portraits never requires signing up. If you pay, Stripe asks for your email address, and we don't store it.</li>
+            <li><strong>No accounts or passwords</strong> Playing rounds and uploading portraits never requires signing up.</li>
             <li><strong>No ad trackers or cross-site cookies</strong> The site runs no third-party analytics scripts, advertising pixels, or cross-site tracking cookies.</li>
-            <li><strong>No payment card numbers</strong> Card and billing details are handled only by Stripe and never reach this server.</li>
+            <li><strong>No payment details</strong> Playing and uploading cost nothing, so this site never asks for a card.</li>
             <li><strong>No camera location or device details</strong> Before a portrait is sent, your browser makes a fresh cropped copy of it, which leaves out the location and device details that a camera stores in the file.</li>
           </ul>
         </details>
 
         <details class="fact">
           <summary><h3 id="review-heading">Every photo is checked before the public game</h3></summary>
-          <p>After payment, a person checks your photo before it joins the public game. Nobody else can view or guess an unapproved photo while it waits for approval.</p>
-          <p>A photo that isn't approved is deleted with the reason shown on your private photos page, and you can send another photo once without paying again.</p>
+          <p>A person checks your photo before it joins the public game. Nobody else can view or guess an unapproved photo while it waits for approval.</p>
+          <p>A photo that isn't approved is deleted with the reason shown on your private photos page, and you can send another one.</p>
         </details>
 
         <details class="fact">

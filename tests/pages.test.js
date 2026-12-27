@@ -30,7 +30,7 @@ async function filledSite() {
   });
   await page.close();
   for (const [id, name, alsoRight] of [[LIVE, 'Jean-Christopha', ['Christopha', 'Jeanie']], [WAITING, 'Maximiliana-Wilhelmina', []]]) {
-    server.votes.createProfileDraft({ id, ownerToken: OWNER, name, alsoRight, gender: 'f', plan: 'single', status: 'review', imageBytes: Buffer.from(shape, 'base64') });
+    server.votes.createProfileDraft({ id, ownerToken: OWNER, name, alsoRight, gender: 'f', plan: 'free', status: 'review', imageBytes: Buffer.from(shape, 'base64') });
   }
   server.votes.approvePhoto(LIVE);
   server.votes.setProfileAiPriors(LIVE, { top: [['Claire', 24], ['Laura', 14], ['Hannah', 11], ['Sarah', 9], ['Emma', 7]].map(([name, score]) => ({ name, score })), tries: 1 });
@@ -76,7 +76,6 @@ test('sending a photo: the first screen, the details, an error and the photos th
   const page = await chrome.open(`${server.url}/evaluate.html#key=${submitterKey}`, { width: 1280, height: 800 });
   try {
     await page.until(() => !document.body.classList.contains('loading') && document.getElementById('drop-button').checkVisibility());
-    assert.equal(await page.run(() => Boolean(document.getElementById('plan-fieldset') || document.getElementById('monthly-plan'))), false);
     const wrong = await inspect(page, 'first screen');
     await press(page, '#restore-key-toggle');
     await page.until(() => document.getElementById('restore-key-input').checkVisibility());
@@ -93,16 +92,10 @@ test('sending a photo: the first screen, the details, an error and the photos th
       document.getElementById('real-name').value = 'Maximiliana-Wilhelmina';
     }, shape);
     await page.until(() => document.getElementById('eval-form').checkVisibility());
-    assert.equal(await page.run(() => document.getElementById('price-note').checkVisibility()), true);
     wrong.push(...await inspect(page, 'details'));
     await page.click('#submit-btn');
     await page.until(() => document.getElementById('form-error').checkVisibility());
     wrong.push(...await inspect(page, 'details with an error'));
-
-    // Grant replacement credit so submission enters review without redirecting away to Stripe Checkout
-    const creditId = 'u_00000000000000c1';
-    server.votes.createProfileDraft({ id: creditId, ownerToken: submitterKey, name: 'Prior', alsoRight: [], gender: 'f', plan: 'single', status: 'review', imageBytes: Buffer.from(shape, 'base64') });
-    assert.equal(server.votes.removeProfile({ id: creditId, ownerToken: submitterKey }), true);
 
     await press(page, '[name="gender"][value="f"]');
     await press(page, '#consent-box');
@@ -110,9 +103,14 @@ test('sending a photo: the first screen, the details, an error and the photos th
     await page.until(() => document.getElementById('payment-banner').checkVisibility() && document.querySelector('.eval-card img')?.naturalWidth);
     wrong.push(...await inspect(page, 'right after sending it'));
 
+    // The third is from when sending a photo cost money, and was never paid for.
+    server.votes.createProfileDraft({ id: 'u_00000000000000a3', ownerToken: OWNER, name: 'Bo', alsoRight: [], gender: 'm', plan: 'single', status: 'pending', imageBytes: Buffer.from(shape, 'base64') });
     await page.go(`${server.url}/evaluate.html?mine#key=${OWNER}`);
-    await page.until(() => document.querySelectorAll('.eval-card img').length === 2 && [...document.querySelectorAll('.eval-card img')].every(image => image.naturalWidth));
+    await page.until(() => document.querySelectorAll('.eval-card img').length === 3 && [...document.querySelectorAll('.eval-card img')].every(image => image.naturalWidth));
     wrong.push(...await inspect(page, 'your photos'));
+    await press(page, '#another-photo');
+    await page.until(() => document.getElementById('payment-banner').textContent.startsWith('You already have 2 photos'));
+    wrong.push(...await inspect(page, 'with two photos already'));
     assert.deepEqual(wrong, []);
     assert.deepEqual(page.errors, []);
   } finally {

@@ -1,13 +1,10 @@
 // What the pages about submitted photos share: the owner's dashboard, the results page and the review page.
 
-/** What each way of sending a photo is called. */
-export const PLANS = { single: '$2', free: 'Free', monthly: 'Monthly' };
-
 /** The words and the colour for each stage a photo can be in. */
 export const STAGES = {
   active: { label: 'In the game', tone: 'right' },
   review: { label: 'Waiting for approval', tone: 'agree' },
-  pending: { label: 'Not paid yet', tone: 'agree' },
+  pending: { label: 'Not sent yet', tone: 'agree' },
   paused: { label: 'Paused', tone: 'skip' },
   quarantined: { label: 'Hidden until we check it', tone: 'skip' }
 };
@@ -23,5 +20,5 @@ export async function showPhoto(image, address, key) {
 export const dayOf = time => new Date(time).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
 
 /** Tells an owner why a photo of theirs is gone. */
-export const whyGone = ({ at, reason, wasLive, replacement }) =>
-  `${wasLive ? 'Your photo was taken down' : "Your photo wasn't approved"} because ${reason}. We deleted it on ${dayOf(at)}.${replacement ? ' You can send another one without paying again.' : ''}`;
+export const whyGone = ({ at, reason, wasLive }) =>
+  `${wasLive ? 'Your photo was taken down' : "Your photo wasn't approved"} because ${reason}. We deleted it on ${dayOf(at)}.`;

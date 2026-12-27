@@ -145,7 +145,6 @@ export function openVotes(file = ':memory:') {
     ORDER BY CASE WHEN p.plan IN ('single', 'monthly') THEN 0 ELSE 1 END ASC, vote_count ASC, p.created_at DESC
   `);
   const findProfileStatus = db.prepare(`SELECT status FROM profiles WHERE id = ? LIMIT 1`);
-  const findProfilePlan = db.prepare(`SELECT plan FROM profiles WHERE id = ? LIMIT 1`);
   const findGuessableProfile = db.prepare(`SELECT id, owner_token, name, also_right, gender, ai_priors FROM profiles WHERE id = ? AND status = 'active' LIMIT 1`);
   const findPhotoRecord = db.prepare(`SELECT 1 AS yes FROM photo_records WHERE id = ? LIMIT 1`);
   const findPlayerGuessSince = db.prepare(`SELECT 1 AS yes FROM guesses WHERE person = ? AND player = ? AND time >= ? LIMIT 1`);
@@ -307,11 +306,6 @@ export function openVotes(file = ':memory:') {
     profileStatus(id) {
       const row = findProfileStatus.get(id);
       return row ? row.status : null;
-    },
-
-    profilePlan(id) {
-      const row = findProfilePlan.get(id);
-      return row ? row.plan : null;
     },
 
     guessableProfile(id) {

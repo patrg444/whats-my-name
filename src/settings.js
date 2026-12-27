@@ -12,7 +12,8 @@ export function readSettings(env = {}) {
     groupAccents: pick('GROUP_ACCENTS', 'yes', 'no') === 'yes',
     guessesBy: pick('GUESSES_BY', 'player', 'owner', 'ai', 'test'),
     people: pick('PEOPLE', 'made-up', 'live', 'none'),
-    stripeSingleUrl: env.STRIPE_SINGLE_LINK || 'https://buy.stripe.com/cNiaEWdjkb3mdmfbCN2881Z',
+    // Where people can support the site, for example its Buy Me a Coffee page. Without one there is no button for it.
+    supportUrl: /^https:\/\//.test(env.SUPPORT_LINK ?? '') ? env.SUPPORT_LINK : '',
     stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET || '',
     // Opens /review.html, where submitted photos are approved. Without one that is hard to guess, no photos are taken at all.
     reviewKey: (env.REVIEW_KEY ?? '').length >= 20 ? env.REVIEW_KEY : '',

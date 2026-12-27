@@ -60,7 +60,6 @@ async function submitDraft(site, {
   ownerToken = OWNER_A,
   name = 'Zebulon',
   alsoRight = 'Zeb',
-  plan = 'single',
   mark = 'portrait-marker-secret',
   consent = AGREED.consent,
   consentVersion = AGREED.consentVersion,
@@ -73,7 +72,6 @@ async function submitDraft(site, {
     name,
     alsoRight,
     gender,
-    plan,
     imageBase64: photo(mark),
     consent,
     consentVersion,
@@ -99,23 +97,21 @@ both('unbundled ML opt-in requires base consent, enforces human review gate, blo
     // 3. Omitting mlConsent succeeds with mlConsent: false (unbundled)
     const unbundled = await submitDraft(site, { name: 'Quillon', mlConsent: undefined });
     assert.equal(unbundled.status, 201);
-    assert.equal(unbundled.body.status, 'pending');
+    assert.equal(unbundled.body.status, 'review');
     assert.equal(unbundled.body.mlConsent, false);
     assert.equal(unbundled.body.mlConsentVersion, null);
-    assert.equal((await site.pay(unbundled.body.id)).status, 200);
 
     // 4. Opted-in portrait is blocked by human review gate until approved
     const optedIn = await submitDraft(site, { ownerToken: OWNER_B, name: 'Osmira', mlConsent: true });
     assert.equal(optedIn.status, 201);
-    assert.equal(optedIn.body.status, 'pending');
-    assert.equal((await site.pay(optedIn.body.id)).status, 200);
+    assert.equal(optedIn.body.status, 'review');
     assert.equal(optedIn.body.mlConsent, true);
     assert.equal(optedIn.body.mlConsentVersion, ML_CONSENT_VERSION);
 
-    // Pending paid draft is also excluded before payment + approval
-    const pendingPaid = await submitDraft(site, { ownerToken: OWNER_C, name: 'Branwen', plan: 'single', mlConsent: true });
+    // One that was never paid for, from when sending a photo cost money, is excluded too
+    const pendingPaid = await submitDraft(site, { ownerToken: OWNER_C, name: 'Branwen', mlConsent: true });
     assert.equal(pendingPaid.status, 201);
-    assert.equal(pendingPaid.body.status, 'pending');
+    site.unpaid(pendingPaid.body.id);
 
     {
       const reader = openVotes(site.file);
@@ -126,7 +122,7 @@ both('unbundled ML opt-in requires base consent, enforces human review gate, blo
       }
     }
 
-    // Approve both paid portraits (unbundled stays excluded because mlConsent: false)
+    // Approve both waiting portraits (unbundled stays excluded because mlConsent: false)
     assert.equal((await site.approve(unbundled.body.id)).status, 200);
     assert.equal((await site.approve(optedIn.body.id)).status, 200);
 
@@ -214,12 +210,11 @@ both('real deletion scrubs DB/WAL, writes zero-PII ml_revoked_tombstones blockin
     const first = await submitDraft(site, {
       ownerToken: OWNER_A,
       name: 'Zebulon',
-      plan: 'single',
       mark: 'cluster-a-secret-jpeg-bytes',
       mlConsent: true
     });
     assert.equal(first.status, 201);
-    assert.equal((await site.pay(first.body.id, 'sub_cluster_a')).status, 200);
+    assert.equal((await site.paid(first.body.id, 'sub_cluster_a')).status, 200);
     assert.equal((await site.approve(first.body.id)).status, 200);
     assert.equal((await site.call('/api/guess', { person: first.body.id, player: STRANGER_1, guess: 'Wrenlock' })).status, 200);
 
@@ -227,12 +222,11 @@ both('real deletion scrubs DB/WAL, writes zero-PII ml_revoked_tombstones blockin
     const siblingSameOwner = await submitDraft(site, {
       ownerToken: OWNER_A,
       name: 'Quillon',
-      plan: 'single',
       mark: 'cluster-a-sibling',
       mlConsent: true
     });
     assert.equal(siblingSameOwner.status, 201);
-    assert.equal((await site.pay(siblingSameOwner.body.id, 'sub_cluster_a')).status, 200);
+    assert.equal((await site.paid(siblingSameOwner.body.id, 'sub_cluster_a')).status, 200);
     assert.equal((await site.approve(siblingSameOwner.body.id)).status, 200);
 
     // Delete ONLY the first portrait -> records tombstones for owner_token, stripe_customer_id, stripe_subscription_id
@@ -262,25 +256,23 @@ both('real deletion scrubs DB/WAL, writes zero-PII ml_revoked_tombstones blockin
 
     // Sibling portrait in Cluster A is blocked from calibration dataset even though it is active and mlConsent=1
     // AND a new portrait uploaded by OWNER_C sharing cus_test is also blocked!
-    const siblingCustomer = await submitDraft(site, { ownerToken: OWNER_C, name: 'Alden', plan: 'single', mlConsent: true });
-    assert.equal((await site.pay(siblingCustomer.body.id)).status, 200);
+    const siblingCustomer = await submitDraft(site, { ownerToken: OWNER_C, name: 'Alden', mlConsent: true });
+    assert.equal((await site.paid(siblingCustomer.body.id)).status, 200);
     assert.equal((await site.approve(siblingCustomer.body.id)).status, 200);
 
     // 2. Cluster B: never-consented portrait deleted, consented sibling remains eligible
     const neverConsented = await submitDraft(site, {
       ownerToken: OWNER_B,
       name: 'Caleb',
-      plan: 'single',
       mlConsent: false
     });
     const consentedSibling = await submitDraft(site, {
       ownerToken: OWNER_B,
       name: 'Dorian',
-      plan: 'single',
       mlConsent: true
     });
-    assert.equal((await site.pay(neverConsented.body.id, null, 'cus_cluster_b')).status, 200);
-    assert.equal((await site.pay(consentedSibling.body.id, null, 'cus_cluster_b')).status, 200);
+    assert.equal((await site.paid(neverConsented.body.id, null, 'cus_cluster_b')).status, 200);
+    assert.equal((await site.paid(consentedSibling.body.id, null, 'cus_cluster_b')).status, 200);
     assert.equal((await site.approve(neverConsented.body.id)).status, 200);
     assert.equal((await site.approve(consentedSibling.body.id)).status, 200);
 
@@ -309,7 +301,7 @@ both('live POST /api/profile/consent withdraws and re-opts-in without deleting p
   try {
     const res = await submitDraft(site, { ownerToken: OWNER_A, name: 'Helena', mlConsent: true });
     assert.equal(res.status, 201);
-    assert.equal((await site.pay(res.body.id)).status, 200);
+    assert.equal((await site.paid(res.body.id)).status, 200);
     assert.equal((await site.approve(res.body.id)).status, 200);
     assert.equal((await site.call('/api/guess', { person: res.body.id, player: STRANGER_1, guess: 'Nora' })).status, 200);
 
@@ -525,7 +517,7 @@ both('a face that the name model has scored shows its scores with the real guess
     // 2. A submitted photo: nothing goes to the model when it is sent, one request once it is approved, and the unbundled ML choice changes nothing about that
     const draft = await submitDraft(site, { ownerToken: OWNER_A, name: 'Rowan', aiConsent: true, mlConsent: true });
     assert.equal(draft.status, 201);
-    assert.equal((await site.pay(draft.body.id)).status, 200);
+    assert.equal((await site.paid(draft.body.id)).status, 200);
     assert.equal(site.rows('SELECT ai_ok FROM photo_records WHERE id = ?', draft.body.id)[0].ai_ok, 1, 'the agreement covers the name estimate');
     assert.equal(model.asked.length, 0);
     assert.equal((await site.approve(draft.body.id)).status, 200);

@@ -1,4 +1,4 @@
-// End-to-end tests for /evaluate.html ($2 single submission, replacement credit, ?paid=1 polling, 4:5 cropper, 2-click removal), /results/:id, pre-approval lockdown, and multi-viewport WCAG AA contrast/layout.
+// End-to-end tests for /evaluate.html (sending a photo for free, 4:5 cropper, 2-click removal), /results/:id, pre-approval lockdown, and multi-viewport WCAG AA contrast/layout.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -49,21 +49,6 @@ async function fillAndSubmit(page, { name, alsoRight = '', gender = 'f' }) {
   await clickVisible(page, '#submit-btn');
 }
 
-function grantReplacementCredit(server, ownerToken) {
-  const id = `u_${Math.random().toString(16).slice(2).padEnd(16, '0').slice(0, 16)}`;
-  server.votes.createProfileDraft({
-    id,
-    ownerToken,
-    name: 'Prior',
-    alsoRight: [],
-    gender: 'f',
-    plan: 'single',
-    status: 'review',
-    imageBytes: Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(128, 7)])
-  });
-  assert.equal(server.votes.removeProfile({ id, ownerToken }), true);
-}
-
 /** Approves the photo that was sent last, and gives its results address. */
 async function approveNewest(server, page) {
   const resultsUrl = await page.run(() => document.querySelector('#eval-list .eval-card a.action-link-btn').href);
@@ -109,19 +94,19 @@ async function another(page) {
   await page.until(() => document.getElementById('choose-photo').checkVisibility());
 }
 
-test('/evaluate.html empty frame, single $2 submission, ?paid=1 polling, replacement credit, and 2-click removal', { timeout: 90_000 }, async () => {
-  const server = await startServer({ env: { REVIEW_KEY, STRIPE_SINGLE_LINK: 'https://buy.stripe.com/test_single' } });
+test('/evaluate.html empty frame, sending two photos for free, and 2-click removal', { timeout: 90_000 }, async () => {
+  const server = await startServer({ env: { REVIEW_KEY } });
   const page = await chrome.open(`${server.url}/evaluate.html`, { width: 1280, height: 800 });
   try {
     await page.until(() => !document.body.classList.contains('loading') && document.getElementById('drop-button').checkVisibility());
 
-    // The first screen: an empty frame, one line about the photo and one button. Zero tier picker, zero friend link, zero slop.
+    // The first screen: an empty frame, one line about the photo and one button. No price, no friend link, no slop.
     const first = await page.run(() => ({
       form: document.getElementById('eval-form').checkVisibility(),
       choose: document.getElementById('choose-photo').checkVisibility(),
       rules: document.getElementById('photo-guidelines').innerText,
       madeUp: Boolean(document.getElementById('sample-preview') ?? document.getElementById('uploader-key-strip')),
-      hasTierPicker: Boolean(document.getElementById('plan-fieldset') ?? document.getElementById('monthly-plan') ?? document.querySelector('[data-manage-pass]')),
+      lede: document.getElementById('builder-lede').textContent,
       friendCopy: /friend link/i.test(document.body.innerText),
       slop: document.body.innerText.match(/Report Telemetry|Sample preview|Browser Sync|Example|\d+ strangers guessed|No account needed/i)?.[0] ?? null
     }));
@@ -130,7 +115,7 @@ test('/evaluate.html empty frame, single $2 submission, ?paid=1 polling, replace
       choose: true,
       rules: 'Center your head and shoulders in even light without harsh backlighting, and keep your face clear of hats or sunglasses. Must be a solo photo of you, 18 or older.',
       madeUp: false,
-      hasTierPicker: false,
+      lede: 'Upload a photo of yourself, enter your real first name, and join the game for free once approved.',
       friendCopy: false,
       slop: null
     });
@@ -150,94 +135,41 @@ test('/evaluate.html empty frame, single $2 submission, ?paid=1 polling, replace
     await clickVisible(page, '#restore-key-toggle');
     assert.equal(await page.run(() => document.getElementById('restore-key-panel').hidden), true);
 
-    // After attaching a photo: single $2 price copy, zero tier picker, one consent checkbox
+    // With a photo: the details, one box to tick and one button, and nothing about money
     await attachSamplePhoto(page);
     const detailsUi = await page.run(() => ({
       hasPlanRadios: document.querySelectorAll('input[name="plan"]').length > 0,
       checkboxes: document.querySelectorAll('#eval-form input[type="checkbox"]').length,
-      priceNote: document.getElementById('price-note').textContent.trim(),
-      priceVisible: document.getElementById('price-note').checkVisibility(),
-      replacementVisible: document.getElementById('replacement-note').checkVisibility(),
+      money: document.querySelector('main').textContent.match(/\$|\bpa(?:y|id|ying|yment)\b|price|plan|pass/i)?.[0] ?? null,
       submitLabel: document.getElementById('submit-label').textContent,
       consentText: document.getElementById('consent-text').textContent
     }));
     assert.deepEqual(detailsUi, {
       hasPlanRadios: false,
       checkboxes: 1,
-      priceNote: '$2 one-time to join the game once approved. Free re-upload if not approved.',
-      priceVisible: true,
-      replacementVisible: false,
-      submitLabel: 'Pay $2 & send for approval',
+      money: null,
+      submitLabel: 'Send for approval',
       consentText: detailsUi.consentText
     });
     assert.equal(/friend link|\bAI\b|\bML\b/i.test(detailsUi.consentText), false);
 
-    // Submit creates a pending $2 draft & invokes checkoutUrl (captured without leaving origin), then ?paid=1 polling confirms payment & preserves #key= and pathname
+    // Sending it leads straight to "Your photos", and never away from the site
     const ownerKey = await page.run(() => localStorage.getItem('profile_owner'));
-    await page.run(() => {
-      const origFetch = window.fetch;
-      window.__capturedCheckout = null;
-      window.fetch = async (url, init) => {
-        const res = await origFetch(url, init);
-        if (url === '/api/profile/draft') {
-          const clone = res.clone();
-          const data = await clone.json();
-          window.__capturedCheckout = data.checkoutUrl;
-          // Return same payload with checkoutUrl cleared so page stays on origin for inspection, simulating pre-redirect state
-          return new Response(JSON.stringify({ ...data, checkoutUrl: null }), { status: res.status, headers: res.headers });
-        }
-        return res;
-      };
-    });
-    await page.run(() => {
-      const nameEl = document.getElementById('real-name');
-      nameEl.value = 'Claire';
-      nameEl.dispatchEvent(new Event('input', { bubbles: true }));
-      const aliasEl = document.getElementById('also-right');
-      aliasEl.value = 'Clare';
-      aliasEl.dispatchEvent(new Event('input', { bubbles: true }));
-      document.querySelector('input[name="gender"][value="f"]').click();
-      document.getElementById('consent-box').click();
-    });
-    await clickVisible(page, '#submit-btn');
-    await page.until(() => window.__capturedCheckout !== null && !document.getElementById('submit-btn').disabled);
-    const checkoutUrl = await page.run(() => window.__capturedCheckout);
-    assert.match(checkoutUrl, /^https:\/\/buy\.stripe\.com\/test_single\?client_reference_id=u_[0-9a-f]{16}$/);
-    const paidDraftId = checkoutUrl.match(/client_reference_id=(u_[0-9a-f]{16})/)[1];
-
-    // Simulate Stripe returning to /evaluate.html?paid=1&session_id=cs_test#key=... with pending_checkout_id in sessionStorage
-    assert.equal(server.votes.markPaid({ id: paidDraftId, sessionId: 'cs_test' }), true);
-    await page.run(id => sessionStorage.setItem('pending_checkout_id', id), paidDraftId);
-    await page.go(`${server.url}/evaluate.html?paid=1&session_id=cs_test#key=${ownerKey}`);
-    await page.until(() => document.getElementById('payment-banner').textContent.startsWith('Payment confirmed'));
-    assert.deepEqual(await page.run(() => ({
-      pathname: location.pathname,
-      search: location.search,
-      hash: location.hash,
-      pendingId: sessionStorage.getItem('pending_checkout_id'),
-      photosVisible: document.getElementById('my-evaluations').checkVisibility(),
-      cardText: document.querySelector('#eval-list .eval-card').innerText
-    })), {
-      pathname: '/evaluate.html',
-      search: '',
-      hash: `#key=${ownerKey}`,
-      pendingId: null,
-      photosVisible: true,
-      cardText: (await page.run(() => document.querySelector('#eval-list .eval-card').innerText))
-    });
+    await fillAndSubmit(page, { name: 'Claire', alsoRight: 'Clare' });
+    await page.until(() => document.querySelectorAll('#eval-list .eval-card').length === 1 && document.getElementById('payment-banner').checkVisibility());
+    assert.deepEqual(await page.run(() => [location.pathname, document.getElementById('payment-banner').textContent, document.getElementById('my-evaluations').checkVisibility()]),
+      ['/evaluate.html', 'Photo sent for approval. A person checks every photo before it joins the game.', true]);
+    assert.deepEqual(server.votes.ownerEvaluations(ownerKey).map(({ name, alsoRight, plan, status }) => [name, alsoRight, plan, status]), [['Claire', ['Clare'], 'free', 'review']]);
     const firstCardText = await page.run(() => document.querySelector('#eval-list .eval-card').innerText);
     assert.ok(firstCardText.includes('Waiting for approval'));
-    assert.equal(/friend link/i.test(firstCardText), false);
+    assert.equal(/friend link|free|\$/i.test(firstCardText), false, firstCardText);
 
     // Approve first photo
     await approveNewest(server, page);
     await clickVisible(page, '#refresh-evals');
     await page.until(() => document.querySelector('#eval-list .eval-card').innerText.includes('In the game'));
 
-    // Submit a 2nd photo via replacement credit -> goes straight to 'review' without paying again
-    grantReplacementCredit(server, ownerKey);
-    await clickVisible(page, '#refresh-evals');
-    await page.until(() => !document.getElementById('replacement-note').hidden);
+    // A second one works the same way
     await another(page);
     await fillAndSubmit(page, { name: 'Hannah' });
     await page.until(() => document.querySelectorAll('#eval-list .eval-card').length === 2 && !document.getElementById('submit-btn').disabled);
@@ -274,9 +206,6 @@ test('/results/:id key lookup + live breakdown + 2-click withdrawal, 410 after r
   try {
     await ownerPage.until(() => !document.body.classList.contains('loading') && Boolean(document.getElementById('crop-canvas')));
     const ownerKey = await ownerPage.run(() => localStorage.getItem('profile_owner'));
-    grantReplacementCredit(server, ownerKey);
-    await ownerPage.go(`${server.url}/evaluate.html#key=${ownerKey}`);
-    await ownerPage.until(() => !document.body.classList.contains('loading'));
     await fillAndSubmit(ownerPage, { name: 'Claire' });
     await ownerPage.until(() => document.querySelectorAll('#eval-list .eval-card').length === 1);
 
@@ -352,9 +281,6 @@ test("an uploader sees the scores of their photo, only names of the gender they 
   try {
     await ownerPage.until(() => !document.body.classList.contains('loading') && Boolean(document.getElementById('crop-canvas')));
     const ownerKey = await ownerPage.run(() => localStorage.getItem('profile_owner'));
-    grantReplacementCredit(server, ownerKey);
-    await ownerPage.go(`${server.url}/evaluate.html#key=${ownerKey}`);
-    await ownerPage.until(() => !document.body.classList.contains('loading'));
     await fillAndSubmit(ownerPage, { name: 'Rowan', gender: 'm' });
     await ownerPage.until(() => document.querySelectorAll('#eval-list .eval-card').length === 1);
     assert.equal((await card()).includes('Your top name'), false, 'a photo that waits for approval has no scores');
@@ -420,9 +346,6 @@ test('/evaluate.html, /results/:id, /privacy.html, and /attribution.html pass la
     // Send and approve a portrait so dashboard + /results/:id have populated data
     await ownerPage.until(() => !document.body.classList.contains('loading') && Boolean(document.getElementById('crop-canvas')));
     const ownerKey = await ownerPage.run(() => localStorage.getItem('profile_owner'));
-    grantReplacementCredit(server, ownerKey);
-    await ownerPage.go(`${server.url}/evaluate.html#key=${ownerKey}`);
-    await ownerPage.until(() => !document.body.classList.contains('loading'));
     await fillAndSubmit(ownerPage, { name: 'Claire' });
     await ownerPage.until(() => document.querySelectorAll('#eval-list .eval-card').length === 1);
     const { resultsUrl } = await approveNewest(server, ownerPage);
@@ -494,9 +417,6 @@ test('/evaluate.html mobile dashboard buttons do not shrink/clip text and restor
   try {
     await page.until(() => !document.body.classList.contains('loading') && Boolean(document.getElementById('crop-canvas')));
     const savedKey = await page.run(() => localStorage.getItem('profile_owner'));
-    grantReplacementCredit(server, savedKey);
-    await page.go(`${server.url}/evaluate.html#key=${savedKey}`);
-    await page.until(() => !document.body.classList.contains('loading'));
     await fillAndSubmit(page, { name: 'Claire' });
     await page.until(() => document.querySelectorAll('#eval-list .eval-card').length === 1);
     await another(page);
@@ -579,9 +499,6 @@ test('pre-approval lockdown: unapproved photos return 404 everywhere publicly an
   try {
     await ownerPage.until(() => !document.body.classList.contains('loading') && Boolean(document.getElementById('crop-canvas')));
     const ownerKey = await ownerPage.run(() => localStorage.getItem('profile_owner'));
-    grantReplacementCredit(server, ownerKey);
-    await ownerPage.go(`${server.url}/evaluate.html#key=${ownerKey}`);
-    await ownerPage.until(() => !document.body.classList.contains('loading'));
     await fillAndSubmit(ownerPage, { name: 'Claire' });
     await ownerPage.until(() => document.querySelectorAll('#eval-list .eval-card').length === 1);
 
@@ -601,12 +518,7 @@ test('pre-approval lockdown: unapproved photos return 404 everywhere publicly an
     assert.equal(deck.people.some(p => p.id === personId), false);
 
     // Quarantined status shows on owner dashboard without any friend-link controls
-    assert.equal((await fetch(`${server.url}/api/report`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: personId, player: '2'.repeat(32), reason: 'unclear' })
-    })).status, 200);
-    assert.equal(server.votes.profileStatus(personId), 'quarantined');
+    server.votes.createProfileDraft({ id: 'u_00000000000000f1', ownerToken: ownerKey, name: 'Hannah', alsoRight: [], gender: 'f', plan: 'free', status: 'quarantined', imageBytes: server.votes.photoBytes(personId) });
     await clickVisible(ownerPage, '#refresh-evals');
     await ownerPage.until(() => document.querySelector('#eval-list .status-chip')?.textContent === 'Hidden until we check it');
     assert.equal(await ownerPage.run(() => [...document.querySelectorAll('#eval-list .eval-card button')].some(button => /friends/.test(button.textContent))), false);

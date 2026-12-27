@@ -3,20 +3,20 @@ import { guessRow, make } from './board.js';
 import { CONSENT } from './consent.js';
 import { headlineOf, scoresOf } from './estimate.js';
 import { isName } from './names.js';
-import { PLANS, STAGES, showPhoto, whyGone } from './photo.js';
+import { STAGES, showPhoto, whyGone } from './photo.js';
 import { copyText, followScreen, touch } from './screen.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('crop-canvas'), ctx = canvas.getContext('2d');
 const frame = $('crop-frame'), photoInput = $('photo-input'), zoomWrap = $('zoom-wrap'), zoomSlider = $('zoom-slider');
 const realNameInput = $('real-name'), aliasesInput = $('also-right'), consentBox = $('consent-box');
-const formError = $('form-error'), submitBtn = $('submit-btn'), submitLabel = $('submit-label');
+const formError = $('form-error'), submitBtn = $('submit-btn'), submitLabel = $('submit-label'), SEND = submitLabel.textContent;
 const chooseBtn = $('choose-photo'), changeBtn = $('change-photo'), dropBtn = $('drop-button'), builder = $('builder-section'), stage = $('drop-stage');
 const views = $('views'), showPhotosBtn = $('show-photos'), showNewBtn = $('show-new');
 const evalSection = $('my-evaluations'), evalList = $('eval-list'), banner = $('payment-banner'), copyKeyBtn = $('copy-key');
 const builderTitle = $('builder-title'), builderLede = $('builder-lede');
 const NEW_TITLE = builderTitle.textContent, NEW_LEDE = builderLede.textContent;
-const evalForm = $('eval-form'), guidelines = $('photo-guidelines'), notices = $('notices'), replacementNote = $('replacement-note'), priceNote = $('price-note');
+const evalForm = $('eval-form'), guidelines = $('photo-guidelines'), notices = $('notices');
 const restoreToggle = $('restore-key-toggle'), restorePanel = $('restore-key-panel');
 const restoreInput = $('restore-key-input'), restoreError = $('restore-key-error');
 
@@ -29,9 +29,10 @@ function flashCropGrid() {
   if (gridTimer) clearTimeout(gridTimer);
   gridTimer = setTimeout(() => { if (!dragging) frame.classList.remove('is-moving'); }, 420);
 }
-let replacementDue = false;
 let busy = false;
-let taking = true;                                         // whether a photo can be sent right now
+let taking = true, full = false;                           // whether photos are taken right now, and whether this sender already has two
+const SENT = 'Photo sent for approval. A person checks every photo before it joins the game.';
+const FULL = 'You already have 2 photos in the game or waiting for approval. Remove one to send another.';
 
 $('consent-text').textContent = CONSENT.photo;
 
@@ -81,12 +82,8 @@ function syncStep() {
   dropBtn.hidden = details || !taking;
   for (const part of [evalForm, frame, zoomWrap, submitBtn, changeBtn]) part.hidden = !details;
   guidelines.hidden = !taking;
+  builder.classList.toggle('is-closed', !taking);
   chooseBtn.hidden = details || !taking;
-}
-
-function syncSubmitLabel() {
-  if (busy) return;
-  submitLabel.textContent = replacementDue ? 'Send for approval (already paid)' : 'Pay $2 & send for approval';
 }
 
 /* 4:5 Portrait Canvas Cropper (800x1000) */
@@ -206,10 +203,16 @@ frame.addEventListener('keydown', event => {
 
 /* Dashboard rendering */
 
+/** Asks for something about one of the photos. Gives null without a connection. */
+const askAbout = (id, what) => fetch(`/api/profile/${what}`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ id, ownerToken: ownerToken() })
+}).catch(() => null);
+
 function renderProfileCard(item) {
   const token = ownerToken();
   const stage = STAGES[item.status] ?? STAGES.paused;
-  const planBadge = make('span', 'status-chip skip', PLANS[item.plan] ?? PLANS.single);
 
   const statsLine = make('p', 'eval-stats', item.voters
     ? `${item.voters} ${item.voters === 1 ? 'stranger guessed' : 'strangers guessed'} · ${item.rightCount} guessed ${item.name} (${item.rightPercent}%)`
@@ -230,9 +233,9 @@ function renderProfileCard(item) {
 
   const removeBtn = make('button', 'btn is-quiet danger-btn', 'Remove photo');
   removeBtn.type = 'button';
-  const removeError = make('p', 'form-error');
-  removeError.setAttribute('role', 'alert');
-  removeError.hidden = true;
+  const problem = make('p', 'form-error');
+  problem.setAttribute('role', 'alert');
+  problem.hidden = true;
   let undoConfirm;
   const resetRemove = () => {
     clearTimeout(undoConfirm);
@@ -241,7 +244,7 @@ function renderProfileCard(item) {
     removeBtn.textContent = 'Remove photo';
   };
   removeBtn.addEventListener('click', async () => {
-    removeError.hidden = true;
+    problem.hidden = true;
     if (removeBtn.dataset.confirm !== 'yes') {
       removeBtn.dataset.confirm = 'yes';
       removeBtn.textContent = 'Click again to delete photo and results';
@@ -251,25 +254,39 @@ function renderProfileCard(item) {
     clearTimeout(undoConfirm);
     removeBtn.disabled = true;
     removeBtn.textContent = 'Deleting…';
-    const res = await fetch('/api/profile/remove', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: item.id, ownerToken: token })
-    }).catch(() => null);
+    const res = await askAbout(item.id, 'remove');
     if (!res?.ok && res?.status !== 404) {                 // 404 means it is already gone, for example removed in another tab
       resetRemove();
-      removeError.textContent = "This photo wasn't deleted. Check your connection and try again.";
-      removeError.hidden = false;
+      problem.textContent = "This photo wasn't deleted. Check your connection and try again.";
+      problem.hidden = false;
       return;
     }
     if (!await refreshDashboard()) card.remove();
-    const note = replacementDue && item.status === 'review' && item.plan === 'single'
-      ? ' You can send another one without paying again.'
-      : '';
-    setBanner(`Photo and results deleted.${note}`, 'success');
+    setBanner('Photo and results deleted.', 'success');
     $('photos-scroll').scrollTo(0, 0);
   });
   actions.push(removeBtn);
+
+  // Sending a photo used to cost money, and one that was never paid for was never sent. It still can be, for free.
+  if (item.status === 'pending') {
+    const sendBtn = make('button', 'btn', SEND);
+    sendBtn.type = 'button';
+    sendBtn.addEventListener('click', async () => {
+      problem.hidden = true;
+      sendBtn.disabled = true;
+      const res = await askAbout(item.id, 'send');
+      if (res?.ok) {
+        await refreshDashboard();
+        setBanner(SENT, 'success');
+        $('photos-scroll').scrollTo(0, 0);
+        return;
+      }
+      sendBtn.disabled = false;
+      problem.textContent = (await res?.json().catch(() => null))?.error ?? "This photo wasn't sent. Check your connection and try again.";
+      problem.hidden = false;
+    });
+    actions.unshift(sendBtn);
+  }
 
   const thumb = make('img', 'eval-thumb');
   showPhoto(thumb, item.face, token);
@@ -281,33 +298,28 @@ function renderProfileCard(item) {
     make('div', 'eval-thumb-box', thumb),
     make('div', 'eval-side',
       make('div', 'eval-intro',
-        make('div', 'eval-chips', make('span', `status-chip ${stage.tone}`, stage.label), planBadge),
+        make('div', 'eval-chips', make('span', `status-chip ${stage.tone}`, stage.label)),
         make('h2', 'eval-headline', headlineOf(item)),
         item.status === 'active' || item.voters > 0 ? statsLine : '',
         item.alsoRight.length ? make('p', 'eval-note', `Also right: ${item.alsoRight.join(', ')}`) : ''
       ),
       rows.length ? bars : '',
       make('div', 'eval-actions', ...actions),
-      removeError
+      problem
     )
   );
   return card;
 }
 
-/** Tells the owner about a photo that is gone. One that comes with a replacement stays until that is used. */
+/** Tells the owner about a photo that is gone. */
 function renderNotice(notice) {
   const text = make('p', '', whyGone(notice));
-  if (notice.replacement) return make('div', 'strip notice', text);
   const dismiss = make('button', 'btn', 'OK');
   dismiss.type = 'button';
   dismiss.setAttribute('aria-label', 'Dismiss this message');
   dismiss.addEventListener('click', async () => {
     dismiss.disabled = true;
-    await fetch('/api/profile/remove', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: notice.id, ownerToken: ownerToken() })
-    }).catch(() => null);
+    await askAbout(notice.id, 'remove');
     if (!await refreshDashboard()) dismiss.disabled = false;
   });
   return make('div', 'strip notice', text, dismiss);
@@ -319,28 +331,24 @@ async function refreshDashboard() {
   const data = await res.json();
   const profiles = data.profiles ?? [];
 
-  replacementDue = data.replacementDue === true;
   const something = profiles.length > 0 || Boolean(data.notices?.length);
   views.hidden = !something;
   showPhotosBtn.textContent = profiles.length ? `Your photos (${profiles.length})` : 'Your photos';
   if (!something) showView('new');
-  copyKeyBtn.hidden = profiles.length === 0 && !data.replacementDue && !data.notices?.length;
+  copyKeyBtn.hidden = !something;
   evalList.replaceChildren(...profiles.map(renderProfileCard));
   notices.replaceChildren(...(data.notices ?? []).map(renderNotice));
   notices.hidden = !data.notices?.length;
 
-  replacementNote.hidden = !replacementDue;
-  priceNote.hidden = replacementDue;
-
   taking = Boolean(data.open);
+  full = taking && Boolean(data.enough);
   syncStep();
   builderTitle.textContent = NEW_TITLE;
-  builderLede.textContent = data.open ? NEW_LEDE : "We're not taking new photos right now. Please check back soon.";
-  syncSubmitLabel();
+  builderLede.textContent = taking ? NEW_LEDE : "We're not taking new photos right now. Please check back soon.";
   return data;
 }
 
-/* Checkout / Replacement Submission */
+/* Sending a photo */
 
 function exportCroppedJpeg() {
   for (const quality of [0.85, 0.72, 0.58]) {
@@ -377,7 +385,7 @@ evalForm.addEventListener('submit', async event => {
 
   busy = true;
   submitBtn.disabled = true;
-  submitLabel.textContent = replacementDue ? 'Sending…' : 'Opening the payment page…';
+  submitLabel.textContent = 'Sending…';
 
   try {
     const imageBase64 = exportCroppedJpeg();
@@ -389,7 +397,6 @@ evalForm.addEventListener('submit', async event => {
         name: realNameInput.value,
         alsoRight: aliasesInput.value,
         gender: selectedGender(),
-        plan: 'single',
         consent: consentBox.checked,
         consentVersion: CONSENT.version,
         imageBase64
@@ -401,43 +408,30 @@ evalForm.addEventListener('submit', async event => {
       return;
     }
 
-    if (payload.status === 'review') {
-      resetCropper();
-      realNameInput.value = '';
-      aliasesInput.value = '';
-      consentBox.checked = false;
-      for (const choice of document.querySelectorAll('input[name="gender"]')) choice.checked = false;
-      await refreshDashboard();
-      showView('photos');
-      $('photos-scroll').scrollTo(0, 0);
-      setBanner('Photo sent for approval. A person checks every photo before it joins the game.', 'success');
-      return;
-    }
-
-    if (payload.checkoutUrl) {
-      if (payload.id) {
-        try { sessionStorage.setItem('pending_checkout_id', payload.id); } catch { /* ignore */ }
-      }
-      location.assign(payload.checkoutUrl);
-      return;
-    }
-
+    resetCropper();
+    realNameInput.value = '';
+    aliasesInput.value = '';
+    consentBox.checked = false;
+    for (const choice of document.querySelectorAll('input[name="gender"]')) choice.checked = false;
     await refreshDashboard();
-    setBanner("Your photo is saved, but the payment page didn't open. Please try again in a moment.", 'info');
+    showView('photos');
+    $('photos-scroll').scrollTo(0, 0);
+    setBanner(SENT, 'success');
   } catch {
     showError('Network error. Please check your connection and try again.');
   } finally {
     busy = false;
     submitBtn.disabled = false;
-    syncSubmitLabel();
+    submitLabel.textContent = SEND;
   }
 });
 
 $('refresh-evals').addEventListener('click', () => refreshDashboard());
 for (const [button, view] of [[showPhotosBtn, 'photos'], [showNewBtn, 'new'], [$('another-photo'), 'new']]) button.addEventListener('click', () => {
-  setBanner('');
-  showView(view);
-  if (button.id === 'another-photo' && !chooseBtn.hidden) chooseBtn.focus({ preventScroll: true });
+  const stay = view === 'new' && full;                     // there is nothing to fill in, only a photo to remove first
+  setBanner(stay ? FULL : '');
+  showView(stay ? 'photos' : view);
+  if (button.id === 'another-photo' && !stay && !chooseBtn.hidden) chooseBtn.focus({ preventScroll: true });
 });
 realNameInput.addEventListener('keydown', event => {
   if (event.key !== 'Enter' || !touch.matches) return;
@@ -503,35 +497,12 @@ restorePanel.addEventListener('submit', async event => {
   );
 });
 
-/* Post-checkout polling when returning from Stripe (?paid=1) */
 async function init() {
   followScreen();
-  syncSubmitLabel();
-  const params = new URLSearchParams(location.search);
   setTimeout(() => document.body.classList.remove('loading'), 1500);   // on a slow connection it doesn't stay empty
-  const data = await refreshDashboard();
+  await refreshDashboard();
   if (!views.hidden) showView('photos');
   document.body.classList.remove('loading');
-  if (params.get('paid') === '1') {
-    let pendingId = '';
-    try { pendingId = sessionStorage.getItem('pending_checkout_id') ?? ''; } catch { /* ignore */ }
-    setBanner('Confirming your Stripe payment…', 'info');
-    for (let attempt = 0; attempt < 8; attempt++) {
-      const latest = attempt === 0 ? data : await refreshDashboard();
-      const newest = pendingId
-        ? latest?.profiles?.find(p => p.id === pendingId)
-        : latest?.profiles?.find(p => p.plan === 'single');
-      if (newest && newest.status !== 'pending') {
-        try { sessionStorage.removeItem('pending_checkout_id'); } catch { /* ignore */ }
-        if (!views.hidden) showView('photos');
-        setBanner(newest.status === 'review' ? 'Payment confirmed. A person will check your photo before it joins the game.' : 'Payment confirmed.', 'success');
-        history.replaceState(null, '', `${location.pathname}${location.hash}`);
-        return;
-      }
-      await new Promise(r => setTimeout(r, 1200));
-    }
-    setBanner("We haven't heard from Stripe about your payment yet. This can take a minute, so press Refresh in a moment.", 'info');
-  }
 }
 
 // Nothing shows for a moment, so that somebody with photos doesn't see the empty screen first.
