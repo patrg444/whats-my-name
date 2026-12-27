@@ -29,9 +29,5 @@
     "c43": {"gender":"m","names":[["Harold",20],["Arthur",15],["Theodore",10],["Walter",8],["Bernard",7],["Frederick",6],["Howard",6],["Victor",5],["Edgar",5],["Leonard",4],["Clarence",4],["Russell",4]]},
     "c44": {"gender":"m","names":[["Ivan",24],["Vladimir",14],["Alexei",9],["Sergei",9],["Nikolai",7],["Mikhail",6],["Andrei",4],["Pavel",4],["Viktor",4],["Dmitri",3],["Boris",3]]},
     "c46": {"gender":"m","names":[["Harold",15],["Frank",12],["Henry",10],["Clarence",8],["Earl",7],["Leonard",6],["Walter",6],["Arthur",5],["Clyde",5],["Roy",5],["Raymond",5],["Lloyd",4]]}
-  },
-  "general": {
-    "f": [["Karen",7],["Susan",7],["Barbara",7],["Patricia",6],["Dorothy",6],["Carol",5],["Margaret",5],["Betty",5],["Linda",4],["Helen",3],["Judith",2],["Sharon",2],["Debra",2],["Nancy",2],["Doris",2],["Shirley",2],["Evelyn",2],["Laura",1],["Joan",1],["Ruth",1],["Edna",1],["Rose",1],["Anna",1],["Judy",1]],
-    "m": [["David",10],["Michael",10],["Robert",9],["John",9],["James",6],["Richard",5],["William",3],["Paul",3],["Charles",2],["Thomas",2],["Daniel",2],["Joseph",2],["Harold",2],["Steven",1],["Kenneth",1],["Mark",1],["Christopher",1],["Arthur",1],["Walter",1],["Ivan",1],["Vladimir",1]]
   }
 }

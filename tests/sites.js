@@ -38,8 +38,10 @@ export const MODEL_ANSWER = { age: 41, top: [
   { name: 'Daniel', score: 20 }, { name: 'Michael', score: 15 }, { name: 'Claire', score: 14 }, { name: 'Ashley', score: 9 },
   { name: 'Osmira', score: 9 }, { name: 'James', score: 8 }, { name: 'Robert', score: 7 }, { name: 'William', score: 6 }
 ] };
-/** The names of MODEL_ANSWER that a man's photo keeps, as the game shows them. */
-export const MENS_NAMES = [['Daniel', 20], ['Michael', 15], ['James', 8], ['Robert', 7], ['William', 6]].map(([name, percent]) => ({ name, percent, count: null }));
+/** The names of MODEL_ANSWER that a man's photo keeps, as the game shows them while nobody has guessed. */
+export const MENS_NAMES = [['Daniel', 20], ['Michael', 15], ['James', 8], ['Robert', 7], ['William', 6]].map(([name, percent]) => ({ name, percent, count: 0 }));
+/** Real guesses as the server hands them to the scores: { Kevin: 3, Daniel: 2 } becomes the list of names with their counts, the most guessed first. */
+export const guessed = counts => Object.entries(counts).map(([name, count]) => ({ name, count })).sort((one, two) => two.count - one.count || one.name.localeCompare(two.name));
 /** A made-up name model that notes what it is sent. `answer` can be changed, and `null` stands for no answer. */
 export function madeUpModel() {
   const model = {

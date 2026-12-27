@@ -228,7 +228,7 @@ both('removing a photo leaves nothing behind, also not the names that the model 
     assert.equal(await eventually(() => estimated().includes('Daniel')), true);
     const g = await guess(site, id, 1);
     assert.equal(g.status, 200);
-    assert.deepEqual([g.body.source, g.body.same, g.body.topGuessesSource], ['estimate', null, 'estimate']);
+    assert.deepEqual([g.body.source, g.body.same, g.body.score, g.body.topGuessesSource], ['estimate', 0, 0, 'estimate']);
     assert.deepEqual(g.body.topGuesses, MENS_NAMES);
     assert.equal('calibrated' in g.body, false);
     assert.equal(model.asked.length, 1);

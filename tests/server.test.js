@@ -7,15 +7,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { selectDailyDeck, utcPrevDay, utcToday } from '../src/daily.js';
-import { estimateGuess } from '../src/estimate.js';
+import saved from '../src/deck-estimates.json' with { type: 'json' };
+import { MODEL_GUESSES, estimateGuess } from '../src/estimate.js';
 import { madeUp } from '../src/people.js';
 import { whole } from '../src/score.js';
 import { startServer } from '../src/server.js';
 import worker from '../src/worker.js';
+import { guessed } from './sites.js';
 
 const NAMES = madeUp.people.flatMap(({ name, alsoRight }) => [name, ...alsoRight]);
 const [first] = madeUp.people;
 const player = number => number.toString(16).padStart(32, '0');
+/** A face that the name model has no scores for: only real guesses count for it, once there are enough of them. */
+const plain = { id: 'syn-no-model', cleared: true, name: 'Brelka', alsoRight: [], face: first.face, alt: first.alt, width: 800, height: 1000 };
+const PLAIN = { sample: true, people: [plain] };
 
 const served = (title, run, options) => test(title, async () => {
   const server = await startServer(options);
@@ -59,18 +64,20 @@ served('before a guess, nothing the server gives out holds a name, AI priors, or
   assert.deepEqual(Object.keys(JSON.parse(personRes.text).person), ['id', 'face', 'alt', 'width', 'height', 'community']);
 });
 
-served('a guess gets the name, a score that says where it comes from, the five likeliest names, and the photo credit', async server => {
+served("a guess gets the name, the name model's score with the real guesses added in, the five top names, and the photo credit", async server => {
   const lower = first.name.toLowerCase();
   const extra = first.credit ? { credit: first.credit } : {};
   const { minVotes } = server.settings;
+  const scores = (typed, counts) => estimateGuess({ person: first, guess: typed, real: guessed(counts) });
+  const answer = async (number, typed) => JSON.parse((await guess(server, { person: first.id, player: player(number), guess: typed })).text);
 
-  // Before enough players have guessed, the score and the list are an estimate: marked as one, and without counts.
-  const likely = estimateGuess({ person: first, guess: first.name });
+  // Nobody has guessed yet: the scores are the name model's, and no name has a count.
+  const likely = scores(first.name, {});
   assert.equal(likely.top.length, 5);
-  for (const { percent, count } of likely.top) assert.ok(Number.isInteger(percent) && percent >= 1 && percent <= 99 && count === null);
-  assert.deepEqual(likely.top.map(({ percent }) => percent), likely.top.map(({ percent }) => percent).sort((one, two) => two - one), 'the likeliest name comes first');
+  for (const { percent, count } of likely.top) assert.ok(Number.isInteger(percent) && percent >= 1 && percent <= 99 && count === 0);
+  assert.deepEqual(likely.top.map(({ percent }) => percent), likely.top.map(({ percent }) => percent).sort((one, two) => two - one), 'the highest score comes first');
 
-  const realTrial = JSON.parse((await guess(server, { person: first.id, player: player(1), guess: ` ${lower}` })).text);
+  const realTrial = await answer(1, ` ${lower}`);
   assert.deepEqual(realTrial, {
     guess: first.name,
     name: first.name,
@@ -79,15 +86,16 @@ served('a guess gets the name, a score that says where it comes from, the five l
     source: 'estimate',
     voters: 0,
     minVotes,
-    same: null,
+    same: 0,
     topGuesses: likely.top,
     topGuessesSource: 'estimate',
     ...extra
   });
-  assert.ok(Number.isInteger(realTrial.score) && realTrial.score >= 0 && realTrial.score <= likely.top[0].percent, 'the real name gets a share like any other name: 0 stands for less than one player in a hundred');
+  assert.ok(Number.isInteger(realTrial.score) && realTrial.score >= 0 && realTrial.score <= likely.top[0].percent, 'the real name gets a score like any other name: 0 stands for less than one in a hundred');
   assert.equal('calibrated' in realTrial, false);
 
-  const novelTrial = JSON.parse((await guess(server, { person: first.id, player: player(2), guess: 'osmira' })).text);
+  // The next player's scores have the first player's guess in them, and never their own.
+  const novelTrial = await answer(2, 'osmira');
   assert.deepEqual(novelTrial, {
     guess: 'Osmira',
     name: first.name,
@@ -96,49 +104,69 @@ served('a guess gets the name, a score that says where it comes from, the five l
     source: 'estimate',
     voters: 1,
     minVotes,
-    same: null,
-    topGuesses: likely.top,
+    same: 0,
+    topGuesses: scores('Osmira', { [first.name]: 1 }).top,
     topGuessesSource: 'estimate',
     ...extra
   });
   assert.equal('calibrated' in novelTrial, false);
 
-  for (let i = 3; i < minVotes + 1; i++) await guess(server, { person: first.id, player: player(i), guess: 'Osmira' });
-  const zeroShare = JSON.parse((await guess(server, { person: first.id, player: player(999), guess: `${first.name}x` })).text);
-  assert.equal(zeroShare.score, 0);
-  assert.equal(zeroShare.source, 'votes');
-  assert.equal(zeroShare.same, 0);
-  assert.equal(zeroShare.voters, minVotes);
-  assert.equal(zeroShare.topGuessesSource, 'votes');
-  assert.deepEqual(zeroShare.topGuesses, [
-    { name: 'Osmira', percent: whole(100 * (minVotes - 1) / minVotes), count: minVotes - 1 },
-    { name: first.name, percent: whole(100 / minVotes), count: 1 }
-  ]);
+  // 18 more players say Osmira. The next one sees 20 real guesses, 19 of them the same: 19 of 20 + 20, since the model counts as 20 guesses.
+  for (let number = 3; number <= 20; number++) await answer(number, 'Osmira');
+  const osmiraShare = await answer(998, 'Osmira');
+  assert.deepEqual([osmiraShare.source, osmiraShare.topGuessesSource, osmiraShare.voters, osmiraShare.same, osmiraShare.score], ['estimate', 'estimate', 20, 19, 47],
+    'the scores stay of one kind, however many have guessed: nothing switches at MIN_VOTES');
+  assert.deepEqual(osmiraShare.topGuesses[0], { name: 'Osmira', percent: 47, count: 19 });
+  assert.deepEqual(osmiraShare.topGuesses, scores('Osmira', { Osmira: 19, [first.name]: 1 }).top);
 
-  const osmiraShare = JSON.parse((await guess(server, { person: first.id, player: player(998), guess: 'Osmira' })).text);
-  assert.equal(osmiraShare.score, Math.round(100 * (minVotes - 1) / (minVotes + 1)));
-  assert.equal(osmiraShare.source, 'votes');
-  assert.equal(osmiraShare.same, minVotes - 1);
-  assert.equal(osmiraShare.voters, minVotes + 1);
+  // A name that nobody typed and that the model doesn't know gets nothing.
+  const zeroShare = await answer(999, `${first.name}x`);
+  assert.deepEqual([zeroShare.source, zeroShare.score, zeroShare.same, zeroShare.voters], ['estimate', 0, 0, 21]);
 
-  const communityReal = JSON.parse((await guess(server, { person: first.id, player: player(997), guess: first.name })).text);
-  assert.equal(communityReal.right, true);
-  assert.equal(communityReal.source, 'votes');
-  assert.equal(communityReal.same, 1);
-  assert.equal(communityReal.voters, minVotes + 2);
-  assert.equal(communityReal.score, whole(100 / (minVotes + 2)));
+  // The real name once more: one player said it before, so it gets at least that one guess of 22 + 20.
+  const communityReal = await answer(997, first.name);
+  assert.deepEqual([communityReal.right, communityReal.source, communityReal.same, communityReal.voters], [true, 'estimate', 1, 22]);
+  assert.equal(communityReal.score, scores(first.name, { Osmira: 20, [first.name]: 1, [`${first.name}x`]: 1 }).score);
+  assert.ok(communityReal.score >= Math.floor(100 / (MODEL_GUESSES + 22)));
+
+  // The score that a player was shown is the score that is kept.
+  const rows = server.votes.all();
+  assert.deepEqual(rows.map(row => row.score_source), rows.map(() => 'estimate'));
+  assert.deepEqual([rows[0].score, rows[1].score, rows.at(-3).score, rows.at(-2).score, rows.at(-1).score], [likely.score, 0, 47, 0, communityReal.score]);
 }, { env: { MIN_VOTES: '20' } });
 
-served('default MIN_VOTES = 1 scores from the second guess onward with real percentages and topGuesses', async server => {
+served("a face without scores from the name model shows nothing before MIN_VOTES players have guessed, and then only their guesses", async server => {
+  const { minVotes } = server.settings;
+  const answer = async (number, typed) => JSON.parse((await guess(server, { person: plain.id, player: player(number), guess: typed })).text);
+
+  const early = await answer(1, 'brelka');
+  assert.deepEqual(early, { guess: 'Brelka', name: 'Brelka', right: true, score: null, source: 'unavailable', voters: 0, minVotes, same: null, topGuesses: [], topGuessesSource: 'unavailable' });
+  for (let number = 2; number <= minVotes; number++) assert.equal((await answer(number, 'Osmira')).source, 'unavailable');
+
+  const zeroShare = await answer(999, 'Brelkax');
+  assert.deepEqual([zeroShare.score, zeroShare.source, zeroShare.same, zeroShare.voters, zeroShare.topGuessesSource], [0, 'votes', 0, minVotes, 'votes']);
+  assert.deepEqual(zeroShare.topGuesses, [
+    { name: 'Osmira', percent: whole(100 * (minVotes - 1) / minVotes), count: minVotes - 1 },
+    { name: 'Brelka', percent: whole(100 / minVotes), count: 1 }
+  ]);
+
+  const osmiraShare = await answer(998, 'Osmira');
+  assert.deepEqual([osmiraShare.score, osmiraShare.source, osmiraShare.same, osmiraShare.voters], [Math.round(100 * (minVotes - 1) / (minVotes + 1)), 'votes', minVotes - 1, minVotes + 1]);
+
+  const communityReal = await answer(997, 'Brelka');
+  assert.deepEqual([communityReal.right, communityReal.source, communityReal.same, communityReal.voters, communityReal.score], [true, 'votes', 1, minVotes + 2, whole(100 / (minVotes + 2))]);
+}, { env: { MIN_VOTES: '20' }, deck: PLAIN });
+
+served('default MIN_VOTES = 1 scores a face without scores from the name model from the second guess onward, with real percentages and topGuesses', async server => {
   assert.equal(server.settings.minVotes, 1);
-  const firstGuess = JSON.parse((await guess(server, { person: first.id, player: player(1), guess: 'Osmira' })).text);
+  const firstGuess = JSON.parse((await guess(server, { person: plain.id, player: player(1), guess: 'Osmira' })).text);
   assert.equal(firstGuess.source, 'unavailable');
   assert.equal(firstGuess.score, null);
   assert.equal(firstGuess.voters, 0);
   assert.equal(firstGuess.minVotes, 1);
   assert.deepEqual(firstGuess.topGuesses, []);
 
-  const secondGuess = JSON.parse((await guess(server, { person: first.id, player: player(2), guess: 'Osmira' })).text);
+  const secondGuess = JSON.parse((await guess(server, { person: plain.id, player: player(2), guess: 'Osmira' })).text);
   assert.equal(secondGuess.source, 'votes');
   assert.equal(secondGuess.score, 100);
   assert.equal(secondGuess.same, 1);
@@ -146,10 +174,10 @@ served('default MIN_VOTES = 1 scores from the second guess onward with real perc
   assert.equal(secondGuess.minVotes, 1);
   assert.equal(secondGuess.topGuessesSource, 'votes');
   assert.deepEqual(secondGuess.topGuesses, [{ name: 'Osmira', percent: 100, count: 1 }]);
-});
+}, { deck: PLAIN });
 
-served('POST /api/guess returns top 5 community guesses ranked by count DESC, name ASC when >= 6 distinct names exist', async server => {
-  const person = madeUp.people[1];
+served('POST /api/guess returns top 5 community guesses ranked by count DESC, name ASC when >= 6 distinct names exist, for a face without scores from the name model', async server => {
+  const person = plain;
   const seeded = [
     ...Array(4).fill('Mark'),
     ...Array(3).fill('Zara'),
@@ -173,16 +201,47 @@ served('POST /api/guess returns top 5 community guesses ranked by count DESC, na
     { name: 'Liam', percent: whole(100 * 2 / 15), count: 2 },
     { name: 'Lucas', percent: whole(100 * 2 / 15), count: 2 }
   ]);
-}, { env: { MIN_VOTES: '5' } });
+}, { env: { MIN_VOTES: '5' }, deck: PLAIN });
+
+served("for a face with scores from the name model, real guesses come on top of them: each name with the number of players who guessed it", async server => {
+  const person = madeUp.people[1], names = saved.faces[person.id].names;
+  const [top, topShare] = names[0], [sixth, sixthShare] = names[5];
+  // Four players say the model's sixth name, three its first, and one a name that it doesn't have
+  const seeded = [...Array(4).fill(sixth), ...Array(3).fill(top), 'Osmira'];
+  for (let i = 0; i < seeded.length; i++) assert.equal((await guess(server, { person: person.id, player: player(100 + i), guess: seeded[i] })).status, 200);
+
+  const reply = JSON.parse((await guess(server, { person: person.id, player: player(999), guess: sixth.toLowerCase() })).text);
+  const lifted = Math.floor((MODEL_GUESSES * sixthShare + 100 * 4) / (MODEL_GUESSES + 8));
+  assert.deepEqual([reply.source, reply.topGuessesSource, reply.voters, reply.same, reply.score], ['estimate', 'estimate', 8, 4, lifted]);
+  assert.ok(lifted > sixthShare, `${sixthShare} became ${lifted}`);
+  assert.deepEqual(reply.topGuesses, estimateGuess({ person, guess: sixth, real: guessed({ [sixth]: 4, [top]: 3, Osmira: 1 }) }).top);
+  assert.deepEqual(reply.topGuesses.find(({ name }) => name === sixth), { name: sixth, percent: lifted, count: 4 }, 'the score in the list is the score of whoever types that name');
+  assert.deepEqual(reply.topGuesses.find(({ name }) => name === top), { name: top, percent: Math.floor((MODEL_GUESSES * topShare + 100 * 3) / (MODEL_GUESSES + 8)), count: 3 });
+  assert.ok(reply.topGuesses.filter(({ count }) => count === 0).length >= 1, "names that only the model gave stay in the list, without a count");
+  assert.ok(reply.topGuesses.reduce((total, { percent }) => total + percent, 0) <= 100);
+});
 
 served('guesses that arrive at the same moment are each scored on the votes before them, and saved once', async server => {
   const { minVotes } = server.settings, count = minVotes * 3;
-  await Promise.all(Array.from({ length: count }, (_, i) => guess(server, { person: first.id, player: player(i), guess: 'Osmira' })));
-  await Promise.all(Array.from({ length: 10 }, () => guess(server, { person: first.id, player: player(5000), guess: 'Osmira' })));
+  await Promise.all(Array.from({ length: count }, (_, i) => guess(server, { person: plain.id, player: player(i), guess: 'Osmira' })));
+  await Promise.all(Array.from({ length: 10 }, () => guess(server, { person: plain.id, player: player(5000), guess: 'Osmira' })));
   const rows = server.votes.all();
   assert.deepEqual(rows.map(row => row.number), Array.from({ length: count + 10 }, (_, i) => i + 1));
   assert.deepEqual(rows.slice(0, count).map(row => row.score), Array.from({ length: count }, (_, i) => i < minVotes ? null : 100));
   assert.deepEqual(rows.slice(0, count).map(row => row.score_source), Array.from({ length: count }, (_, i) => i < minVotes ? 'unavailable' : 'votes'));
+  assert.equal(rows.filter(row => row.vote).length, count + 1, 'ten guesses at once by one player are one vote');
+}, { deck: PLAIN });
+
+served("guesses that arrive at the same moment for a face with scores from the name model each get the score of that moment, and that score is saved", async server => {
+  const count = 6;
+  await Promise.all(Array.from({ length: count }, (_, i) => guess(server, { person: first.id, player: player(i), guess: 'Osmira' })));
+  await Promise.all(Array.from({ length: 10 }, () => guess(server, { person: first.id, player: player(5000), guess: 'Osmira' })));
+  const rows = server.votes.all();
+  assert.deepEqual(rows.map(row => row.number), Array.from({ length: count + 10 }, (_, i) => i + 1));
+  // Osmira is no name of the model's, so its score is what the players before made of it: i of i + 20
+  assert.deepEqual(rows.slice(0, count).map(row => row.score), Array.from({ length: count }, (_, i) => Math.floor(100 * i / (MODEL_GUESSES + i))));
+  assert.deepEqual(rows.slice(count).map(row => row.score), Array(10).fill(Math.floor(100 * count / (MODEL_GUESSES + count))), "a player's own guesses never count for their own score");
+  assert.deepEqual(rows.map(row => row.score_source), rows.map(() => 'estimate'));
   assert.equal(rows.filter(row => row.vote).length, count + 1, 'ten guesses at once by one player are one vote');
 });
 
@@ -314,15 +373,20 @@ served('somebody who is not cleared is not in the game, and cannot be guessed at
 }, { deck: { sample: true, people: [first, hidden, maybe] } });
 
 served('the settings reach the game', async server => {
-  await guess(server, { person: first.id, player: player(1), guess: 'Osmíra' });
-  await guess(server, { person: first.id, player: player(2), guess: 'Osmira' });
-  assert.equal(JSON.parse((await guess(server, { person: first.id, player: player(3), guess: 'Osmira' })).text).score, 50);
-}, { env: { MIN_VOTES: '2', GROUP_ACCENTS: 'no' } });
+  for (const { id } of [plain, first]) {
+    await guess(server, { person: id, player: player(1), guess: 'Osmíra' });
+    await guess(server, { person: id, player: player(2), guess: 'Osmira' });
+  }
+  // Without its accent Osmira is another name here, so one of the two players before said the same
+  assert.equal(JSON.parse((await guess(server, { person: plain.id, player: player(3), guess: 'Osmira' })).text).score, 50);
+  const scored = JSON.parse((await guess(server, { person: first.id, player: player(3), guess: 'Osmira' })).text);
+  assert.deepEqual([scored.minVotes, scored.voters, scored.same, scored.score], [2, 2, 1, Math.floor(100 / (MODEL_GUESSES + 2))], 'also where the real guesses are added to the scores of the name model');
+}, { env: { MIN_VOTES: '2', GROUP_ACCENTS: 'no' }, deck: { sample: true, people: [first, plain] } });
 
 served('guesses made as a test are never votes', async server => {
   for (let i = 0; i < 3; i++) {
     const res = JSON.parse((await guess(server, { person: first.id, player: player(i), guess: 'Osmira' })).text);
-    assert.deepEqual([res.source, res.voters, res.same], ['estimate', 0, null], 'only an estimate, since nobody has voted');
+    assert.deepEqual([res.source, res.voters, res.same, res.score], ['estimate', 0, 0, 0], "only the name model's scores, since nobody has voted");
   }
   assert.deepEqual(server.votes.all().map(row => row.vote), [0, 0, 0]);
 }, { env: { MIN_VOTES: '1', GUESSES_BY: 'test' } });
@@ -464,7 +528,31 @@ served('POST /api/daily/complete and GET /api/daily/stats enforce idempotency, U
   assert.equal(anon.metricPoolCount, 2);
   assert.equal(anon.run, null);
   assert.ok(anon.buckets.every(b => b.isPlayer === false));
-}, { env: { MIN_VOTES: '3' } });
+}, { env: { MIN_VOTES: '3' }, deck: { ...madeUp, people: madeUp.people.map(({ gender, ...face }) => face) } });   // faces that the name model has no scores for
+
+served('a finished round averages the scores that the player was shown, also where only the name model has scored a face', async server => {
+  const date = utcToday();
+  const [one, two] = selectDailyDeck({ people: madeUp.people, date, mode: 'daily', size: 8 });
+  const [[likeliest, share]] = saved.faces[one.id].names;
+  const score = async (who, person, typed) => JSON.parse((await guess(server, { person: person.id, player: player(who), guess: typed })).text).score;
+  const complete = async who => JSON.parse((await ask(server, '/api/daily/complete', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ date, mode: 'daily', player: player(who) })
+  })).text);
+
+  // The first player of the day: the model's likeliest name for one face, and a name that nobody has for another
+  assert.equal(await score(1, one, likeliest), share);
+  assert.equal(await score(1, two, 'Osmira'), 0);
+  const c1 = await complete(1);
+  assert.deepEqual([c1.run.guessedCount, c1.run.voteScoredCount, c1.run.avgVoteShare, c1.metric], [2, 2, Math.round(share / 2), 'matches'], 'both guesses have a score, and the average is of the scores that the player saw');
+
+  // The second player says the same name for the first face: the first player's guess has lifted it
+  const lifted = Math.floor((MODEL_GUESSES * share + 100) / (MODEL_GUESSES + 1));
+  assert.equal(await score(2, one, likeliest), lifted);
+  const c2 = await complete(2);
+  assert.deepEqual([c2.run.guessedCount, c2.run.voteScoredCount, c2.run.avgVoteShare], [1, 1, lifted]);
+  assert.deepEqual([c2.metric, c2.totalPlayers, c2.metricPoolCount, c2.aheadPercent], ['vote_share', 2, 2, 100], 'the two are compared by their average scores');
+  assert.equal((await complete(1)).run.avgVoteShare, Math.round(share / 2), 'a finished round keeps its average, whatever is guessed afterwards');
+});
 
 served('GET /api/people?mode=daily places up to 2 active priority/community portraits first and POST /api/daily/complete scores ids including mid-round deletions', async server => {
   const date = utcToday();

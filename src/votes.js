@@ -7,7 +7,7 @@ import { buildDailyStatsResponse } from './daily.js';
 import { ML_CONSENT_VERSION, sha256Hex, summarizeProfileEvaluation, summarizeTopGuesses } from './evaluation.js';
 import { ACTIVE_PASS, END_PASS, PASS_SETUP, START_PASS } from './passes.js';
 import { ML_TOMBSTONE_SETUP, REVIEW_SETUP, initMlTombstones, reviewStore } from './review.js';
-import { score } from './score.js';
+import { SCORED, score } from './score.js';
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS guesses (
@@ -206,12 +206,17 @@ export function openVotes(file = ':memory:') {
   return {
     ...reviewStore({ all: runAll, transaction, erased: emptyLog }),
 
-    take({ person, player, by, typed, groupAccents, minVotes }) {
+    /**
+     * Saves one guess and says how it scores against the guesses of the other players. `shown` may give the score
+     * that the player is shown in place of that, for a face that has scores from the name model: the row keeps the
+     * score that was shown, so that a finished round averages what the player saw.
+     */
+    take({ person, player, by, typed, groupAccents, minVotes, shown = null }) {
       const exact = exactKey(typed), loose = looseKey(typed);
       db.exec('BEGIN IMMEDIATE');
       try {
         const { voters, same } = groupAccents ? tally.loose.get(loose, person.id, player) : tally.exact.get(exact, person.id, player);
-        const result = score({ person, guess: typed, voters, same, minVotes, groupAccents });
+        const result = { ...score({ person, guess: typed, voters, same, minVotes, groupAccents }), ...shown?.() };
         const isSelf = Boolean(person.ownerToken && person.ownerToken === player);
         const vote = by === 'player' && !isSelf && !voted.get(person.id, player);
         add.run(new Date().toISOString(), person.id, player, by, typed, exact, loose, Number(vote), Number(result.right), result.score, result.source);
@@ -503,7 +508,7 @@ export function openVotes(file = ':memory:') {
             if (!g) continue;
             guessedCount += 1;
             if (g.is_right === 1) rightCount += 1;
-            if (g.score_source === 'votes' && g.score !== null && Number.isFinite(Number(g.score))) {
+            if (SCORED.has(g.score_source) && g.score !== null && Number.isFinite(Number(g.score))) {
               voteScoredCount += 1;
               voteScoreSum += Number(g.score);
             }

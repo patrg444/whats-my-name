@@ -7,7 +7,7 @@ import { ML_CONSENT_VERSION, sha256Hex, summarizeProfileEvaluation, summarizeTop
 import { ACTIVE_PASS, END_PASS, PASS_SETUP, START_PASS } from './passes.js';
 import { madeUp } from './people.js';
 import { ML_TOMBSTONE_SETUP, REVIEW_SETUP, initMlTombstones, reviewStore } from './review.js';
-import { score } from './score.js';
+import { SCORED, score } from './score.js';
 import { readSettings } from './settings.js';
 
 const SECURITY_HEADERS = {
@@ -114,7 +114,8 @@ export function openDurableVotes(storage) {
   return {
     ...reviewStore({ all: runAll, transaction: work => storage.transactionSync(work) }),
 
-    take({ person, player, by, typed, groupAccents, minVotes }) {
+    /** As in src/votes.js: `shown` may give the score the player is shown, and the row keeps that one. */
+    take({ person, player, by, typed, groupAccents, minVotes, shown = null }) {
       const exact = exactKey(typed), loose = looseKey(typed);
       return storage.transactionSync(() => {
         const col = groupAccents ? 'loose' : 'exact';
@@ -125,7 +126,7 @@ export function openDurableVotes(storage) {
           key, person.id, player
         ).toArray();
         const voters = Number(row?.voters ?? 0), same = Number(row?.same ?? 0);
-        const result = score({ person, guess: typed, voters, same, minVotes, groupAccents });
+        const result = { ...score({ person, guess: typed, voters, same, minVotes, groupAccents }), ...shown?.() };
         const alreadyVoted = storage.sql.exec(
           'SELECT 1 AS yes FROM guesses WHERE vote = 1 AND person = ? AND player = ? LIMIT 1',
           person.id, player
@@ -505,7 +506,7 @@ export function openDurableVotes(storage) {
             const g = rows[0];
             guessedCount += 1;
             if (Number(g.is_right) === 1) rightCount += 1;
-            if (g.score_source === 'votes' && g.score !== null && g.score !== undefined && Number.isFinite(Number(g.score))) {
+            if (SCORED.has(g.score_source) && g.score !== null && g.score !== undefined && Number.isFinite(Number(g.score))) {
               voteScoredCount += 1;
               voteScoreSum += Number(g.score);
             }

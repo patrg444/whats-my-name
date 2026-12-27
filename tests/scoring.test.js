@@ -558,6 +558,17 @@ test('Cloudflare DO openDurableVotes matches openVotes behavior across guesses, 
       assert.equal(doRun.run.guessedCount, 2);
       assert.equal(doRun.run.voteScoredCount, 1);
 
+      // A score that the player was shown in place of the share of votes is the one that is kept, and a finished round averages it: the same in both stores
+      for (const votes of [nodeVotes, doVotes]) {
+        const shown = votes.take({ person: p1, player: player(2), by: 'player', typed: 'Mark', groupAccents: true, minVotes: 3, shown: () => ({ score: 17, source: 'estimate', same: 4, top: [{ name: 'Mark', percent: 17, count: 4 }] }) });
+        assert.deepEqual([shown.score, shown.source, shown.same, shown.voters, shown.minVotes, shown.top], [17, 'estimate', 4, 11, 3, [{ name: 'Mark', percent: 17, count: 4 }]]);
+        const nothing = votes.take({ person: p2, player: player(2), by: 'player', typed: 'Osmira', groupAccents: true, minVotes: 3, shown: () => null });
+        assert.deepEqual([nothing.score, nothing.source, nothing.voters], [null, 'unavailable', 1], 'nothing else to show: the votes decide, and here they are too few');
+        assert.deepEqual(votes.all().filter(row => row.player === player(2)).map(row => [row.score, row.score_source, row.vote]), [[17, 'estimate', 1], [null, 'unavailable', 1]]);
+        const { run } = votes.completeDailyRun({ date, mode: 'daily', player: player(2), dailyIds });
+        assert.deepEqual([run.guessedCount, run.voteScoredCount, run.avgVoteShare], [2, 1, 17], 'the shown score counts for the round, the guess without a score does not');
+      }
+
       const fakeJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new Array(64).fill(1)]);
       doVotes.createProfileDraft({ id: 'u_0000000000000001', ownerToken: player(9), name: 'FreeOne', alsoRight: [], plan: 'free', imageBytes: fakeJpeg, status: 'active' });
       doVotes.createProfileDraft({ id: 'u_0000000000000002', ownerToken: player(9), name: 'PaidOne', alsoRight: [], plan: 'single', imageBytes: fakeJpeg, status: 'active' });

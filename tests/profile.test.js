@@ -144,7 +144,7 @@ test('draft -> signed Stripe webhook payment -> approval -> priority live rotati
     assert.equal(photoRes.headers['content-type'], 'image/jpeg');
     assert.deepEqual(photoRes.buffer, SAMPLE_JPEG);
 
-    // 5. Without Workers AI bound locally (ai = null), guesses get the usual names for the owner's answer, marked as an estimate, while preserving votes
+    // 5. Without Workers AI bound locally (ai = null), a submitted photo has no scores from the name model, and no names that are only usual: below MIN_VOTES (20 here) a guess gets no score, and every vote is kept
     for (const [idx, [player, typed, expectRight]] of [[STRANGER_1, 'Daniel', false], [STRANGER_2, 'Daniel', false], [STRANGER_3, 'Pat', true]].entries()) {
       const g = await ask(server, '/api/guess', {
         method: 'POST',
@@ -154,11 +154,8 @@ test('draft -> signed Stripe webhook payment -> approval -> priority live rotati
       assert.equal(g.status, 200);
       const body = JSON.parse(g.text);
       assert.equal(body.right, expectRight, typed);
-      assert.equal(body.source, 'estimate', typed);
-      assert.ok(Number.isInteger(body.score) && body.score >= 0 && body.score <= 99, typed);
-      assert.deepEqual([body.topGuessesSource, body.topGuesses.length, body.topGuesses.every(({ count }) => count === null)], ['estimate', 5, true], typed);
+      assert.deepEqual([body.source, body.topGuessesSource, body.score, body.same, body.topGuesses], ['unavailable', 'unavailable', null, null, []], typed);
       assert.equal(body.voters, idx, typed);
-      assert.equal(body.same, null, typed);
     }
 
     // 6. Owner fetches their live Name-Evaluation Dashboard

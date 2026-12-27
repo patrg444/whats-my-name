@@ -76,29 +76,15 @@ export function usableNames(answer, gender) {
   return kept.map(({ name, share }) => ({ name, share: Math.floor(share * 100 / total) })).filter(({ share }) => share >= 1);
 }
 
-/** What the model gave on average for the faces of one gender: where a submitted photo starts until the model has looked at it. */
-function usualNames(lists) {
-  const sums = new Map();
-  for (const names of lists) {
-    for (const { name, share } of names) sums.set(looseKey(name), { name, share: (sums.get(looseKey(name))?.share ?? 0) + share });
-  }
-  return [...sums.values()]
-    .map(({ name, share }) => ({ name, share: Math.floor(share / lists.length) }))
-    .filter(({ share }) => share >= 1)
-    .sort((one, two) => two.share - one.share);
-}
-
 /**
  * Everything that is saved ahead of time: the names for every face of the deck that has a gender and an answer from
- * the name model, and the two general lists. `answers` holds what the model gave for each face, by its id.
+ * the name model. `answers` holds what the model gave for each face, by its id.
  */
 export function listsToSave(people, answers) {
-  const faces = {}, lists = { f: [], m: [] }, pairs = names => names.map(({ name, share }) => [name, share]);
+  const faces = {};
   for (const { id, gender } of people) {
     if ((gender !== 'f' && gender !== 'm') || !Array.isArray(answers?.[id])) continue;
-    const names = usableNames(answers[id], gender);
-    faces[id] = { gender, names: pairs(names) };
-    lists[gender].push(names);
+    faces[id] = { gender, names: usableNames(answers[id], gender).map(({ name, share }) => [name, share]) };
   }
-  return { faces, general: { f: pairs(usualNames(lists.f)), m: pairs(usualNames(lists.m)) } };
+  return { faces };
 }

@@ -10,7 +10,7 @@ import {
   utcToday
 } from './daily.js';
 import { ensureProfileAiPriors } from './ai.js';
-import { estimateGuess, photoNames } from './estimate.js';
+import { estimateGuess, hasScores, photoNames } from './estimate.js';
 import { ML_CONSENT_VERSION } from './evaluation.js';
 import { REASONS } from './review.js';
 import { whole } from './score.js';
@@ -99,6 +99,10 @@ export function createApp({
   const monthlyOffered = Boolean(stripeMonthlyUrl && stripePortalUrl);
   const basePeople = all.filter(({ cleared }) => cleared === true);
   const fullPool = () => [...(votes.activeProfiles?.() ?? []), ...basePeople];
+
+  /** Every name that players really guessed for a face, with how many guessed it. `player` is left out: nobody's own guess scores for them. */
+  const ALL_NAMES = 1_000_000, NO_PLAYER = '';
+  const realGuesses = (personId, player) => votes.topGuesses?.({ personId, player, groupAccents, limit: ALL_NAMES }) ?? [];
 
   /** An owner's key or the review key, sent in a header so that it stays out of addresses and logs. */
   const keyOf = request => (request.headers.get('Authorization') ?? '').replace(/^Bearer /, '');
@@ -246,30 +250,31 @@ export function createApp({
     )) || null;
     if (!person) return json({ error: 'Nobody by that id.' }, 404);
     if (person.community) askModel(person);                  // one more try if the first one brought nothing
-    const result = votes.take({ person, player, by: guessesBy, typed, groupAccents, minVotes });
-    const own = estimateGuess({ person, guess: typed }), estimate = own?.seen ? own : null;   // only names that were given for this very photo
-    let score = whole(result.score), source = result.source;
-    let topGuesses = [], topGuessesSource = 'unavailable';
-    if (result.source === 'votes') {
-      topGuesses = votes.topGuesses?.({ personId: person.id, player, groupAccents, limit: 5 }) ?? [];
-      topGuessesSource = 'votes';
-    } else if (estimate) {
-      score = estimate.score;
-      topGuesses = estimate.top;
-      source = topGuessesSource = 'estimate';
-    }
+    // A face that the name model has scores for shows those, with the real guesses of the other players added in, from
+    // the first guess on. The source is still called 'estimate'. Any other face shows real guesses only, once there are enough.
+    const result = votes.take({
+      person, player, by: guessesBy, typed, groupAccents, minVotes,
+      shown: () => {
+        const scores = hasScores(person) ? estimateGuess({ person, guess: typed, real: realGuesses(person.id, player), groupAccents }) : null;
+        return scores && { score: scores.score, source: 'estimate', same: scores.same, top: scores.top };
+      }
+    });
+    const { source } = result;
+    const topGuesses = source === 'estimate' ? result.top
+      : source === 'votes' ? votes.topGuesses?.({ personId: person.id, player, groupAccents, limit: 5 }) ?? []
+      : [];
 
     return json({
       guess: written(typed),
       name: person.name,
       right: result.right,
-      score,
+      score: whole(result.score),
       source,
       voters: result.voters,
       minVotes: result.minVotes,
-      same: result.source === 'votes' ? result.same : null,
+      same: result.same,
       topGuesses,
-      topGuessesSource,
+      topGuessesSource: source,
       ...(person.credit && { credit: person.credit })
     });
   }
@@ -348,16 +353,16 @@ export function createApp({
   }
 
   /**
-   * Until enough players have guessed a photo, its owner's results come with the estimate that players see for it:
-   * the share who would guess the owner's own name, and the most likely names. Only for a photo that is in the game
-   * and that the model has looked at, so that the results never say more than is known about that very photo.
+   * An owner's results come with the scores that players see for the photo: the score of the owner's own name, and the
+   * names with the highest scores. Only for a photo that is in the game and that the name model has looked at, so
+   * that the results never say more than is known about that very photo. Real guesses are in them, however many there are.
    */
   function withEstimates(profiles) {
-    const inGame = profiles.some(({ status, voters }) => status === 'active' && voters < minVotes) ? votes.activeProfiles?.() ?? [] : [];
+    const inGame = profiles.some(({ status }) => status === 'active') ? votes.activeProfiles?.() ?? [] : [];
     return profiles.map(profile => {
-      const person = profile.status === 'active' && profile.voters < minVotes ? inGame.find(({ id }) => id === profile.id) : null;
-      const estimate = person ? estimateGuess({ person, guess: person.name }) : null;
-      return { ...profile, minVotes, estimate: estimate?.seen ? { percent: estimate.score, topGuesses: estimate.top } : null };
+      const person = profile.status === 'active' ? inGame.find(({ id }) => id === profile.id) : null;
+      const scores = person && hasScores(person) ? estimateGuess({ person, guess: person.name, real: realGuesses(person.id, NO_PLAYER), groupAccents }) : null;
+      return { ...profile, minVotes, estimate: scores ? { percent: scores.score, topGuesses: scores.top } : null };
     });
   }
 

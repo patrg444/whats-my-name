@@ -65,7 +65,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     workerJs: readFileSync(new URL('src/worker.js', root), 'utf8'),
     gameJs: readFileSync(new URL('game.js', site), 'utf8')
   });
-  // The names a result shows until enough players have guessed: saved for every face, and only names of its own gender.
+  // The scores that a face starts with, before the real guesses are added: saved for every face, and only names of its own gender.
   const { FILE, modelAnswers, problems } = await import('./build-estimates.js');
   wrong.push(...problems({ people: madeUp.people, saved: JSON.parse(readFileSync(FILE, 'utf8')), answers: modelAnswers() }));
   if (look.length) console.log(`Worth a look:\n${look.map(line => `- ${line}`).join('\n')}\n`);

@@ -5,8 +5,8 @@ import { startServer } from '../src/server.js';
 import { openChrome } from './chrome.js';
 import { colours } from './measure.js';
 import { DatabaseSync } from 'node:sqlite';
-import { nameGender } from '../src/estimate.js';
-import { AGREED, MENS_NAMES, PORTAL, REVIEW_KEY, backends, bearer, eventually, madeUpModel, openSite, photo } from './sites.js';
+import { MODEL_GUESSES, estimateGuess } from '../src/estimate.js';
+import { AGREED, MENS_NAMES, MODEL_ANSWER, PORTAL, REVIEW_KEY, backends, bearer, eventually, guessed, madeUpModel, openSite, photo } from './sites.js';
 
 const OWNER = 'a'.repeat(32), SOMEBODY_ELSE = 'e'.repeat(32), PICTURE = photo('a picture ');
 const player = number => number.toString(16).padStart(32, '0');
@@ -226,31 +226,34 @@ both('a submitted photo goes to the name model once, after it is approved, and n
     assert.match(input.messages[0].content[1].text, /Each score is the percentage of strangers you expect to guess that name/);
     for (const secret of ['Zebulon', 'Zeb', his, OWNER, REVIEW_KEY]) assert.equal(text.includes(secret), false, `the model must not get ${secret}`);
 
-    // What players see: only the men's names of the answer, marked as an estimate, and never the woman's name in it.
-    for (let turn = 1; turn <= 3; turn++) {
-      const { body } = await guess(site, his, turn);
-      assert.deepEqual([body.source, body.topGuessesSource, body.same, body.score], ['estimate', 'estimate', null, 0]);
-      assert.deepEqual(body.topGuesses, MENS_NAMES);
+    // What players see: the men's names of the answer with their scores, never the woman's name in it, and the guesses before theirs added in.
+    const scores = (typed, counts) => estimateGuess({ person: { id: his, community: true, name: 'Zebulon', alsoRight: ['Zeb'], gender: 'm', aiPriors: { top: MODEL_ANSWER.top } }, guess: typed, real: guessed(counts) });
+    const opening = (await guess(site, his, 1)).body;
+    assert.deepEqual([opening.source, opening.topGuessesSource, opening.voters, opening.same, opening.score], ['estimate', 'estimate', 0, 0, 0]);
+    assert.deepEqual(opening.topGuesses, MENS_NAMES, "the first player sees the model's scores as they are");
+    for (let turn = 2; turn <= 3; turn++) {
+      const { body } = await guess(site, his, turn), before = turn - 1;
+      assert.deepEqual([body.source, body.topGuessesSource, body.voters, body.same, body.score], ['estimate', 'estimate', before, before, Math.floor(100 * before / (MODEL_GUESSES + before))]);
+      assert.deepEqual(body.topGuesses, scores('Osmira', { Osmira: before }).top);
+      assert.equal(body.topGuesses[0].name, 'Daniel');
     }
-    assert.equal((await guess(site, his, 4, 'Michael')).body.score, 15, 'a name in the list gets its share');
+    assert.equal((await guess(site, his, 4, 'Michael')).body.score, 13, "a name in the list: the model's 15 of 100, after three players who said something else");
     assert.equal((await guess(site, his, 5, 'Claire')).body.score, 0, "a woman's name gets nothing for a man, whatever the model said");
     assert.equal(model.asked.length, 1, 'guesses never ask the model again once it has answered');
     assert.equal(stored(unpaid), null, 'a photo that is not in the game has no estimate');
 
-    // The same answer for a woman's photo: the men's names in it are dropped, and common women's names fill the list.
+    // The same answer for a woman's photo: the men's names in it are dropped, and no name is added that the model didn't give for this photo.
     const hers = await sent(site, { gender: 'f' });
     await site.approve(hers);
     assert.equal(await eventually(() => stored(hers)?.top?.length > 0), true);
     assert.match(model.asked[1].input.messages[0].content[1].text, /^This is a portrait of a woman\. .* Choose only women's names, and ones that were common/);
-    const { topGuesses } = (await guess(site, hers)).body;
-    assert.deepEqual(topGuesses[0], { name: 'Claire', percent: 14, count: null });
-    assert.deepEqual([topGuesses.length, topGuesses.some(({ name }) => nameGender(name) === 'm')], [5, false], "no man's name for a woman");
-    assert.ok(topGuesses.every(({ percent }) => percent <= 14), 'a name the model did not give never ranks above one it gave');
+    assert.deepEqual((await guess(site, hers)).body.topGuesses, [{ name: 'Claire', percent: 14, count: 0 }], "no man's name for a woman");
 
-    // Its owner's results show the same estimate, until enough players have guessed.
+    // Its owner's results show the same scores, with every real guess in them, however many players have guessed.
     const { profiles } = await dashboard(site);
-    const mine = profiles.find(({ id: one }) => one === his);
-    assert.deepEqual([mine.minVotes > mine.voters, mine.estimate.topGuesses], [true, MENS_NAMES]);
+    const mine = profiles.find(({ id: one }) => one === his), all = scores('Zebulon', { Osmira: 3, Michael: 1, Claire: 1 });
+    assert.deepEqual([mine.voters, mine.estimate], [5, { percent: all.score, topGuesses: all.top }]);
+    assert.deepEqual([mine.estimate.percent, mine.estimate.topGuesses[0]], [0, { name: 'Michael', percent: 16, count: 1 }], "Michael: the model's 15 of 100 and one real guess, of 20 + 5");
     assert.equal(profiles.find(({ id: one }) => one === unpaid).estimate, null);
 
     // Removing the photo deletes the names that were estimated for it.
@@ -272,9 +275,9 @@ both('without an answer the model is asked once more and then never again, and t
     assert.equal((await site.approve(id)).status, 200, 'approving never fails because of the model');
     assert.equal(await eventually(() => model.asked.length === 1 && tries(id) === 1), true);
     const first = (await guess(site, id, 1)).body;
-    assert.deepEqual([first.source, first.topGuesses.length, first.topGuesses.some(({ name }) => nameGender(name) === 'f')], ['estimate', 5, false], 'the usual names for men, as an estimate');
+    assert.deepEqual([first.source, first.score, first.topGuesses], ['unavailable', null, []], 'no scores without an answer of the model, and no names that are only usual for men');
     assert.equal(await eventually(() => model.asked.length === 2 && tries(id) === 2), true, 'one more try with the next guess');
-    for (let turn = 2; turn <= 4; turn++) await guess(site, id, turn);
+    for (let turn = 2; turn <= 4; turn++) assert.equal((await guess(site, id, turn)).body.source, 'votes', 'real guesses count, as for every photo without scores');
     await new Promise(resolve => setTimeout(resolve, 30));
     assert.equal(model.asked.length, 2, 'and then never again');
     assert.equal((await dashboard(site)).profiles[0].estimate, null, "its owner's results don't show names that the model never gave");
@@ -292,10 +295,50 @@ both('a photo sent under the earlier wording never goes to the name model', asyn
     earlier.prepare('UPDATE photo_records SET consent_version = ? WHERE id = ?').run('2026-12-26', id);
     earlier.close();
     await site.approve(id);
-    for (let turn = 1; turn <= 3; turn++) assert.equal((await guess(site, id, turn)).body.source, 'estimate', 'it still gets the usual names, without the model');
+    const sources = [];
+    for (let turn = 1; turn <= 3; turn++) sources.push((await guess(site, id, turn)).body.source);
+    assert.deepEqual(sources, ['unavailable', 'votes', 'votes'], 'only real guesses count for it, without the model');
     await new Promise(resolve => setTimeout(resolve, 30));
     assert.equal(model.asked.length, 0);
     assert.equal(site.rows('SELECT ai_priors FROM profiles WHERE id = ?', id)[0].ai_priors, null);
+  } finally {
+    site.close();
+  }
+});
+
+both('a photo that waits for approval never reaches the name model, however often friends guess it', async backend => {
+  const model = madeUpModel();
+  const site = openSite(backend, { ai: model });
+  const stored = id => site.rows('SELECT ai_priors FROM profiles WHERE id = ?', id)[0]?.ai_priors ?? null;
+  try {
+    const id = await sent(site);
+    assert.deepEqual([(await dashboard(site)).profiles[0].status, (await site.call(`/api/person/${id}`)).body.unlisted], ['review', true], 'the friend link works before anybody has looked at the photo');
+    const sources = [];
+    for (let turn = 1; turn <= 12; turn++) {
+      const { status, body } = await guess(site, id, turn, turn % 2 ? 'Daniel' : 'Zeb');
+      assert.equal(status, 200);
+      sources.push(body.source);
+    }
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.deepEqual([model.asked.length, stored(id)], [0, null], 'twelve guesses by friends, and the photo went nowhere');
+    assert.deepEqual([...new Set(sources)], ['unavailable', 'votes'], 'friends see what friends guessed, and no scores of the model');
+    assert.equal((await dashboard(site)).profiles[0].estimate, null);
+
+    // A photo that is reported while it waits is paused: still nothing goes
+    const paused = await sent(site, { ownerToken: SOMEBODY_ELSE });
+    assert.equal((await guess(site, paused, 1)).status, 200);
+    assert.equal((await site.call('/api/report', { id: paused, player: player(88), reason: 'unclear' })).status, 200);
+    assert.equal((await guess(site, paused, 2)).status, 404, 'a reported photo that nobody has approved is no longer shown');
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.deepEqual([model.asked.length, stored(paused)], [0, null]);
+
+    // Once it is approved it goes, once, and what the friends guessed is in its scores
+    assert.equal((await site.approve(id)).status, 200);
+    assert.equal(await eventually(() => (stored(id) ?? '').includes('Daniel')), true);
+    assert.equal(model.asked.length, 1);
+    const next = (await guess(site, id, 13, 'Daniel')).body;
+    assert.deepEqual([next.source, next.voters, next.same, next.score], ['estimate', 12, 6, Math.floor((MODEL_GUESSES * 20 + 100 * 6) / (MODEL_GUESSES + 12))], "the model's 20 of 100 for Daniel and six of twelve friends");
+    assert.equal(model.asked.length, 1);
   } finally {
     site.close();
   }
@@ -576,9 +619,9 @@ test('reported and quarantined photos show a Reported chip and reason summary on
     liveChips: [...document.querySelectorAll('#live-list .review-card .status-chip')].map(el => el.textContent.trim()),
     liveReportText: document.querySelector('#live-list .review-card .review-report-box')?.innerText ?? ''
   }));
-  assert.deepEqual(reviewCards.waitingChips, ['Reported', 'Paused from friend link', 'Free']);
+  assert.deepEqual(reviewCards.waitingChips, ['Reported', 'Paused from friend link', 'Free', "Men's names"], 'with what its owner answered to woman or man');
   assert.ok(reviewCards.waitingReportText.includes("your face isn't clear enough to guess from (1)"), reviewCards.waitingReportText);
-  assert.deepEqual(reviewCards.liveChips, ['Reported', 'Free']);
+  assert.deepEqual(reviewCards.liveChips, ['Reported', 'Free', "Men's names"]);
   assert.ok(reviewCards.liveReportText.includes('it shows more than one person (1)'), reviewCards.liveReportText);
   await legible(page, 'reported cards');
 

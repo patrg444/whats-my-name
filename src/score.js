@@ -26,6 +26,9 @@ export function score({ person, guess, voters, same, minVotes }) {
   };
 }
 
+/** The sources of a saved score that count for a finished round: the guesses of other players, or the name model's scores with those guesses added in. */
+export const SCORED = new Set(['votes', 'estimate']);
+
 /** A share as a whole number: 0 only if nobody said it, 100 only if everybody did, or null when unavailable. */
 export const whole = share => share == null || !Number.isFinite(share)
   ? null

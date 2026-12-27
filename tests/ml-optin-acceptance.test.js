@@ -11,9 +11,9 @@ import { ML_CONSENT_VERSION, sha256Hex } from '../src/evaluation.js';
 import { openVotes } from '../src/votes.js';
 import { openDurableVotes } from '../src/worker.js';
 import { exportConsentedSnapshot } from '../tools/export-consented-calibration.js';
-import { estimateGuess } from '../src/estimate.js';
+import { MODEL_GUESSES, estimateGuess } from '../src/estimate.js';
 import { madeUp } from '../src/people.js';
-import { AGREED, MENS_NAMES, backends, eventually, madeUpModel, openSite, photo } from './sites.js';
+import { AGREED, MODEL_ANSWER, backends, eventually, guessed, madeUpModel, openSite, photo } from './sites.js';
 
 const ROOT = new URL('..', import.meta.url);
 
@@ -491,11 +491,11 @@ test('zero U+2014 em dashes across SPEC-designated site files and pure-JS sha256
   assert.equal(sha256Hex('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
 });
 
-both('below minVotes a result is an estimate, from minVotes on only votes count, and an approved photo goes to the name model once', async backend => {
+both('a face that the name model has scored shows its scores with the real guesses added in, however many have guessed, and an approved photo goes to the name model once', async backend => {
   const model = madeUpModel();
   const site = openSite(backend, { env: { MIN_VOTES: '20' }, ai: model });
   try {
-    // 1. A face of the deck below minVotes (0/20): the estimate that was saved ahead of time, marked as one, with no counts
+    // 1. A face of the deck that nobody has guessed yet: the scores that were saved for it ahead of time, and no name has a count
     const likely = estimateGuess({ person: madeUp.people.find(({ id }) => id === 'c01'), guess: 'Jonathan' });
     const curated0 = await site.call('/api/guess', { person: 'c01', player: hexToken('4'), guess: 'Jonathan' });
     assert.equal(curated0.status, 200);
@@ -507,7 +507,7 @@ both('below minVotes a result is an estimate, from minVotes on only votes count,
       source: 'estimate',
       voters: 0,
       minVotes: 20,
-      same: null,
+      same: 0,
       topGuesses: likely.top,
       topGuessesSource: 'estimate',
       ...(curated0.body.credit ? { credit: curated0.body.credit } : {})
@@ -525,7 +525,8 @@ both('below minVotes a result is an estimate, from minVotes on only votes count,
     assert.equal(model.asked.length, 1);
     for (const secret of ['Rowan', 'Zeb', draft.body.id, OWNER_A]) assert.equal(model.asked[0].text.includes(secret), false, `the model must not get ${secret}`);
 
-    // Collect 19 human guesses below minVotes=20: every response is the estimate, with the model's names of the owner's gender
+    // 19 players guess: each sees the model's names of the owner's gender, with the guesses before theirs added in
+    const upload = { id: draft.body.id, community: true, name: 'Rowan', alsoRight: [], gender: 'm', aiPriors: { top: MODEL_ANSWER.top } };
     const seededNames = [
       'Clara', 'Clara', 'Clara', 'Clara', 'Clara',
       'Liam', 'Liam', 'Liam', 'Liam',
@@ -535,40 +536,28 @@ both('below minVotes a result is an estimate, from minVotes on only votes count,
       'Sora',
       'Zara'
     ];
+    const before = {};
     for (let i = 0; i < seededNames.length; i++) {
-      const pToken = (i + 10).toString(16).padStart(32, '0');
-      const g = await site.call('/api/guess', { person: draft.body.id, player: pToken, guess: seededNames[i] });
+      const pToken = (i + 10).toString(16).padStart(32, '0'), typed = seededNames[i], same = before[typed] ?? 0;
+      const g = await site.call('/api/guess', { person: draft.body.id, player: pToken, guess: typed });
       assert.equal(g.status, 200);
-      assert.equal(g.body.source, 'estimate');
-      assert.ok(Number.isInteger(g.body.score) && g.body.score >= 0 && g.body.score <= 6, `${seededNames[i]} is not in the list, so it never gets more than the last name in it`);
-      assert.equal(g.body.same, null);
-      assert.equal(g.body.voters, i);
-      assert.equal(g.body.minVotes, 20);
-      assert.deepEqual(g.body.topGuesses, MENS_NAMES);
-      assert.equal(g.body.topGuessesSource, 'estimate');
+      assert.deepEqual([g.body.source, g.body.topGuessesSource, g.body.voters, g.body.minVotes], ['estimate', 'estimate', i, 20]);
+      assert.deepEqual([g.body.same, g.body.score], [same, Math.floor(100 * same / (MODEL_GUESSES + i))], `${typed} is none of the model's names for this photo, so its score is what the players before made of it`);
+      assert.deepEqual(g.body.topGuesses, estimateGuess({ person: upload, guess: typed, real: guessed(before) }).top);
       assert.equal('calibrated' in g.body, false);
+      before[typed] = same + 1;
     }
     assert.equal(model.asked.length, 1, 'the model is asked once');
 
-    // 20th distinct player vote (actually 21st request sees 20 prior votes -> minVotes=20 reached!)
+    // The 20th and the 21st player: nothing switches at MIN_VOTES. With 20 real guesses the players weigh as much as the model.
     const g20 = await site.call('/api/guess', { person: draft.body.id, player: hexToken('5'), guess: 'Sora' });
-    assert.equal(g20.status, 200);
-    assert.equal(g20.body.source, 'estimate', '20th voter saw 19 prior votes (< 20)');
+    assert.deepEqual([g20.status, g20.body.source, g20.body.voters, g20.body.same, g20.body.score], [200, 'estimate', 19, 1, 2]);
 
     const g21 = await site.call('/api/guess', { person: draft.body.id, player: hexToken('6'), guess: 'Clara' });
-    assert.equal(g21.status, 200);
-    assert.equal(g21.body.source, 'votes');
-    assert.equal(g21.body.voters, 20);
-    assert.equal(g21.body.same, 5);
-    assert.equal(g21.body.score, 25);
-    assert.equal(g21.body.topGuessesSource, 'votes');
-    assert.deepEqual(g21.body.topGuesses, [
-      { name: 'Clara', percent: 25, count: 5 },
-      { name: 'Liam', percent: 20, count: 4 },
-      { name: 'Miriam', percent: 15, count: 3 },
-      { name: 'Noah', percent: 15, count: 3 },
-      { name: 'Lucas', percent: 10, count: 2 }
-    ]);
+    assert.deepEqual([g21.status, g21.body.source, g21.body.topGuessesSource, g21.body.voters, g21.body.same, g21.body.score], [200, 'estimate', 'estimate', 20, 5, 12], 'five of 20 real guesses and nothing from the model: 500 / 40');
+    assert.deepEqual(g21.body.topGuesses, estimateGuess({ person: upload, guess: 'Clara', real: guessed({ ...before, Sora: 2 }) }).top);
+    assert.deepEqual(g21.body.topGuesses.find(({ name }) => name === 'Daniel'), { name: 'Daniel', percent: 10, count: 0 }, "the model's 20 for Daniel counts half by now");
+    assert.deepEqual(site.rows('SELECT score, score_source FROM guesses WHERE person = ? ORDER BY number DESC LIMIT 2', draft.body.id), [{ score: 12, score_source: 'estimate' }, { score: 2, score_source: 'estimate' }], 'the scores that were shown are the scores that are kept');
     assert.equal(model.asked.length, 1);
   } finally {
     site.close();

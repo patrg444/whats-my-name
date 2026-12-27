@@ -1,5 +1,6 @@
 // Calculates ahead of time which first names players are likely to guess for every face in the deck, with a percentage
-// for each, and saves them in src/deck-estimates.json. That file is what the game shows until enough players have guessed.
+// for each, and saves them in src/deck-estimates.json. Those are the scores a face starts with: the real guesses of the
+// players are added to them as they come in (src/estimate.js).
 // The names come from src/deck-model-names.json: what the name model gave for each face, asked once with
 // tools/ask-name-model.js. Run this whenever the deck or those answers change:
 //   node tools/build-estimates.js           saves the lists, then checks them
@@ -20,14 +21,14 @@ const SHOWN = 5;
 export const modelAnswers = () => JSON.parse(readFileSync(ANSWERS, 'utf8')).faces;
 
 /** The lists as they are written to the file: one face on each line, so that a change shows which face it is about. */
-export function fileText({ faces, general }) {
+export function fileText({ faces }) {
   const line = ([key, value]) => `    ${JSON.stringify(key)}: ${JSON.stringify(value)}`;
-  return `{\n  "faces": {\n${Object.entries(faces).map(line).join(',\n')}\n  },\n  "general": {\n${Object.entries(general).map(line).join(',\n')}\n  }\n}\n`;
+  return `{\n  "faces": {\n${Object.entries(faces).map(line).join(',\n')}\n  }\n}\n`;
 }
 
 /** Everything that is wrong with the saved lists, in plain sentences. People are named by their id only, so that no real name ends up in a log. */
 export function problems({ people, saved, answers }) {
-  const wrong = [], faces = saved?.faces ?? {}, general = saved?.general ?? {};
+  const wrong = [], faces = saved?.faces ?? {};
 
   for (const { id, name, gender } of people) {
     if (gender !== 'f' && gender !== 'm') {
@@ -50,13 +51,9 @@ export function problems({ people, saved, answers }) {
   const tooFew = (id, gender) => (Array.isArray(answers?.[id]) && usableNames(answers[id], gender).length < SHOWN
     ? ` The name model gave too few names that our lists know: ask again with node tools/ask-name-model.js ${id}, or add the right ones to src/everyday-names.js.`
     : '');
-  const lists = [
-    ...Object.entries(faces).map(([id, { gender, names }]) => [id, gender, names, tooFew(id, gender)]),
-    ...['f', 'm'].map(gender => [`the general list of ${WHOSE[gender]} names`, gender, general[gender], ''])
-  ];
-  for (const [where, gender, names, whatToDo] of lists) {
+  for (const [where, { gender, names }] of Object.entries(faces)) {
     if (!Array.isArray(names) || names.length < SHOWN) {
-      wrong.push(`${where}: fewer than five names are saved.${whatToDo}`);
+      wrong.push(`${where}: fewer than five names are saved.${tooFew(where, gender)}`);
       continue;
     }
     if (gender !== 'f' && gender !== 'm') continue;

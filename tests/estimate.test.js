@@ -1,25 +1,26 @@
-// The name estimate that a result shows until enough players have guessed: the lists that were calculated and saved
-// ahead of time for every face of the deck from what the name model gave, what a submitted photo gets, and the rules
-// that a face only ever gets names of its own gender and that the shares of one face never pass 100.
+// The scores that a result shows for a face: the lists that were calculated and saved ahead of time for every face of
+// the deck from what the name model gave, what a submitted photo gets, how the real guesses of the players are added
+// to them, and the rules that the model only ever gives a face names of its own gender and that the scores of one
+// face never pass 100.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { looseKey } from '../public/names.js';
 import { ensureProfileAiPriors, WORKERS_AI_MODELS } from '../src/ai.js';
-import { estimateGuess, photoNames } from '../src/estimate.js';
+import { MODEL_GUESSES, estimateGuess, hasScores, photoNames } from '../src/estimate.js';
 import { EVERYDAY } from '../src/everyday-names.js';
 import { everyday, fits, listsToSave, usableNames } from '../src/name-ranks.js';
 import { madeUp } from '../src/people.js';
 import { ANSWERS, FILE, fileText, modelAnswers, problems } from '../tools/build-estimates.js';
 import nameWorker from '../tools/name-model/worker.js';
-import { MENS_NAMES, MODEL_ANSWER, madeUpModel } from './sites.js';
+import { MENS_NAMES, MODEL_ANSWER, guessed, madeUpModel } from './sites.js';
 
 const people = madeUp.people, OTHER = { f: 'm', m: 'f' };
 const savedText = readFileSync(FILE, 'utf8'), saved = JSON.parse(savedText), answers = modelAnswers();
 const priors = JSON.parse(readFileSync(new URL('../src/ai-priors.json', import.meta.url), 'utf8'));
 const woman = people.find(({ gender }) => gender === 'f'), man = people.find(({ gender }) => gender === 'm');
 const sum = names => names.reduce((total, [, share]) => total + share, 0);
-const asShown = names => names.slice(0, 5).map(([name, percent]) => ({ name, percent, count: null }));
+const asShown = names => names.slice(0, 5).map(([name, percent]) => ({ name, percent, count: 0 }));
 
 test('names are saved for every face of the deck, and the check finds nothing wrong with them', () => {
   assert.deepEqual(problems({ people, saved, answers }), []);
@@ -43,9 +44,9 @@ test('no face of the deck is ever shown a name of the other gender, its shares n
       assert.ok(Number.isInteger(share) && share >= 1 && share <= 99, `${id}: ${name} has ${share}`);
     }
 
-    const { seen, score, top } = estimateGuess({ person, guess: 'Osmira' });
-    assert.deepEqual([seen, top.length, score], [true, 5, 0], `${id}: five names from this very face, and nothing for a name nobody has`);
-    assert.deepEqual(top, asShown(names), `${id}: the game shows what was saved`);
+    const { score, same, top } = estimateGuess({ person, guess: 'Osmira' });
+    assert.deepEqual([hasScores(person), top.length, score, same], [true, 5, 0, 0], `${id}: five names from this very face, and nothing for a name nobody has`);
+    assert.deepEqual(top, asShown(names), `${id}: while nobody has guessed, the game shows what was saved`);
     assert.deepEqual(top.map(({ percent }) => percent), top.map(({ percent }) => percent).sort((one, two) => two - one), `${id}: the likeliest first`);
     // Every saved name gets its own share when it is typed, also the ones below the five that are shown
     for (const [name, share] of names) assert.equal(estimateGuess({ person, guess: name }).score, share, `${id}: ${name}`);
@@ -83,7 +84,6 @@ test('the check notices a name of the other gender, shares above 100, a missing 
   // A man's name on top of a woman's list, with the percentage that was there
   assert.match(found(copy => { copy.faces[woman.id].names[0][0] = 'Michael'; }), new RegExp(`^${woman.id}: Michael is one of the men's names, and this is a woman\\.$`, 'm'));
   assert.match(found(copy => { copy.faces[man.id].names[2][0] = 'Claire'; }), new RegExp(`^${man.id}: Claire is one of the women's names, and this is a man\\.$`, 'm'));
-  assert.match(found(copy => { copy.general.m[0][0] = 'Susan'; }), /^the general list of men's names: Susan is one of the women's names, and this is a man\.$/m);
   // A name that our lists don't know, and one that both carry
   assert.match(found(copy => { copy.faces[man.id].names[0][0] = 'Osmira'; }), new RegExp(`^${man.id}: Osmira isn't on our lists as one of the men's names\\.$`, 'm'));
   assert.match(found(copy => { copy.faces[man.id].names[0][0] = 'Ashley'; }), new RegExp(`^${man.id}: Ashley isn't on our lists as one of the men's names\\.$`, 'm'));
@@ -135,11 +135,14 @@ test("what the model gave is kept only where it fits: no name of the other gende
   assert.deepEqual([fits('carol', 'f'), fits('carol', 'm'), fits('ryan', 'm'), fits('ryan', 'f'), fits('ashley', 'f'), fits('ashley', 'm')], [true, false, true, false, false, false]);
 });
 
-test('a face without saved names, or without the answer whose names fit it, gets no estimate', () => {
+test('a face without saved names, or without the answer whose names fit it, has no scores from the model', () => {
   assert.equal(estimateGuess({ person: { ...man, id: 'c99' }, guess: 'Michael' }), null, 'a face that nothing was saved for');
   assert.equal(estimateGuess({ person: { ...man, gender: null }, guess: 'Michael' }), null);
   assert.equal(estimateGuess({ person: { ...man, gender: 'f' }, guess: 'Michael' }), null, 'the saved names are for the other gender');
   assert.equal(estimateGuess({ person: { ...man, gender: 'x' }, guess: 'Michael' }), null);
+  assert.equal(estimateGuess({ person: { ...man, id: 'c99' }, guess: 'Michael', real: guessed({ Michael: 30 }) }), null, 'real guesses alone are not scores of the model');
+  assert.deepEqual([hasScores(man), hasScores({ ...man, id: 'c99' }), hasScores({ ...man, gender: null }), hasScores(null)], [true, false, false, false]);
+  assert.equal('general' in saved, false, 'no names are saved that were not given for one face');
 });
 
 test('a submitted photo gets the names of the gender its owner chose, and none before that is known', () => {
@@ -147,31 +150,72 @@ test('a submitted photo gets the names of the gender its owner chose, and none b
 
   // The model answered with men's names, a woman's, one that both carry and one that nobody has
   const asMan = estimateGuess({ person: upload('m', MODEL_ANSWER.top), guess: 'Michael' });
-  assert.deepEqual([asMan.seen, asMan.score, asMan.top], [true, 15, MENS_NAMES]);
+  assert.deepEqual(asMan, { score: 15, same: 0, top: MENS_NAMES });
   assert.deepEqual(['Claire', 'Ashley', 'Osmira', 'Rowan'].map(guess => estimateGuess({ person: upload('m', MODEL_ANSWER.top), guess }).score), [0, 0, 0, 0],
     "a woman's name gets nothing for a man, also when the model gave it, and so do the names that were left out");
   assert.deepEqual(photoNames(upload('m', MODEL_ANSWER.top)).map(({ name }) => name), ['Daniel', 'Michael', 'James', 'Robert', 'William']);
 
-  // The same answer for a woman: only the woman's name is kept, and usual women's names fill the list up without ranking above it
-  const asWoman = estimateGuess({ person: upload('f', MODEL_ANSWER.top), guess: 'Daniel' });
-  assert.deepEqual([asWoman.seen, asWoman.score, asWoman.top[0]], [true, 0, { name: 'Claire', percent: 14, count: null }]);
-  assert.equal(asWoman.top.length, 5);
-  assert.ok(asWoman.top.reduce((total, { percent }) => total + percent, 0) <= 100);
-  for (const { name, percent } of asWoman.top) {
-    assert.equal(fits(looseKey(name), 'm'), false, `${name} is shown to a woman`);
-    assert.ok(percent <= 14 && percent >= 1, `${name} has ${percent}`);
-  }
+  // The same answer for a woman: only the woman's name is kept, and no name is added that the model did not give for this photo
+  assert.deepEqual(estimateGuess({ person: upload('f', MODEL_ANSWER.top), guess: 'Daniel' }), { score: 0, same: 0, top: [{ name: 'Claire', percent: 14, count: 0 }] });
 
-  // Before the model has answered, and when it only gave names that can't be shown: what is usual for the gender, and it says so
+  // Before the model has answered, and when it only gave names that can't be shown: no scores, and never what is usual for the gender
   for (const top of [null, [], [{ name: 'Claire', score: 30 }, { name: 'Ashley', score: 20 }, { name: 'Osmira', score: 10 }]]) {
-    const usual = estimateGuess({ person: upload('m', top), guess: 'Osmira' });
-    assert.deepEqual([usual.seen, usual.score, usual.top], [false, 0, asShown(saved.general.m)]);
-    assert.deepEqual(photoNames(upload('m', top)), []);
+    assert.equal(estimateGuess({ person: upload('m', top), guess: 'Osmira', real: guessed({ Osmira: 3 }) }), null);
+    assert.deepEqual([photoNames(upload('m', top)), hasScores(upload('m', top))], [[], false]);
   }
-  for (const gender of ['f', 'm']) assert.ok(saved.general[gender].length >= 5 && sum(saved.general[gender]) <= 100, `the general ${gender} list adds up to ${sum(saved.general[gender])}`);
 
   // Without the owner's answer there is nothing to show, whatever the model said
   for (const gender of [null, undefined, '', 'x', 'F']) assert.equal(estimateGuess({ person: upload(gender, MODEL_ANSWER.top), guess: 'Michael' }), null, String(gender));
+});
+
+test('real guesses are added to the scores of the name model, which count as 20 guesses', () => {
+  const person = { id: 'u_0123456789abcdef', community: true, name: 'Rowan', alsoRight: ['Ro'], gender: 'm', aiPriors: { top: MODEL_ANSWER.top } };
+  const scores = (guess, counts, more) => estimateGuess({ person, guess, real: guessed(counts), ...more });
+  const row = (name, percent, count = 0) => ({ name, percent, count });
+  assert.equal(MODEL_GUESSES, 20);
+
+  // Nobody has guessed: the model's scores as they are
+  assert.deepEqual(scores('Daniel', {}), { score: 20, same: 0, top: MENS_NAMES });
+  // One real guess moves a name by a few points, James from 8 to (20 x 8 + 100) / 21, and the other names give a little
+  assert.deepEqual(scores('James', { James: 1 }), { score: 12, same: 1, top: [row('Daniel', 19), row('Michael', 14), row('James', 12, 1), row('Robert', 6), row('William', 5)] });
+  // A name that the model never gave comes in through real guesses, and of two equal scores the name that was really guessed comes first
+  assert.deepEqual(scores('Kevin', { Kevin: 3, Daniel: 2 }), { score: 12, same: 3, top: [row('Daniel', 24, 2), row('Kevin', 12, 3), row('Michael', 12), row('James', 6), row('Robert', 5)] });
+  // With 20 real guesses the players weigh as much as the model, and after many the model hardly counts
+  assert.deepEqual(scores('Osmira', { Osmira: 20 }), { score: 50, same: 20, top: [row('Osmira', 50, 20), row('Daniel', 10), row('Michael', 7), row('James', 4), row('Robert', 3)] });
+  assert.deepEqual(scores('Daniel', { Osmira: 180 }), { score: 2, same: 0, top: [row('Osmira', 90, 180), row('Daniel', 2), row('Michael', 1)] }, 'a score below 1 is not listed');
+  // A short form keeps its quarter of the full name and gets its own real guesses on top: Mike is (20 x 4 + 500) / 25
+  assert.deepEqual(scores('Mike', { Mike: 5 }), { score: 23, same: 5, top: [row('Mike', 23, 5), row('Daniel', 16), row('Michael', 12), row('James', 6), row('Robert', 5)] });
+  // The owner's own rare name starts at nothing and counts like any other name once it is guessed
+  assert.deepEqual([scores('Rowan', {}).score, scores('Rowan', { Rowan: 5 }).score, scores('rowan', { Rowan: 5 }).same], [0, 20, 5]);
+
+  // With and without its accent a name is one name, unless that is switched off
+  const accents = { Osmira: 1, 'Osmíra': 1 };
+  assert.deepEqual([scores('Osmira', accents).same, scores('Osmira', accents).score], [2, 9]);
+  assert.deepEqual([scores('Osmira', accents, { groupAccents: false }).same, scores('Osmira', accents, { groupAccents: false }).score], [1, 4]);
+  // What is not a count of guesses changes nothing
+  assert.deepEqual(estimateGuess({ person, guess: 'Daniel', real: [null, { name: 'Daniel', count: 0 }, { name: 12, count: 3 }, { name: 'Daniel', count: 1.5 }, { name: '', count: 2 }] }), scores('Daniel', {}));
+  assert.deepEqual(estimateGuess({ person, guess: 'Daniel', real: 'Daniel' }), scores('Daniel', {}));
+  assert.deepEqual([estimateGuess({ person, guess: '' }).score, estimateGuess({ person, guess: 7 }).score], [0, 0]);
+
+  // A short form that is guessed comes on top of a list that is already full: the names that are shown still never pass 100
+  const full = { ...person, aiPriors: { top: [['Daniel', 28], ['Michael', 28], ['James', 28], ['Robert', 12]].map(([name, score]) => ({ name, score })) } };
+  const tight = estimateGuess({ person: full, guess: 'Mike', real: guessed({ Mike: 1 }) });
+  assert.deepEqual(tight, { score: 11, same: 1, top: [row('Daniel', 25), row('Michael', 25), row('James', 25), row('Mike', 11, 1), row('Robert', 11)] });
+
+  // Every face of the deck, with nobody, one player and many players: whole scores from 1 to 99, the highest first, never more than 100 together
+  for (const face of people) {
+    const [[first]] = saved.faces[face.id].names;
+    for (const counts of [{}, { [face.name]: 1 }, { [first]: 7, Osmira: 3 }, { Osmira: 40, [face.name]: 2 }, { [first]: 400 }]) {
+      const { score, same, top } = estimateGuess({ person: face, guess: face.name, real: guessed(counts) }), told = `${face.id} with ${JSON.stringify(Object.values(counts))}`;
+      assert.ok(top.length >= 1 && top.length <= 5, told);
+      assert.ok(top.every(({ percent, count }) => Number.isInteger(percent) && percent >= 1 && percent <= 99 && Number.isInteger(count) && count >= 0), told);
+      assert.ok(top.reduce((total, { percent }) => total + percent, 0) <= 100, told);
+      assert.deepEqual(top.map(({ percent }) => percent), top.map(({ percent }) => percent).sort((one, two) => two - one), told);
+      assert.equal(same, counts[face.name] ?? 0, told);
+      const mine = top.find(({ name }) => looseKey(name) === looseKey(face.name));
+      if (mine) assert.equal(mine.percent, score, `${told}: the score of the typed name is the one in the list`);
+    }
+  }
 });
 
 test("the name model gets the photo and is told whether it shows a woman or a man, and it isn't asked without that answer", async () => {
