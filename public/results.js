@@ -140,7 +140,7 @@ function renderResults(item) {
   ] : [];
   const nothingYet = !item.voters && sharing
     ? make('p', 'res-note', item.status === 'review'
-      ? 'No guesses yet. Your link for friends works now. A person checks the photo before it joins the game.'
+      ? 'No guesses yet. Your link for friends works now.'
       : 'No guesses yet. Send your link to friends, or wait for players to guess.')
     : '';
   const friendsPage = make('a', '', 'Open the page your friends see');
