@@ -10,7 +10,7 @@ import {
   utcToday
 } from './daily.js';
 import { ensureProfileAiPriors } from './ai.js';
-import { estimateGuess } from './estimate.js';
+import { estimateGuess, photoNames } from './estimate.js';
 import { ML_CONSENT_VERSION } from './evaluation.js';
 import { REASONS } from './review.js';
 import { whole } from './score.js';
@@ -108,14 +108,15 @@ export function createApp({
    * A submitted photo goes to the name model after a person approved it, and only if its owner agreed to the wording
    * that says so: photos sent under an earlier wording never go, also not when they are approved later. The model
    * gets the cropped photo and whether its owner said woman or man, never the name itself. Nobody waits for it, and
-   * a photo is asked about twice at most: the count is saved before the model is asked.
+   * a photo is asked about twice at most: the count is saved before the model is asked. The second time is for a
+   * first answer that brought no name that can be shown, such as only names of the other gender.
    */
   const MODEL_TRIES = 2;
   const askingModel = new Set();
   function askModel(person) {
     const { id, gender, aiPriors } = person ?? {};
     const tries = Number(aiPriors?.tries ?? 0);
-    if (!ai || !id || (gender !== 'f' && gender !== 'm') || askingModel.has(id) || aiPriors?.top?.length || tries >= MODEL_TRIES) return;
+    if (!ai || !id || (gender !== 'f' && gender !== 'm') || askingModel.has(id) || photoNames(person).length || tries >= MODEL_TRIES) return;
     if (!votes.aiAllowed?.(id, CONSENT.version)) return;
     askingModel.add(id);
     later((async () => {

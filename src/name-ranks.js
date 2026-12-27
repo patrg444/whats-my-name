@@ -1,30 +1,26 @@
-// What the site knows about first names, and how the name model's numbers become the names that players are likely to
-// guess for a face: only everyday names of one gender, the likeliest first, each with a whole percentage.
-// tools/build-estimates.js saves these lists ahead of time, and the game shows what was saved.
+// What the site knows about first names, and how the names that the name model gave for a face become the names that
+// players are likely to guess for it: only names of one gender, the likeliest first, each with a whole percentage,
+// never more than 100 in all. tools/build-estimates.js saves these lists ahead of time for the deck, and the game
+// shows what was saved.
 import { isName, looseKey } from '../public/names.js';
 import { NICKNAMES } from './ai.js';
 import priors from './ai-priors.json' with { type: 'json' };
 import { EVERYDAY, USED_FOR_BOTH } from './everyday-names.js';
 
+const OTHER = { f: 'm', m: 'f' };
 const keysOf = names => new Set(names.map(looseKey));
 export const everyday = { f: keysOf(EVERYDAY.f), m: keysOf(EVERYDAY.m) };
 const forBoth = keysOf(USED_FOR_BOTH);
 
-// Where each name sits in the model's list, and whether its groups there are women's (F), men's (M) or both (U).
-const places = new Map();
+// Whether the name bank of tools/build-ai-priors.py has a name only among women's names (F), only among men's (M) or both (U).
 const tags = new Map();
 priors.names.forEach((name, place) => {
   const key = looseKey(name), tag = priors.genders[place];
-  places.set(key, [...(places.get(key) ?? []), place]);
   tags.set(key, tags.has(key) && tags.get(key) !== tag ? 'U' : tag);
 });
 
-/** Whether the model has a number for a name at all. */
-export const modelKnows = key => places.has(key);
-/** 'f' or 'm' when the model's own list has a name only among women's or only among men's names. Otherwise null. */
-export const modelSays = key => ({ F: 'f', M: 'm' })[tags.get(key)] ?? null;
-/** The group the model's numbers put a face of the deck in, such as 'male_older'. Null for a face it has no numbers for. */
-export const modelGroup = id => priors.portraits[id]?.cohort ?? null;
+/** The group that the older picture model put a face of the deck in, such as 'male_older'. Null for a face it never saw. */
+export const bankGroup = id => priors.portraits[id]?.cohort ?? null;
 
 /** What the lists say about a name: 'f', 'm', 'both', or null for a name that is in none of them. */
 function listed(key) {
@@ -39,7 +35,7 @@ function listed(key) {
 export const fullNames = key => (NICKNAMES[key] ?? []).map(looseKey);
 
 /** The same as `listed`, and for a short form what its full names say: 'both' as soon as they disagree or one is unknown. */
-export function kindOf(key) {
+function kindOf(key) {
   const direct = listed(key);
   if (direct) return direct;
   const kinds = new Set(fullNames(key).map(listed));
@@ -53,38 +49,56 @@ export function nameGender(name) {
   return kind === 'f' || kind === 'm' ? kind : null;
 }
 
-// A submitted photo has no table of its own: it starts from the model's tables for younger and older adults of its
-// owner's gender, in equal parts.
-const mix = (one, two) => one.map((value, place) => (value + two[place]) / 2);
-const general = {
-  f: mix(priors.cohorts.female_young, priors.cohorts.female_older),
-  m: mix(priors.cohorts.male_young, priors.cohorts.male_older)
-};
+/**
+ * Whether a name may be suggested for a gender: an everyday name of it, or a name that only this gender carries as far
+ * as the lists know. The everyday lists decide first, so Carol is a woman's name here although a few men carry it.
+ */
+export const fits = (key, gender) => (gender === 'f' || gender === 'm')
+  && (everyday[gender].has(key) || (!everyday[OTHER[gender]].has(key) && kindOf(key) === gender));
 
-/** The model's table for a face of the deck, or the general one for a gender. */
-export const tableFor = (id, gender) => priors.portraits[id]?.scores ?? general[gender];
-/** The model's number for a name in one table, 0 if the name isn't in its list. */
-export const numberFor = (table, key) => Math.max(0, ...(places.get(key) ?? []).map(place => Number(table[place]) || 0));
-/** A share as the whole percentage that is shown. */
-export const percent = share => Math.min(99, Math.max(1, Math.round(share)));
+/**
+ * What is kept of the names a model gave for a face, as { name, share }: the names of one gender, each once, the
+ * likeliest first, with whole percentages that add up to at most 100. The model can slip, so a name of the other
+ * gender, one that both carry and one that our lists don't know are left out. `answer` holds [name, share] pairs or
+ * { name, score } entries.
+ */
+export function usableNames(answer, gender) {
+  const taken = new Set();
+  const kept = (Array.isArray(answer) ? answer : [])
+    .map(entry => (Array.isArray(entry) ? { name: entry[0], share: entry[1] } : { name: entry?.name, share: entry?.score }))
+    .filter(({ name, share }) => typeof name === 'string' && isName(name) && Number(share) >= 1 && fits(looseKey(name), gender))
+    .map(({ name, share }) => ({ name, share: Math.min(99, Math.floor(Number(share))) }))
+    .sort((one, two) => two.share - one.share)             // names of equal weight keep the model's order
+    .filter(({ name }) => !taken.has(looseKey(name)) && taken.add(looseKey(name)));
+  const total = kept.reduce((sum, { share }) => sum + share, 0);
+  if (total <= 100) return kept;
+  // Shares of the same players can't add up to more than all of them.
+  return kept.map(({ name, share }) => ({ name, share: Math.floor(share * 100 / total) })).filter(({ share }) => share >= 1);
+}
 
-/** The everyday names of one gender that a table gives a number, as [name, percentage], the highest first. Names of equal weight keep the order of the list. */
-function rankNames(table, gender) {
-  return EVERYDAY[gender]
-    .map((name, order) => ({ name, order, share: numberFor(table, looseKey(name)) }))
-    .filter(({ share }) => share > 0)
-    .sort((one, two) => two.share - one.share || one.order - two.order)
-    .map(({ name, share }) => [name, percent(share)]);
+/** What the model gave on average for the faces of one gender: where a submitted photo starts until the model has looked at it. */
+function usualNames(lists) {
+  const sums = new Map();
+  for (const names of lists) {
+    for (const { name, share } of names) sums.set(looseKey(name), { name, share: (sums.get(looseKey(name))?.share ?? 0) + share });
+  }
+  return [...sums.values()]
+    .map(({ name, share }) => ({ name, share: Math.floor(share / lists.length) }))
+    .filter(({ share }) => share >= 1)
+    .sort((one, two) => two.share - one.share);
 }
 
 /**
- * Everything that is saved ahead of time: the names for every face of the deck that has a gender and numbers from the
- * model, and the two general lists that a submitted photo starts from.
+ * Everything that is saved ahead of time: the names for every face of the deck that has a gender and an answer from
+ * the name model, and the two general lists. `answers` holds what the model gave for each face, by its id.
  */
-export function listsToSave(people) {
-  const faces = {};
+export function listsToSave(people, answers) {
+  const faces = {}, lists = { f: [], m: [] }, pairs = names => names.map(({ name, share }) => [name, share]);
   for (const { id, gender } of people) {
-    if ((gender === 'f' || gender === 'm') && priors.portraits[id]) faces[id] = { gender, names: rankNames(priors.portraits[id].scores, gender) };
+    if ((gender !== 'f' && gender !== 'm') || !Array.isArray(answers?.[id])) continue;
+    const names = usableNames(answers[id], gender);
+    faces[id] = { gender, names: pairs(names) };
+    lists[gender].push(names);
   }
-  return { faces, general: { f: rankNames(general.f, 'f'), m: rankNames(general.m, 'm') } };
+  return { faces, general: { f: pairs(usualNames(lists.f)), m: pairs(usualNames(lists.m)) } };
 }

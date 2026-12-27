@@ -16,7 +16,7 @@ const COHORT_KEYS = [
 const COHORT_SET = new Set(COHORT_KEYS);
 
 // One model, tried twice at most. Its licence (Apache 2.0) asks nothing of a site that uses it.
-const WORKERS_AI_MODELS = ['@cf/mistralai/mistral-small-3.1-24b-instruct'];
+export const WORKERS_AI_MODELS = ['@cf/mistralai/mistral-small-3.1-24b-instruct'];
 
 // The call runs after a photo was approved, and no request waits for it.
 const WORKERS_AI_TIMEOUT_MS = 20_000;
@@ -622,14 +622,14 @@ export async function ensureProfileAiPriors({ ai, imageBytes, gender }) {
   if (!(imageBytes instanceof Uint8Array) || imageBytes.length < 64) return null;
   if (gender !== 'f' && gender !== 'm') return null;
 
-  const whose = gender === 'f' ? "women's names" : "men's names";
+  const [who, she, her, whose] = gender === 'f' ? ['a woman', 'she', 'her', "women's names"] : ['a man', 'he', 'him', "men's names"];
   const base64 = bytesToBase64(imageBytes);
   // The age only makes the model look at the face before it picks names. It is never kept.
   const prompt = [
-    'Look closely at this portrait. First judge how old the person looks.',
-    'Then list the first names that strangers would be most likely to guess for this face.',
-    `Choose ${whose} that were common for people born when this person was born, not the baby names of today.`,
-    'Return ONLY strict JSON: {"age":<number>,"top":[{"name":"<FirstName>","score":22}]} with 8 to 12 single first names.',
+    `This is a portrait of ${who}. Look closely and first judge how old ${she} looks.`,
+    `Then list the first names that strangers would be most likely to guess for ${her}.`,
+    `Choose only ${whose}, and ones that were common for people born when ${she} was born, not the baby names of today.`,
+    'Return ONLY strict JSON: {"age":<number>,"top":[{"name":"<FirstName>","score":<number>}]} with 8 to 12 single first names.',
     'Each score is the percentage of strangers you expect to guess that name: whole numbers between 1 and 35 that add up to at most 100.'
   ].join(' ');
 
@@ -652,9 +652,9 @@ export async function ensureProfileAiPriors({ ai, imageBytes, gender }) {
       );
       const top = parseWorkersAiJson(response)?.top;
       if (!top) continue;
-      // Shares of the same players can't add up to more than all of them.
+      // Shares of the same players can't add up to more than all of them: scaled down, rounded down, and a name that falls below 1 is left out.
       const total = top.reduce((sum, { score }) => sum + score, 0), shrink = total > 100 ? 100 / total : 1;
-      return { top: top.map(({ name, score }) => ({ name, score: Math.max(1, Math.round(score * shrink)) })) };
+      return { top: top.map(({ name, score }) => ({ name, score: Math.floor(score * shrink) })).filter(({ score }) => score >= 1) };
     } catch {
       // No answer, no estimate from the photo.
     }

@@ -210,7 +210,7 @@ both('a submitted photo goes to the name model once, after it is approved, and n
     assert.equal(id, '@cf/mistralai/mistral-small-3.1-24b-instruct');
     assert.deepEqual(input.messages[0].content.map(part => part.type), ['image_url', 'text']);
     assert.equal(input.messages[0].content[0].image_url.url, `data:image/jpeg;base64,${PICTURE}`, 'it gets the cropped photo');
-    assert.match(input.messages[0].content[1].text, /Choose men's names that were common/, 'and what its owner answered');
+    assert.match(input.messages[0].content[1].text, /^This is a portrait of a man\. .* Choose only men's names, and ones that were common/, 'and what its owner answered');
     assert.match(input.messages[0].content[1].text, /Each score is the percentage of strangers you expect to guess that name/);
     for (const secret of ['Zebulon', 'Zeb', his, OWNER, REVIEW_KEY]) assert.equal(text.includes(secret), false, `the model must not get ${secret}`);
 
@@ -229,7 +229,7 @@ both('a submitted photo goes to the name model once, after it is approved, and n
     const hers = await sent(site, { gender: 'f' });
     await site.approve(hers);
     assert.equal(await eventually(() => stored(hers)?.top?.length > 0), true);
-    assert.match(model.asked[1].input.messages[0].content[1].text, /Choose women's names that were common/);
+    assert.match(model.asked[1].input.messages[0].content[1].text, /^This is a portrait of a woman\. .* Choose only women's names, and ones that were common/);
     const { topGuesses } = (await guess(site, hers)).body;
     assert.deepEqual(topGuesses[0], { name: 'Claire', percent: 14, count: null });
     assert.deepEqual([topGuesses.length, topGuesses.some(({ name }) => nameGender(name) === 'm')], [5, false], "no man's name for a woman");

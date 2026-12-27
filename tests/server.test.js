@@ -84,7 +84,7 @@ served('a guess gets the name, a score that says where it comes from, the five l
     topGuessesSource: 'estimate',
     ...extra
   });
-  assert.ok(realTrial.score >= 1, 'the real name is a name that players would guess');
+  assert.ok(Number.isInteger(realTrial.score) && realTrial.score >= 0 && realTrial.score <= likely.top[0].percent, 'the real name gets a share like any other name: 0 stands for less than one player in a hundred');
   assert.equal('calibrated' in realTrial, false);
 
   const novelTrial = JSON.parse((await guess(server, { person: first.id, player: player(2), guess: 'osmira' })).text);
