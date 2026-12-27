@@ -336,7 +336,7 @@ main { grid-area: main; min-height: 0; min-width: 0; }
 .card { display: grid; grid-row: span 2; grid-template-rows: minmax(0, 1fr) auto; grid-template-rows: subgrid; gap: 0; min-height: 0; overflow: hidden; background: var(--ink); color: #fff; }
 .card img { width: 100%; height: 100%; min-height: 0; object-fit: cover; object-position: 50% 28%; }
 .card-body { min-width: 0; padding: 10px 12px; }
-.card-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.card-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 8px; }
 .card-name { min-width: 0; overflow-wrap: anywhere; font-size: 19px; font-weight: 900; letter-spacing: -0.025em; line-height: 1.2; }
 .card-score { flex: none; font-size: 19px; font-weight: 900; letter-spacing: -0.025em; font-variant-numeric: tabular-nums; }
 .card-detail { overflow-wrap: anywhere; color: var(--quiet); font-size: 14px; }
@@ -465,6 +465,8 @@ summary { min-height: 44px; padding: 11px 0; font-weight: 700; }
   :root { --bar-h: 44px; }
   .dock { min-height: 50px; }
   .dock > .go { font-size: 19px; }
+  #end .dock > * { padding: 0 12px; font-size: 15px; }
+  #end .dock > .go { font-size: 19px; white-space: nowrap; }
   .said { padding: 8px 16px 10px; }
   .reveal-match { padding: 0 8px 1px; font-size: 15px; }
   .reveal-kicker, .verdict { font-size: 15px; line-height: 1.2; }
