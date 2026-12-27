@@ -381,7 +381,10 @@ game('a finished round shows the score and every face with its name, one button 
   assert.equal(await page.run(() => document.querySelectorAll('#list .card.is-skip').length), 2);
   assert.equal(await page.run(() => document.querySelectorAll('#list .card .status-chip.right').length), 2);
   assert.equal(await page.run(() => [...document.querySelectorAll('#list .card:not(.is-skip) .card-name')].every(el => el.textContent.startsWith('Real name: '))), true);
-  assert.equal(await page.run(() => [...document.querySelectorAll('#list .card:not(.is-skip) .card-detail')].every(el => el.textContent.startsWith('Your guess: '))), true);
+  assert.deepEqual(await page.run(() => [...document.querySelectorAll('#list .card:not(.is-skip) .card-body')].filter(body => !/Your guess: ./.test(body.innerText)).map(body => body.querySelector('.status-chip')?.textContent)),
+    [0, 2].filter(turn => !everybody[turn].alsoRight[0]).map(() => 'Name match'), 'the guess is only left out where it is the name itself');
+  const covered = await page.run(() => [...document.querySelectorAll('#list .card')].filter(card => card.querySelector('.card-body').getBoundingClientRect().top < card.querySelector('img').getBoundingClientRect().bottom - 0.5).length);
+  assert.equal(covered, 0, 'no words on a face');
   assert.equal(await page.run(() => [...document.querySelectorAll('#list .card:not(.is-skip) .credit-link')].every(el => el.textContent === 'Photo origin ↗')), true);
   const endText = await page.run(() => document.getElementById('end').innerText);
   assert.equal(/AI est\.|uncalibrated|Wikimedia Commons|cropped/i.test(endText), false, `Unexpected clutter on Round complete: ${endText}`);

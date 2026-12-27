@@ -139,16 +139,27 @@ test('the end of a round fills the screen at every size, and only its panels scr
           const box = card.getBoundingClientRect();
           return [...card.querySelectorAll('p')].every(line => line.getBoundingClientRect().right <= box.right + 1.5);
         });
+        const broken = [...document.querySelectorAll('#list p, #end .dock .go')].filter(line => {
+          const words = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+          while (words.nextNode()) for (const { index, 0: word } of words.currentNode.textContent.matchAll(/[^\s-]+/g)) {
+            const range = document.createRange();
+            range.setStart(words.currentNode, index);
+            range.setEnd(words.currentNode, index + word.length);
+            if (range.getClientRects().length > 1 && word.length < 11) return true;
+          }
+          return false;
+        }).map(line => line.textContent);
         const pictures = [...document.querySelectorAll('#list img')].map(picture => ({ box: picture.getBoundingClientRect(), fit: getComputedStyle(picture).objectFit }));
         return {
           sideways: document.documentElement.scrollWidth > innerWidth + 1,
           count: cards.length,
           inside,
+          broken,
           whole: pictures.every(({ box, fit }) => fit === 'cover' && box.width >= 80 && box.height >= Math.min(80, innerHeight - 60)),
           page: document.documentElement.scrollHeight > innerHeight + 1
         };
       });
-      assert.deepEqual(found, { sideways: false, count: 2, inside: true, whole: true, page: false }, `${width}x${height}`);
+      assert.deepEqual(found, { sideways: false, count: 2, inside: true, broken: [], whole: true, page: false }, `${width}x${height}`);
     }
   })
 );
