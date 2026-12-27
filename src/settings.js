@@ -19,6 +19,8 @@ export function readSettings(env = {}) {
     stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET || '',
     // Opens /review.html, where submitted photos are approved. Without one that is hard to guess, no photos are taken at all.
     reviewKey: (env.REVIEW_KEY ?? '').length >= 20 ? env.REVIEW_KEY : '',
-    reviewWebhookUrl: /^https?:\/\//.test(env.REVIEW_WEBHOOK_URL ?? '') ? env.REVIEW_WEBHOOK_URL : ''
+    reviewWebhookUrl: /^https?:\/\//.test(env.REVIEW_WEBHOOK_URL ?? '') ? env.REVIEW_WEBHOOK_URL : '',
+    reviewEmailFrom: /^[^\s@<>\r\n]+@[^\s@<>\r\n]+\.[^\s@<>\r\n]+$/.test(env.REVIEW_EMAIL_FROM ?? '') ? env.REVIEW_EMAIL_FROM : 'alerts@namemyface.com',
+    reviewEmailTo: /^[^\s@<>\r\n]+@[^\s@<>\r\n]+\.[^\s@<>\r\n]+$/.test(env.REVIEW_EMAIL_TO ?? '') ? env.REVIEW_EMAIL_TO : ''
   };
 }

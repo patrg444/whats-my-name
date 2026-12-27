@@ -92,7 +92,13 @@ function durableStorage(db) {
 /** Each opens a site on a database file and gives back a way to send it requests and a way to stop it. */
 const BACKENDS = {
   local(file, env, ai) {
-    const votes = openVotes(file), app = createApp({ ...madeUp, votes, settings: readSettings(env), ai });
+    const sendEmail = typeof env.REVIEW_EMAIL?.send === 'function'
+      ? async ({ from, to, raw }) => {
+        const makeMsg = env.MAKE_EMAIL_MESSAGE ?? ((f, t, r) => ({ from: f, to: t, raw: r }));
+        await env.REVIEW_EMAIL.send(await makeMsg(from, to, raw));
+      }
+      : null;
+    const votes = openVotes(file), app = createApp({ ...madeUp, votes, settings: readSettings(env), ai, sendEmail });
     return { send: app, stop: () => votes.close() };
   },
   live(file, env, ai) {

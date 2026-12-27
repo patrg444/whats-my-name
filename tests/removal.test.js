@@ -703,3 +703,77 @@ both('REVIEW_WEBHOOK_URL fires without PII on review draft, swap, Stripe webhook
     deadSite.close();
   }
 });
+
+both('REVIEW_EMAIL sends valid RFC 5322 alerts without PII or em/en dashes across submissions, swaps, payments, and reports, and never blocks on error', async backend => {
+  const sentEmails = [];
+  const site = openSite(backend, {
+    env: {
+      REVIEW_EMAIL_FROM: 'alerts@namemyface.com',
+      REVIEW_EMAIL_TO: 'moderator@example.test',
+      MAKE_EMAIL_MESSAGE: (from, to, raw) => ({ from, to, raw }),
+      REVIEW_EMAIL: {
+        async send(message) {
+          sentEmails.push(message);
+        }
+      }
+    }
+  });
+  const waitForEmails = async count => {
+    for (let i = 0; i < 60 && sentEmails.length < count; i++) await new Promise(r => setTimeout(r, 20));
+  };
+
+  try {
+    const freeId = await submit(site, { plan: 'free', name: 'PrivateAlice', ownerToken: OWNER });
+    await waitForEmails(1);
+
+    const paidId = await submit(site, { plan: 'monthly', name: 'PrivateBob', ownerToken: OWNER });
+    assert.equal(sentEmails.length, 1);
+    await site.pay(paidId, 'sub_mail');
+    await waitForEmails(2);
+
+    assert.equal((await site.approve(paidId)).status, 200);
+    await swap(site, { name: 'PrivateCarol' });
+    await waitForEmails(3);
+
+    await site.call('/api/report', { id: freeId, player: player(1), reason: 'unclear' });
+    await waitForEmails(4);
+
+    assert.equal(sentEmails.length, 4);
+    for (const msg of sentEmails) {
+      assert.equal(msg.from, 'alerts@namemyface.com');
+      assert.equal(msg.to, 'moderator@example.test');
+      assert.match(msg.raw, /^From: "What's My Name\? Alerts" <alerts@namemyface\.com>\r\n/);
+      assert.match(msg.raw, /\r\nTo: <moderator@example\.test>\r\n/);
+      assert.match(msg.raw, /\r\nSubject: \[What's My Name\?\] Photo u_[0-9a-f]{16} /);
+      assert.match(msg.raw, /\r\nMessage-ID: <[^@>\r\n]+@namemyface\.com>\r\n/);
+      assert.match(msg.raw, /\r\nMIME-Version: 1\.0\r\nContent-Type: text\/plain; charset=utf-8\r\n/);
+      assert.ok(msg.raw.includes('https://namemyface.com/review.html'));
+      assert.equal(/[\u2014\u2013]/.test(msg.raw), false, 'email must contain zero em dashes or en dashes');
+      for (const pii of ['PrivateAlice', 'PrivateBob', 'PrivateCarol', OWNER, player(1), MARK]) {
+        assert.equal(msg.raw.includes(pii), false, `email must not leak ${pii}`);
+      }
+    }
+  } finally {
+    site.close();
+  }
+
+  const throwingSite = openSite(backend, {
+    env: {
+      REVIEW_EMAIL_FROM: 'alerts@namemyface.com',
+      REVIEW_EMAIL_TO: 'moderator@example.test',
+      MAKE_EMAIL_MESSAGE: (from, to, raw) => ({ from, to, raw }),
+      REVIEW_EMAIL: {
+        async send() {
+          throw new Error('SMTP rejected');
+        }
+      }
+    }
+  });
+  try {
+    const id = await submit(throwingSite, { plan: 'free', name: 'Zebulon' });
+    const rep = await throwingSite.call('/api/report', { id, player: player(1), reason: 'unclear' });
+    assert.equal(rep.status, 200);
+  } finally {
+    throwingSite.close();
+  }
+});

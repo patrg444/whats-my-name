@@ -77,6 +77,46 @@ function parseAliases(raw, mainName) {
   return accepted;
 }
 
+const stripCrLf = value => String(value ?? '').replace(/[\r\n]+/g, ' ').trim();
+
+/** Builds a zero-PII RFC 5322 plain-text moderator alert email without em or en dashes. */
+export function buildReviewEmail({ from, to, event, id, plan, waitingCount, now = new Date() }) {
+  const safeFrom = stripCrLf(from);
+  const safeTo = stripCrLf(to);
+  const domain = safeFrom.split('@')[1] || 'namemyface.com';
+  const reported = event === 'photo_reported';
+  const subject = stripCrLf(
+    reported
+      ? `[What's My Name?] Photo ${id} (${plan}) reported for review (${waitingCount} waiting)`
+      : `[What's My Name?] Photo ${id} (${plan}) awaiting review (${waitingCount} waiting)`
+  );
+  const bodyLines = [
+    "A submitted portrait needs moderator review on What's My Name?.",
+    '',
+    `Status: ${reported ? 'Reported by a player' : 'Awaiting approval'}`,
+    `Photo ID: ${id}`,
+    `Plan: ${plan}`,
+    `Queue waiting: ${waitingCount}`,
+    '',
+    'Open the review queue:',
+    'https://namemyface.com/review.html'
+  ];
+  const raw = [
+    `From: "What's My Name? Alerts" <${safeFrom}>`,
+    `To: <${safeTo}>`,
+    `Subject: ${subject}`,
+    `Date: ${now.toUTCString()}`,
+    `Message-ID: <${crypto.randomUUID()}@${domain}>`,
+    'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset=utf-8',
+    'Content-Transfer-Encoding: 8bit',
+    '',
+    ...bodyLines,
+    ''
+  ].join('\r\n');
+  return { from: safeFrom, to: safeTo, subject, raw };
+}
+
 export function createApp({
   people: all,
   sample,
@@ -90,9 +130,12 @@ export function createApp({
     stripePortalUrl = '',
     stripeWebhookSecret = '',
     reviewKey = '',
-    reviewWebhookUrl = ''
+    reviewWebhookUrl = '',
+    reviewEmailFrom = 'alerts@namemyface.com',
+    reviewEmailTo = ''
   },
   ai = null,
+  sendEmail = null,
   waitUntil = p => p.catch(() => {})
 }) {
   // The monthly pass is only sold while customers have somewhere to cancel it.
@@ -136,30 +179,50 @@ export function createApp({
   }
 
   function notifyReview({ event, id, plan }) {
-    if (!reviewWebhookUrl) return;
+    const emailReady = typeof sendEmail === 'function' && Boolean(reviewEmailFrom && reviewEmailTo);
+    if (!reviewWebhookUrl && !emailReady) return;
     const waitingCount = votes.photosToCheck?.('review')?.length ?? 0;
     const summary = event === 'photo_reported'
       ? `Photo ${id} (${plan}) reported for review (${waitingCount} waiting)`
       : `Photo ${id} (${plan}) awaiting review (${waitingCount} waiting)`;
-    const payload = {
-      event,
-      id,
-      plan,
-      waitingCount,
-      reviewUrl: '/review.html',
-      content: summary,
-      text: summary
-    };
-    waitUntil(
-      Promise.resolve()
-        .then(() => fetch(reviewWebhookUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(4000)
-        }))
-        .catch(() => {})
-    );
+
+    if (reviewWebhookUrl) {
+      const payload = {
+        event,
+        id,
+        plan,
+        waitingCount,
+        reviewUrl: '/review.html',
+        content: summary,
+        text: summary
+      };
+      waitUntil(
+        Promise.resolve()
+          .then(() => fetch(reviewWebhookUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            signal: AbortSignal.timeout(4000)
+          }))
+          .catch(() => {})
+      );
+    }
+
+    if (emailReady) {
+      const message = buildReviewEmail({
+        from: reviewEmailFrom,
+        to: reviewEmailTo,
+        event,
+        id,
+        plan,
+        waitingCount
+      });
+      waitUntil(
+        Promise.resolve()
+          .then(() => sendEmail(message))
+          .catch(() => {})
+      );
+    }
   }
 
   function listPeople(request) {

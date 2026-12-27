@@ -554,12 +554,24 @@ export class Game {
     const settings = readSettings(env);
     const votes = openDurableVotes(ctx.storage);
     const waitUntil = typeof ctx?.waitUntil === 'function' ? p => ctx.waitUntil(p) : p => p.catch(() => {});
+    const makeEmailMessage = env.MAKE_EMAIL_MESSAGE
+      ?? (async (from, to, raw) => {
+        const { EmailMessage } = await import('cloudflare:email');
+        return new EmailMessage(from, to, raw);
+      });
+    const sendEmail = typeof env.REVIEW_EMAIL?.send === 'function'
+      ? async ({ from, to, raw }) => {
+        const message = await makeEmailMessage(from, to, raw);
+        await env.REVIEW_EMAIL.send(message);
+      }
+      : null;
     this.app = createApp({
       ...madeUp,
       people: settings.people === 'none' ? [] : madeUp.people,
       votes,
       settings,
       ai: env.AI ?? null,
+      sendEmail,
       waitUntil
     });
   }
