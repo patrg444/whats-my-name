@@ -243,7 +243,7 @@ test('/guess/:id friend guessing, owner self-view guard, /results/:id key lookup
     assert.equal(await friendPage.run(() => document.getElementById('tag').innerText).then(t => t.includes('AI est.')), false);
     assert.equal(await friendPage.run(() => document.getElementById('reveal-sub').textContent), 'Real name: Claire');
     assert.equal(await friendPage.run(() => document.getElementById('reveal-top-title').textContent), 'Top 5 community guesses (2 votes)');
-    assert.equal(await friendPage.run(() => document.getElementById('reveal-top-list').textContent.replace(/\s+/g, ' ').trim()), '1. Clara (2)');
+    assert.equal(await friendPage.run(() => document.getElementById('reveal-top-list').textContent.replace(/\s+/g, ' ').trim()), '1. Clara 100% (2)');
     assert.equal(await friendPage.run(() => document.getElementById('guess-ctas').hidden), false);
 
     // Owner self-view guard on /guess/:id
@@ -290,80 +290,54 @@ test('/guess/:id friend guessing, owner self-view guard, /results/:id key lookup
   }
 });
 
-test('/guess/:id below minVotes shows an estimate with the likeliest names of the owner\'s gender, and calls it one', { timeout: 90_000 }, async () => {
-  const server = await startServer({ env: { MIN_VOTES: '3', REVIEW_KEY } });
+test("/guess/:id shows the scores of the photo, and the guesses of earlier friends in brackets", { timeout: 90_000 }, async () => {
+  const server = await startServer({ env: { REVIEW_KEY } });
   const ownerPage = await chrome.open(`${server.url}/evaluate.html`, { width: 1280, height: 800 });
-  const friendA = await chrome.open(server.url, { width: 1280, height: 800 });
-  const friendB = await chrome.open(server.url, { width: 1280, height: 800 });
+  const friends = [await chrome.open(server.url, { width: 1280, height: 800 }), await chrome.open(server.url, { width: 1280, height: 800 })];
+  const guessAs = async (page, path, typed) => {
+    await page.go(`${server.url}${path}`);
+    await page.until(() => !document.getElementById('guess-stage').hidden && document.getElementById('guess-img').complete);
+    await page.run(() => document.getElementById('guess').focus());
+    await page.type(typed);
+    await page.enter();
+    await page.until(() => document.getElementById('tag').dataset.mode === 'reveal');
+    return page.run(() => ({
+      verdict: [document.getElementById('verdict-pill').textContent, document.getElementById('verdict-extra').textContent],
+      title: document.getElementById('reveal-top-title').textContent,
+      names: [...document.querySelectorAll('#reveal-top-list .top-item')].map(el => el.textContent.trim()),
+      news: document.getElementById('news').textContent,
+      text: document.body.innerText
+    }));
+  };
 
   try {
     await ownerPage.until(() => document.querySelector('#sample-preview img')?.complete);
-    await fillAndSubmitFree(ownerPage, { name: 'Claire' });
+    await fillAndSubmitFree(ownerPage, { name: 'Rowan', gender: 'm' });
     await ownerPage.until(() => !document.getElementById('free-success').hidden);
-    const { guessPath } = await approveNewest(server, ownerPage);
+    const { id, guessPath } = await approveNewest(server, ownerPage);
+    assert.equal(server.votes.setProfileAiPriors(id, { top: MODEL_ANSWER.top, tries: 1 }), true);
 
-    // voters === 0 (< MIN_VOTES = 3)
-    await friendA.go(`${server.url}${guessPath}`);
-    await friendA.until(() => !document.getElementById('guess-stage').hidden && document.getElementById('guess-img').complete);
-    await friendA.run(() => document.getElementById('guess').focus());
-    await friendA.type('Maren');
-    await friendA.enter();
-    await friendA.until(() => document.getElementById('tag').dataset.mode === 'reveal');
-    const rev0 = await friendA.run(() => ({
-      verdictPill: document.getElementById('verdict-pill').textContent,
-      verdictExtra: document.getElementById('verdict-extra').textContent,
-      topTitle: document.getElementById('reveal-top-title').textContent,
-      topListHidden: document.getElementById('reveal-top-list').hidden,
-      topItems: document.querySelectorAll('#reveal-top-list .top-item').length,
-      bodyText: document.body.innerText,
-      newsText: document.getElementById('news').textContent
-    }));
-    // Claire answered Woman on the form, and no model runs here: the estimate is what is usual for women's names
-    const owner = { id: 'none', community: true, gender: 'f', name: 'Claire', alsoRight: [] };
-    const shown = guess => (({ score }) => score < 1 ? '<1%' : `${score}%`)(estimateGuess({ person: owner, guess }));
-    assert.deepEqual([rev0.verdictPill, rev0.verdictExtra], [`${shown('Maren')} would guess Maren`, 'Estimate'], 'the estimate is no count of votes');
-    assert.equal(rev0.topTitle, 'Most likely guesses, estimated until 3 players have guessed');
-    assert.equal(rev0.topListHidden, false);
-    assert.equal(rev0.topItems, 5);
-    assert.ok(rev0.newsText.includes(`An estimated ${shown('Maren')} would guess it.`), rev0.newsText);
-    assert.equal(/AI est\.|AI model top 5 probabilities/i.test(rev0.bodyText + ' ' + rev0.newsText), false);
+    const first = await guessAs(friends[0], guessPath, 'Daniel');
+    assert.deepEqual(first.verdict, ['Your score: 20%', '']);
+    assert.equal(first.title, 'Top 5 names for this photo');
+    assert.deepEqual(first.names, ['1. Daniel 20%', '2. Michael 15%', '3. James 8%', '4. Robert 7%', '5. William 6%'], "only men's names, as its owner answered");
+    assert.equal(first.news, 'Your guess: Daniel. Your score: 20%. Real name: Rowan. Top 5 names for this photo: 1. Daniel 20%, 2. Michael 15%, 3. James 8%, 4. Robert 7%, 5. William 6%.');
 
-    // 0 < voters < MIN_VOTES (1 prior vote recorded from friendA)
-    await friendB.go(`${server.url}${guessPath}`);
-    await friendB.until(() => !document.getElementById('guess-stage').hidden && document.getElementById('guess-img').complete);
-    await friendB.run(() => document.getElementById('guess').focus());
-    await friendB.type('Claire');
-    await friendB.enter();
-    await friendB.until(() => document.getElementById('tag').dataset.mode === 'reveal');
-    const rev1 = await friendB.run(() => ({
-      verdictPill: document.getElementById('verdict-pill').textContent,
-      verdictExtra: document.getElementById('verdict-extra').textContent,
-      topTitle: document.getElementById('reveal-top-title').textContent,
-      topListHidden: document.getElementById('reveal-top-list').hidden,
-      topItems: document.querySelectorAll('#reveal-top-list .top-item').length,
-      bodyText: document.body.innerText,
-      newsText: document.getElementById('news').textContent
-    }));
-    assert.deepEqual([rev1.verdictPill, rev1.verdictExtra], [`${shown('Claire')} would guess Claire`, 'Estimate'], 'one real vote is not yet a score');
-    assert.equal(await friendB.run(() => document.getElementById('reveal-match').checkVisibility()), true);
-    assert.equal(rev1.topTitle, 'Most likely guesses, estimated until 3 players have guessed');
-    assert.equal(rev1.topListHidden, false);
-    assert.equal(rev1.topItems, 5);
-    assert.equal(/AI est\.|AI model top 5 probabilities/i.test(rev1.bodyText + ' ' + rev1.newsText), false);
+    const second = await guessAs(friends[1], guessPath, 'Daniel'), share = second.names[0].match(/^1\. Daniel (\d+)% \(1\)$/)?.[1];
+    assert.ok(Number(share) > 20, `the first friend's guess is part of the score now: ${second.names[0]}`);
+    assert.deepEqual(second.verdict, [`Your score: ${share}%`, '']);
+    assert.equal(second.names.filter(name => name.includes('(')).length, 1);
+    for (const { text, news } of [first, second]) assert.equal(/estimat|\bAI\b|players would|voted/i.test(`${text} ${news}`), false, text);
 
-    assert.deepEqual(ownerPage.errors, []);
-    assert.deepEqual(friendA.errors, []);
-    assert.deepEqual(friendB.errors, []);
+    for (const page of [ownerPage, ...friends]) assert.deepEqual(page.errors, []);
   } finally {
-    await ownerPage.close();
-    await friendA.close();
-    await friendB.close();
+    for (const page of [ownerPage, ...friends]) await page.close();
     await server.close();
   }
 });
 
-test("an uploader sees the names estimated for their photo, only names of the gender they chose, until enough players have guessed", { timeout: 90_000 }, async () => {
-  const server = await startServer({ env: { MIN_VOTES: '3', REVIEW_KEY } });
+test("an uploader sees the scores of their photo, only names of the gender they chose, and below them every real guess", { timeout: 90_000 }, async () => {
+  const server = await startServer({ env: { REVIEW_KEY } });
   const ownerPage = await chrome.open(`${server.url}/evaluate.html`, { width: 1280, height: 800 });
   const resultsPage = await chrome.open(server.url, { width: 1280, height: 800 });
   const card = () => ownerPage.run(() => document.querySelector('#eval-list .eval-card').innerText);
@@ -377,38 +351,43 @@ test("an uploader sees the names estimated for their photo, only names of the ge
     await ownerPage.until(() => document.querySelector('#sample-preview img')?.complete);
     await fillAndSubmitFree(ownerPage, { name: 'Rowan', gender: 'm' });
     await ownerPage.until(() => !document.getElementById('free-success').hidden);
-    assert.equal((await card()).includes('Estimated'), false, 'nothing is estimated for a photo that waits for approval');
+    assert.equal((await card()).includes('Your top name'), false, 'a photo that waits for approval has no scores');
 
     // What the name model stored for the photo: men's names, a woman's, one that both carry and one that nobody has
     const { id, resultsUrl } = await approveNewest(server, ownerPage);
     assert.equal(server.votes.setProfileAiPriors(id, { top: MODEL_ANSWER.top, tries: 1 }), true);
     await clickVisible(ownerPage, '#refresh-evals');
-    await ownerPage.until(() => document.querySelector('#eval-list .eval-card')?.innerText.includes('Estimated'));
-    assert.ok((await card()).includes('Estimated until 3 players have guessed: Daniel 20%, Michael 15%, James 8%'), await card());
+    await ownerPage.until(() => document.querySelector('#eval-list .eval-card')?.innerText.includes('Your top name'));
+    assert.ok((await card()).includes('Your top name is Daniel (20%), followed by Michael (15%).'), await card());
+    assert.deepEqual(await ownerPage.run(() => [...document.querySelectorAll('#eval-list .rank-top')].map(el => el.textContent.trim().replace(/\s+/g, ' '))), ['01Daniel20%', '02Michael15%', '03James8%', '04Robert7%', '05William6%']);
 
     await resultsPage.go(resultsUrl);
     await resultsPage.until(() => document.querySelector('.eval-list-title'));
     const shown = () => resultsPage.run(() => ({
-      title: document.querySelector('.eval-list-title')?.textContent ?? null,
-      names: [...document.querySelectorAll('.rank-list[aria-label^="Estimated"] .rank-top')].map(el => el.textContent.trim().replace(/\s+/g, ' ')),
-      note: [...document.querySelectorAll('.eval-estimate .muted-copy')].map(el => el.textContent)[0] ?? null,
+      lists: [...document.querySelectorAll('.eval-estimate')].map(section => [
+        section.querySelector('.eval-list-title').textContent,
+        ...[...section.querySelectorAll('.rank-top')].map(el => el.textContent.trim().replace(/\s+/g, ' '))
+      ]),
+      note: document.querySelector('.eval-estimate .muted-copy')?.textContent ?? null,
       text: document.querySelector('main').innerText
     }));
     const before = await shown();
-    assert.equal(before.title, 'Most likely guesses, estimated until 3 players have guessed');
-    assert.deepEqual(before.names, ['01Daniel20%', '02Michael15%', '03James8%', '04Robert7%', '05William6%']);
-    assert.match(before.note, /^An estimated (<1|1)% would guess Rowan\.$/, 'a rare name that the model did not list stays a rare guess');
+    assert.deepEqual(before.lists, [['Top 5 names for your photo', '01Daniel20%', '02Michael15%', '03James8%', '04Robert7%', '05William6%']]);
+    assert.match(before.note, /^Score for Rowan: (<1|1)%$/, 'a rare name that the model did not list scores low');
     assert.equal(/Claire|Ashley|Osmira/.test(before.text), false, "a woman's name, one that both carry or one that nobody has is shown to a man");
 
-    // Once enough players have guessed, their guesses take the place of the estimate
+    // Real guesses move the scores, and stand below them as they were made
     for (const [number, typed] of [[1, 'Daniel'], [2, 'Daniel'], [3, 'Rowan']]) assert.equal((await guess(id, number, typed)).status, 200);
     await resultsPage.go(resultsUrl.replace('#', '?again#'));
     await resultsPage.until(() => document.querySelector('main').innerText.includes('3 strangers guessed'));
     const after = await shown();
-    assert.deepEqual([after.title, after.names, after.note], [null, [], null], 'the estimate makes way for the real guesses');
-    await clickVisible(ownerPage, '#refresh-evals');
-    await ownerPage.until(() => document.querySelector('#eval-list .eval-card')?.innerText.includes('3 strangers guessed'));
-    assert.equal((await card()).includes('Estimated'), false);
+    assert.deepEqual(after.lists.map(([title]) => title), ['Top 5 names for your photo', 'Guesses so far']);
+    const share = Number(after.lists[0][1].match(/^01Daniel(\d+)% \(2\)$/)?.[1]);
+    assert.ok(share > 20 && share < 67, `two of three guesses raise the score, but they are not the score: ${after.lists[0][1]}`);
+    assert.deepEqual(after.lists[1].slice(1), ['01Daniel67% (2)', '02Rowan ✓ Real name33% (1)']);
+    const rowan = after.note?.match(/^Score for Rowan: (\d+)%$/) ?? after.lists[0].join(' ').match(/Rowan ✓ Real name(\d+)% \(1\)/);
+    assert.ok(Number(rowan?.[1]) > 1, 'one real guess of the own name lifts it, in the list or right below it');
+    assert.equal(/estimat|\bAI\b/i.test(before.text + after.text), false);
 
     assert.deepEqual(ownerPage.errors, []);
     assert.deepEqual(resultsPage.errors, []);

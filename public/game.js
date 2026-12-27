@@ -5,7 +5,7 @@ import {
   renderStreakCard,
   utcToday
 } from './daily-ui.js';
-import { countOf, hasEstimate, listOf, listTitle, othersSoFar, percentOf, putTitle, spokenCount } from './estimate.js';
+import { countOf, hasEstimate, listOf, listTitle, percentOf, spokenCount } from './estimate.js';
 import { isName } from './names.js';
 import { typeInto } from './typing.js';
 
@@ -16,7 +16,7 @@ const note = $('note'), helloBand = $('hello-band'), verdictBand = $('verdict-ba
 const verdictPill = $('verdict-pill'), verdictExtra = $('verdict-extra');
 const reveal = $('reveal'), revealMatch = $('reveal-match'), revealName = $('reveal-name');
 const revealSub = $('reveal-sub'), revealTop = $('reveal-top');
-const revealTopTitle = $('reveal-top-title'), revealTopList = $('reveal-top-list'), revealSoFar = $('reveal-so-far');
+const revealTopTitle = $('reveal-top-title'), revealTopList = $('reveal-top-list');
 const next = $('next'), nextWords = $('next-words'), skip = $('skip'), zoomBtn = $('zoom-btn');
 const playBlurb = play.querySelector('.play-blurb'), news = $('news');
 const stepEl = $('step'), tallyDotEl = $('tally-dot'), tallyEl = $('tally'), pipsEl = $('pips');
@@ -105,12 +105,12 @@ const hasVoteProgress = result =>
   Number.isFinite(result?.voters) && result.voters >= 0 &&
   Number.isFinite(result?.minVotes) && result.minVotes > 0;
 
-/** The average over the faces that have a score, and whether part of it is an estimate. */
+/** The average over the faces that have a score, as it is shown. */
 function average(items) {
   const results = items.filter(item => !item.skipped && resolveResultSource(item.result) !== 'unavailable').map(item => item.result);
   if (!results.length) return null;
-  const percent = Math.round(results.reduce((sum, { score }) => sum + score, 0) / results.length), estimated = results.some(hasEstimate);
-  return { shown: estimated && percent < 1 ? '<1%' : `${percent}%`, estimated };
+  const percent = Math.round(results.reduce((sum, { score }) => sum + score, 0) / results.length);
+  return percent < 1 && results.some(hasEstimate) ? '<1%' : `${percent}%`;
 }
 
 const isCrowdLeader = result =>
@@ -123,7 +123,7 @@ function syncProgress() {
   const shownTurn = Math.min(turn + 1, Math.max(1, round.length));
   stepEl.textContent = round.length ? `${shownTurn} / ${round.length}` : '0 / 0';
   if (score) {
-    tallyEl.textContent = `${score.shown} avg`;
+    tallyEl.textContent = `${score} avg`;
     tallyEl.hidden = false;
     tallyDotEl.hidden = false;
   } else {
@@ -210,9 +210,9 @@ function showReveal(_person, result) {
     verdictExtra.textContent = `${result.same}/${result.voters} ${voteWord}`;
     newsText = `Your guess: ${guess}. ${result.score}% of ${result.voters} community ${voteWord} (${result.same} of ${result.voters}). Real name: ${name}.`;
   } else if (source === 'estimate') {
-    verdictPill.textContent = `${percentOf(result)} would guess ${guess}`;
-    verdictExtra.textContent = 'Estimate';
-    newsText = `Your guess: ${guess}. An estimated ${percentOf(result)} would guess it. Real name: ${name}.`;
+    verdictPill.textContent = `Your score: ${percentOf(result)}`;
+    verdictExtra.textContent = '';
+    newsText = `Your guess: ${guess}. Your score: ${percentOf(result)}. Real name: ${name}.`;
   } else {
     verdictPill.textContent = result.right ? 'Name match' : 'Real name revealed';
     if (showProgress && result.minVotes === 1) {
@@ -230,12 +230,10 @@ function showReveal(_person, result) {
   revealName.textContent = guess;
   revealSub.textContent = `Real name: ${name}`;
 
-  const topList = listOf(result), others = othersSoFar(result);
-  revealSoFar.textContent = others;
-  revealSoFar.hidden = !others;
+  const topList = listOf(result);
   if (topList.length) {
     const titleText = listTitle(result);
-    putTitle(revealTopTitle, result);
+    revealTopTitle.textContent = titleText;
     const items = topList.map((item, idx) => {
       const rank = make('span', 'top-rank', `${idx + 1}.`);
       const topName = make('span', 'top-name', item.name);
@@ -257,7 +255,7 @@ function showReveal(_person, result) {
     revealTop.hidden = false;
 
     const spokenTop = topList.map((item, idx) => `${idx + 1}. ${item.name} ${countOf(item)}`).join(', ');
-    newsText += ` ${titleText}: ${spokenTop}.${others ? ` ${others}.` : ''}`;
+    newsText += ` ${titleText}: ${spokenTop}.`;
   } else {
     const statusText = showProgress && result.minVotes === 1
       ? 'Crowd shares start with the next vote.'
@@ -555,12 +553,12 @@ function summaryCard(entry) {
       isCrowdLeader(result) ? `#1 crowd · ${score}% (${same}/${voters})` : `${score}% (${same}/${voters} ${voteWord})`
     );
   } else if (source === 'estimate') {
-    badge = make('span', 'status-chip agree', `${percentOf(result)} (estimate)`);
+    badge = make('span', 'status-chip agree', percentOf(result));
   }
 
   const detail = isRight && source === 'votes'
     ? `Your guess: ${guess} · ${score}% agreed (${same}/${voters})`
-    : isRight && source === 'estimate' ? `Your guess: ${guess} · ${percentOf(result)} would agree (estimate)`
+    : isRight && source === 'estimate' ? `Your guess: ${guess} · ${percentOf(result)}`
     : `Your guess: ${guess}`;
 
   return make('li', `card${isRight ? ' is-right' : ''}`,
@@ -646,7 +644,7 @@ function showReturningDailyEnd(stats) {
   const total = stats.roundSize || ROUND_SIZE;
   applyEndHeadingAndCta();
 
-  if (typeof run.avgVoteShare === 'number') showScore(`${run.avgVoteShare}% of players agreed with you`);
+  if (typeof run.avgVoteShare === 'number') showScore(`Your average score: ${run.avgVoteShare < 1 ? '<1' : run.avgVoteShare}%`);
   else if (run.guessedCount === 0) showScore(`You skipped all ${total} portraits.`, "Play again while you wait for tomorrow's round.");
   else showScore();
 
@@ -670,7 +668,7 @@ async function finish() {
   applyEndHeadingAndCta();
 
   if (!guessed.length) showScore(`You skipped all ${total} portraits.`, 'Play again whenever you want to take a guess.');
-  else if (score) showScore(`${score.shown} of players ${score.estimated ? 'would agree' : 'agreed'} with you`, score.estimated ? 'Estimated until more players have guessed.' : '');
+  else if (score) showScore(`Your average score: ${score}`);
   else showScore();
 
   $('list').replaceChildren(...history.map(summaryCard));

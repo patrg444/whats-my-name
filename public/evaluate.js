@@ -1,5 +1,6 @@
 // Interactive 4:5 portrait cropper, Free Community Share / Stripe Checkout launcher, and live Name-Evaluation Dashboard.
 import { CONSENT } from './consent.js';
+import { countOf, headlineOf, scoresOf } from './estimate.js';
 import { isName } from './names.js';
 import { STAGES, showPhoto, whyGone } from './photo.js';
 
@@ -84,7 +85,7 @@ function setBanner(msg = '', tone = 'info') {
   banner.hidden = !msg;
 }
 
-/** 'f' or 'm' once the sender has said woman or man. It decides whose names the photo's estimate uses. */
+/** 'f' or 'm' once the sender has said woman or man. It decides whose names the photo is scored with. */
 const selectedGender = () => document.querySelector('input[name="gender"]:checked')?.value ?? '';
 
 function selectedPlan() {
@@ -209,19 +210,15 @@ function renderProfileCard(item) {
     `${item.rightCount} guessed ${item.name} (${item.rightPercent}%)`
   );
 
-  // Until enough players have guessed, the names they are likely to guess, and that it is an estimate
-  const likely = item.status === 'active' && item.voters < item.minVotes && item.estimate?.topGuesses?.length
-    ? make('p', 'muted-copy eval-estimate', `Estimated until ${item.minVotes} players have guessed: ${item.estimate.topGuesses.slice(0, 3).map(({ name, percent }) => `${name} ${percent}%`).join(', ')}`)
-    : '';
-
+  const scores = scoresOf(item), rows = scores ?? item.breakdown;
   const bars = make('ol', 'rank-list');
-  bars.setAttribute('aria-label', `Guessed name breakdown for ${item.name}`);
-  item.breakdown.forEach((row, index) => {
+  bars.setAttribute('aria-label', scores ? `Top names for the photo of ${item.name}` : `Guessed name breakdown for ${item.name}`);
+  rows.forEach((row, index) => {
     const rankStr = String(index + 1).padStart(2, '0');
     const label = make('span', 'rank-label', make('span', 'rank-num', rankStr), row.name);
     if (row.isRight) label.append(' ', make('span', 'rank-match-mark', '✓ Real name'));
     const pctValue = Math.max(0, Math.min(100, Number(row.percent) || 0));
-    const stat = make('span', 'rank-stat', `${pctValue}% (${row.count})`);
+    const stat = make('span', 'rank-stat', countOf(row));
     const fill = make('span', 'rank-fill');
     fill.style.setProperty('--bar-w', `${pctValue}%`);
     const meter = make('span', 'rank-meter', fill);
@@ -306,15 +303,14 @@ function renderProfileCard(item) {
       thumb,
       make('div', 'eval-card-meta',
         make('div', 'eval-chips', make('span', `status-chip ${stage.tone}`, stage.label), planBadge),
-        make('h3', 'eval-headline', item.headline),
+        make('h3', 'eval-headline', headlineOf(item)),
         item.status === 'active' || item.status === 'review' || item.voters ? statsLine : '',
-        likely,
         item.alsoRight.length ? make('p', 'muted-copy', `Also accepted: ${item.alsoRight.join(', ')}`) : ''
       )
     ),
     make('div', 'eval-actions', ...actions),
     removeError,
-    item.breakdown.length ? bars : ''
+    rows.length ? bars : ''
   );
   return card;
 }
@@ -426,7 +422,7 @@ evalForm.addEventListener('submit', async event => {
     return;
   }
   if (!selectedGender()) {
-    showError('Choose woman or man, so that your name estimate uses the right names.');
+    showError('Choose woman or man, so that the names fit you.');
     document.querySelector('input[name="gender"]').focus();
     return;
   }

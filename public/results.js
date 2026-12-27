@@ -1,5 +1,5 @@
 // Dedicated private owner results page (/results/:id).
-import { looseKey } from '/names.js';
+import { countOf, headlineOf, scoresOf } from '/estimate.js';
 import { STAGES, showPhoto, whyGone } from '/photo.js';
 
 const $ = id => document.getElementById(id);
@@ -181,7 +181,7 @@ function renderResults(item) {
       const label = make('span', 'rank-label', make('span', 'rank-num', rankStr), row.name);
       if (row.isRight) label.append(' ', make('span', 'rank-match-mark', '✓ Real name'));
       const pctValue = Math.max(0, Math.min(100, Number(row.percent) || 0));
-      const stat = make('span', 'rank-stat', Number.isFinite(row.count) ? `${pctValue}% (${row.count})` : `${pctValue}%`);
+      const stat = make('span', 'rank-stat', countOf(row));
       const fill = make('span', 'rank-fill');
       fill.style.setProperty('--bar-w', `${pctValue}%`);
       const meter = make('span', 'rank-meter', fill);
@@ -191,15 +191,13 @@ function renderResults(item) {
     });
     return list;
   };
-  const bars = listNames(item.breakdown, `Guessed name breakdown for ${item.name}`);
-
-  // Until enough players have guessed, the results also show which names players are likely to guess, and say that it is an estimate.
-  const estimate = item.status === 'active' && item.voters < item.minVotes && item.estimate?.topGuesses?.length ? item.estimate : null;
-  const own = new Set([item.name, ...item.alsoRight].map(looseKey));
-  const likely = estimate ? make('section', 'eval-estimate',
-    make('h2', 'eval-list-title', `Most likely guesses, estimated until ${item.minVotes} players have guessed`),
-    listNames(estimate.topGuesses.map(entry => ({ ...entry, isRight: own.has(looseKey(entry.name)) })), `Estimated guesses for ${item.name}`),
-    make('p', 'muted-copy', `An estimated ${estimate.percent < 1 ? '<1%' : `${estimate.percent}%`} would guess ${item.name}.`)) : '';
+  const section = (title, ...content) => make('section', 'eval-estimate', make('h2', 'eval-list-title', title), ...content);
+  // The same scores that players see, and then every name that was really guessed.
+  const rows = scoresOf(item);
+  const scores = rows ? section(`Top ${rows.length} names for your photo`,
+    listNames(rows, `Top names for the photo of ${item.name}`),
+    rows.some(({ isRight }) => isRight) ? '' : make('p', 'muted-copy', `Score for ${item.name}: ${countOf({ percent: item.estimate.percent })}`)) : '';
+  const guesses = item.breakdown.length ? section('Guesses so far', listNames(item.breakdown, `Guessed name breakdown for ${item.name}`)) : '';
 
   const emptyNote = !item.breakdown.length && canShare
     ? make('p', 'muted-copy', item.status === 'review'
@@ -212,15 +210,15 @@ function renderResults(item) {
       thumb,
       make('div', 'eval-card-meta',
         make('div', 'eval-chips', make('span', `status-chip ${stage.tone}`, stage.label), make('span', 'status-chip skip', planText)),
-        make('h1', 'eval-headline', item.headline),
+        make('h1', 'eval-headline', headlineOf(item)),
         canShare || item.voters ? statsLine : '',
         item.alsoRight.length ? make('p', 'muted-copy', `Also accepted: ${item.alsoRight.join(', ')}`) : ''
       )
     ),
     make('div', 'eval-actions', ...actionItems),
     emptyNote,
-    item.breakdown.length ? bars : '',
-    likely,
+    scores,
+    guesses,
     make('div', 'withdraw-section', withdrawBtn)
   );
   showPanel('results');
