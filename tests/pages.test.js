@@ -130,6 +130,8 @@ test('the page behind a link for friends: guessing, the answer, your own photo a
     await press(page, '#report-toggle');
     await page.until(() => document.getElementById('report-panel').checkVisibility());
     wrong.push(...await inspect(page, 'why it is reported'));
+    await page.run(() => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    assert.deepEqual(await page.run(() => [document.getElementById('report-panel').checkVisibility(), document.activeElement.id]), [false, 'report-toggle'], 'Escape closes the question');
 
     await page.go(`${server.url}/guess/${WAITING}`);
     await page.until(() => document.getElementById('guess-stage').checkVisibility() && document.getElementById('guess-img').complete);

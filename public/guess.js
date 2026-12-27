@@ -135,6 +135,7 @@ reportCancel.addEventListener('click', () => {
   closeReport();
   reportToggle.focus();
 });
+reportPanel.addEventListener('keydown', event => { if (event.key === 'Escape' && !reportCancel.disabled) reportCancel.click(); });
 reportSubmit.addEventListener('click', async () => {
   const problem = words => {
     reportError.textContent = words;
