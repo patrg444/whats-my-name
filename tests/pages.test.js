@@ -169,6 +169,17 @@ test('your private results: asking for the link, a wrong one, the guesses, a pho
     await page.until(() => document.getElementById('token-error').checkVisibility());
     wrong.push(...await inspect(page, 'with a wrong link'));
 
+    // A private link that belongs to somebody else, then the right one: that one also opens after a reload.
+    await page.go(`${server.url}/results/${LIVE}?other#key=${'b'.repeat(32)}`);
+    await page.until(() => document.getElementById('results-not-found').checkVisibility());
+    await press(page, '#try-different-key');
+    await page.run(key => { document.getElementById('owner-key-input').value = `https://namemyface.com/results/u_00000000000000a1#key=${key}`; }, OWNER);
+    await press(page, '#token-submit');
+    await page.until(() => document.getElementById('results-panel').checkVisibility());
+    await page.go(await page.run(() => `${location.pathname}?reloaded${location.hash}`).then(path => server.url + path));
+    await page.until(() => ['results-panel', 'results-not-found'].some(id => document.getElementById(id).checkVisibility()));
+    assert.equal(await page.run(() => document.getElementById('results-panel').checkVisibility()), true);
+
     await page.go(`${server.url}/results/${LIVE}?mine#key=${OWNER}`);
     await page.until(() => document.querySelector('#results-panel img')?.naturalWidth && document.querySelectorAll('#results-panel .reveal-top-list').length === 2);
     assert.deepEqual(await page.run(() => [...document.querySelectorAll('#results-panel .res-list-title')].map(title => title.textContent)), ['Top 5 names for your photo', 'Guesses so far']);

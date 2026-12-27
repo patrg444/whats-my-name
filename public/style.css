@@ -78,6 +78,7 @@ button, a, input, select, label, summary { touch-action: manipulation; }
 a { color: inherit; }
 svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: square; stroke-linejoin: miter; }
 :focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+#over { outline: 0; }   /* the heading only takes the focus so that Enter plays again */
 .dock :focus-visible { outline-offset: -6px; }
 .dock > .go:focus-visible { outline-color: var(--go-text); }
 .bar :focus-visible, .tabs :focus-visible, .stage :focus-visible, .tag-panel :focus-visible, .message :focus-visible { outline-color: #fff; }

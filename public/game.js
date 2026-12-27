@@ -500,7 +500,7 @@ function showReturningDailyEnd(stats) {
   renderEndSuites(stats);
   show('end');
   $('end').scrollTo(0, 0);
-  againBtn.focus({ preventScroll: true });
+  $('over').focus({ preventScroll: true });   // Enter still plays again, without a ring around the button
 }
 
 async function finish() {
@@ -535,7 +535,7 @@ async function finish() {
   renderEndSuites(stats);
   show('end');
   $('end').scrollTo(0, 0);
-  againBtn.focus({ preventScroll: true });
+  $('over').focus({ preventScroll: true });   // Enter still plays again, without a ring around the button
 }
 
 function handleAgain() {

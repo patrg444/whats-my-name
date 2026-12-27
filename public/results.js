@@ -119,6 +119,7 @@ function renderResults(item) {
       setBanner('');
       $('not-found-title').textContent = 'Portrait removed';
       $('not-found-copy').textContent = "Your photo, the name you gave and every guess about it are deleted. The link you sent to friends doesn't work any more.";
+      $('try-different-key').hidden = true;
       showPanel('not-found');
     } catch {
       removeBtn.disabled = false;
@@ -174,6 +175,7 @@ function renderResults(item) {
 
 async function loadResults(key) {
   showPanel('loading');
+  $('try-different-key').hidden = false;
   setBanner('');
   try {
     const res = await fetch(`/api/profile?owner=${encodeURIComponent(key)}`);
@@ -207,6 +209,7 @@ tokenForm.addEventListener('submit', event => {
     return;
   }
   try { localStorage.setItem('profile_owner', parsed); } catch { /* ignore */ }
+  history.replaceState(null, '', `${location.pathname}${location.search}#key=${parsed}`);   // so that a reload opens this one too
   activeKey = parsed;
   loadResults(parsed);
 });

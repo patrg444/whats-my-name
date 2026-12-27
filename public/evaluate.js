@@ -538,11 +538,16 @@ restorePanel.addEventListener('submit', async event => {
   try { localStorage.setItem('profile_owner', parsed); } catch { /* ignore */ }
   history.replaceState(null, '', `${location.pathname}${location.search}#key=${parsed}`);
   const data = await refreshDashboard();
+  if (!data) {
+    restoreError.textContent = "Your photos didn't load. Check your connection and try again.";
+    restoreError.hidden = false;
+    return;
+  }
   restorePanel.hidden = true;
   restoreToggle.setAttribute('aria-expanded', 'false');
   restoreInput.value = '';
   if (!views.hidden) showView('photos');
-  const count = data?.profiles?.length ?? 0;
+  const count = data.profiles?.length ?? 0;
   setBanner(
     count > 0
       ? `Found ${count} ${count === 1 ? 'photo' : 'photos'} for that private link.`

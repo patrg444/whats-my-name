@@ -263,6 +263,7 @@ test('/guess/:id friend guessing, owner self-view guard, /results/:id key lookup
     await clickVisible(resultsPage, '#results-panel .danger-btn');
     await resultsPage.until(() => !document.getElementById('results-not-found').hidden);
     assert.equal(await resultsPage.run(() => document.getElementById('not-found-title').textContent), 'Portrait removed');
+    assert.equal(await resultsPage.run(() => document.getElementById('try-different-key').checkVisibility()), false, 'nothing left to look for after removing it yourself');
 
     // /guess/:id returns 410 Portrait removed after withdrawal
     const apiRes = await fetch(`${server.url}/api/person/${personId}`);
@@ -523,6 +524,13 @@ test('/evaluate.html mobile dashboard buttons do not shrink/clip text and restor
     await clickVisible(freshPage, '#restore-key-toggle');
     await freshPage.until(() => !document.getElementById('restore-key-panel').hidden);
     await freshPage.run(url => { document.getElementById('restore-key-input').value = url; }, `${server.url}/evaluate.html#key=${savedKey}`);
+    // Without a connection the page says so, and doesn't claim that there are no photos.
+    await freshPage.run(() => { window.realFetch = window.fetch; window.fetch = () => Promise.reject(new TypeError('Failed to fetch')); });
+    await clickVisible(freshPage, '#restore-key-submit');
+    await freshPage.until(() => document.getElementById('restore-key-error').checkVisibility());
+    assert.equal(await freshPage.run(() => document.getElementById('restore-key-error').textContent), "Your photos didn't load. Check your connection and try again.");
+    assert.equal(await freshPage.run(() => document.getElementById('payment-banner').hidden), true);
+    await freshPage.run(() => { window.fetch = window.realFetch; });
     await clickVisible(freshPage, '#restore-key-submit');
     await freshPage.until(() => {
       const card = document.querySelector('#eval-list .eval-card');

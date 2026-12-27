@@ -400,6 +400,9 @@ game('a finished round shows the score and every face with its name, one button 
   assert.ok(completeReq, 'POST /api/daily/complete should be sent on daily completion');
   assert.deepEqual(JSON.parse(completeReq.body).ids, everybody.map(({ id }) => id));
 
+  // The heading has the focus: no ring around a button that nobody chose, and Enter still plays again.
+  assert.deepEqual(await page.run(() => [document.activeElement.id, getComputedStyle(document.activeElement).outlineStyle, document.querySelectorAll('.dock :focus-visible').length]), ['over', 'none', 0]);
+
   // Seamless Enter key on Round complete starts a clean shuffled round
   await page.wait(160);
   await page.enter();
