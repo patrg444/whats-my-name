@@ -38,7 +38,7 @@
       <div class="removal-paths">
         <article class="removal-path">
           <h3>You uploaded it</h3>
-          <p>Remove any photo you sent, free or paid, in two clicks. Open your photos in the browser you sent it from, or open its private results link.</p>
+          <p>Remove any photo you sent in two clicks. Open your photos in the browser you sent it from, or open its private results link.</p>
           <a class="btn" href="/evaluate.html">Open my photos</a>
         </article>
 
@@ -62,8 +62,8 @@
             <li><strong>Finished daily rounds</strong> Finishing today's 8-portrait round stores one anonymous line: the date and time, your browser's random ID, how many portraits you guessed, skipped and matched, and your average score. It brings your result back when you return the same day, and lets the text you share say how you did compared with other players. Your streak is kept only in your browser.</li>
             <li><strong>Portraits you upload</strong> Your cropped portrait, your first name and any nicknames you added, whether you chose woman or man, the names and scores your photo got, which wording you agreed to and when, and a random private key. Your browser keeps that key: it opens your results and lets you remove the portrait.</li>
             <li><strong>What stays after a photo is gone</strong> A record under its random ID: which wording you agreed to and when, and when the photo was approved and removed. It has no name, photo or guesses in it. If we didn't approve your photo it also has the reason, and your private key until you dismiss that message. Your private key stays there too while you can still replace a photo you paid for.</li>
-            <li><strong>Reports</strong> If you report a photo, the reason, the time and your browser's random ID are stored with it. They are deleted together with the photo, or when a person approves it.</li>
-            <li><strong>Paid passes</strong> If you choose a paid pass, the server stores Stripe's references to your payment and customer record, so that your portrait gets its priority placement. For a monthly pass it also keeps the subscription reference with your private key, so the pass still works after you remove a portrait.</li>
+            <li><strong>Reports</strong> If you report a photo, the reason, the time and your browser's random ID are stored with it until a person clears the report or deletes the photo.</li>
+            <li><strong>Payments</strong> Submitting a photo costs $2 one-time through Stripe. The server stores Stripe's references to your payment and customer record, and grants a free re-upload if a photo isn't approved or is removed by you before approval.</li>
           </ul>
         </details>
 
@@ -79,8 +79,8 @@
 
         <details class="fact">
           <summary><h3 id="review-heading">Every photo is checked before the public game</h3></summary>
-          <p>Your friend link works as soon as you send your photo, or as soon as you've paid if you chose a paid option. Whoever has the link can open the photo, guess your name and report the photo. We ask search engines not to list it.</p>
-          <p>A person checks every photo before it joins the public game. If somebody reports a photo that hasn't been checked yet, its link stops working until a person has looked at it. A photo that isn't approved is deleted, and its sender is told why.</p>
+          <p>After payment, a person checks your photo before it joins the public game. Nobody else can view or guess an unapproved photo while it waits for approval.</p>
+          <p>A photo that isn't approved is deleted with the reason shown on your private photos page, and you can send another photo once without paying again.</p>
         </details>
 
         <details class="fact">
@@ -93,13 +93,8 @@
 
         <details class="fact">
           <summary><h3 id="deleted-heading">What removing a photo deletes</h3></summary>
-          <p>Removing a photo deletes the portrait, the first name and nicknames you gave, your choice of woman or man, the names and scores it got, and every guess made about it, so its results go too and the link you sent to friends stops working.</p>
+          <p>Removing a photo deletes the portrait, the first name and nicknames you gave, your choice of woman or man, the names and scores it got, and every guess made about it, so its results go too.</p>
           <p>A browser that already loaded the portrait can keep showing it for up to five minutes, and our hosting provider's automatic recovery copies can hold it for up to 30 days before they expire.</p>
-        </details>
-
-        <details class="fact">
-          <summary><h3 id="cancel-heading">Cancelling a monthly pass</h3></summary>
-          <p>The Unlimited pass renews every month until you cancel it, and removing a portrait does not cancel it. To cancel, choose "Manage or cancel a monthly pass" on the <a href="/evaluate.html">Upload your photo</a> page and sign in to Stripe with the email address you paid with. When the pass ends, your live portrait is paused, and it stays on that page until you remove it.</p>
         </details>
 
         <details class="fact">

@@ -12,10 +12,7 @@ export function readSettings(env = {}) {
     groupAccents: pick('GROUP_ACCENTS', 'yes', 'no') === 'yes',
     guessesBy: pick('GUESSES_BY', 'player', 'owner', 'ai', 'test'),
     people: pick('PEOPLE', 'made-up', 'live', 'none'),
-    stripeSingleUrl: env.STRIPE_SINGLE_LINK || 'https://buy.stripe.com/28EdR8frs5J21Dx9uF2881X',
-    stripeMonthlyUrl: env.STRIPE_MONTHLY_LINK || 'https://buy.stripe.com/6oU6oGfrs6N62HBdKV2881Y',
-    // Stripe's customer portal, where a monthly pass is cancelled. The pass is not sold without it.
-    stripePortalUrl: /^https:\/\//.test(env.STRIPE_PORTAL_LINK ?? '') ? env.STRIPE_PORTAL_LINK : '',
+    stripeSingleUrl: env.STRIPE_SINGLE_LINK || 'https://buy.stripe.com/cNiaEWdjkb3mdmfbCN2881Z',
     stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET || '',
     // Opens /review.html, where submitted photos are approved. Without one that is hard to guess, no photos are taken at all.
     reviewKey: (env.REVIEW_KEY ?? '').length >= 20 ? env.REVIEW_KEY : '',

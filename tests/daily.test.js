@@ -396,22 +396,30 @@ test('src/worker.js Game DO SQLite parity matches Node server for topGuesses, co
     const doStats = await (await askDo(`/api/daily/stats?date=${today}&mode=daily&player=${playerA}`)).json();
     assert.deepEqual(doStats, nodeStats);
 
-    // Worker top-level fetch parity for /post-a-photo, /guess/:id, /results/:id
+    // Worker top-level fetch parity for /post-a-photo, /results/:id, and removed /guess/:id
     const env = {
       GAME: { idFromName: name => name, get: () => gameDo },
-      ASSETS: { fetch: req => new Response(`asset:${new URL(req.url).pathname}`, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } }) }
+      ASSETS: {
+        fetch: req => {
+          const p = new URL(req.url).pathname;
+          if (/^\/guess(?:\.html|\/|$)/.test(p)) return new Response('Not found', { status: 404 });
+          return new Response(`asset:${p}`, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+        }
+      }
     };
     const redir = await workerDefault.fetch(new Request('https://namemyface.com/post-a-photo'), env);
     assert.equal(redir.status, 302);
     assert.equal(redir.headers.get('location'), '/evaluate.html');
 
-    for (const [reqPath, expectedAsset] of [['/guess/u_0123456789abcdef', '/guess.html'], ['/results/u_0123456789abcdef', '/results.html']]) {
-      const res = await workerDefault.fetch(new Request(`https://namemyface.com${reqPath}`), env);
-      assert.equal(res.status, 200);
-      assert.equal(await res.text(), `asset:${expectedAsset}`);
-      assert.equal(res.headers.get('cache-control'), 'no-store');
-      assert.ok(res.headers.get('content-security-policy'));
-    }
+    const res = await workerDefault.fetch(new Request('https://namemyface.com/results/u_0123456789abcdef'), env);
+    assert.equal(res.status, 200);
+    assert.equal(await res.text(), 'asset:/results.html');
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    assert.ok(res.headers.get('content-security-policy'));
+
+    const guessRes = await workerDefault.fetch(new Request('https://namemyface.com/guess/u_0123456789abcdef'), env);
+    assert.equal(guessRes.status, 404);
+    assert.equal(guessRes.headers.get('x-robots-tag'), 'noindex');
   } finally {
     close();
     await server.close();

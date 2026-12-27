@@ -232,7 +232,7 @@ export function openDurableVotes(storage) {
 
     guessableProfile(id) {
       const rows = storage.sql.exec(
-        `SELECT id, owner_token, name, also_right, gender, ai_priors FROM profiles WHERE id = ? AND status IN ('active', 'review') LIMIT 1`,
+        `SELECT id, owner_token, name, also_right, gender, ai_priors FROM profiles WHERE id = ? AND status = 'active' LIMIT 1`,
         id
       ).toArray();
       if (!rows.length) return null;
@@ -629,10 +629,7 @@ export default {
     }
     let assetRequest = request;
     let isDynamicPage = false;
-    if (/^\/guess\/[a-zA-Z0-9_-]{1,40}$/.test(pathname)) {
-      assetRequest = new Request(new URL('/guess.html', url), request);
-      isDynamicPage = true;
-    } else if (/^\/results\/[a-zA-Z0-9_-]{1,40}$/.test(pathname)) {
+    if (/^\/results\/[a-zA-Z0-9_-]{1,40}$/.test(pathname)) {
       assetRequest = new Request(new URL('/results.html', url), request);
       isDynamicPage = true;
     }

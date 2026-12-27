@@ -41,20 +41,52 @@ const approve = async (server, id) => {
   assert.equal(status, 200);
 };
 
-test('draft -> signed Stripe webhook payment -> approval -> priority live rotation -> evaluation report -> monthly swap -> removal', async () => {
+test('draft -> signed Stripe webhook payment -> pre-approval lockdown -> approval -> priority live rotation -> evaluation report -> removal', async () => {
   const server = await startServer({
     env: {
       MIN_VOTES: '20',
       STRIPE_SINGLE_LINK: 'https://buy.stripe.com/test_single',
-      STRIPE_MONTHLY_LINK: 'https://buy.stripe.com/test_monthly',
-      STRIPE_PORTAL_LINK: 'https://billing.stripe.com/p/login/test_portal',
       STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
       REVIEW_KEY
     }
   });
 
   try {
-    // 1. Create a pending monthly profile draft
+    // 0. Non-single plans and invalid plan values are rejected with 400; /api/profile/swap returns 404
+    for (const badPlan of ['free', 'monthly', null, '', 'pro']) {
+      const badRes = await ask(server, '/api/profile/draft', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ownerToken: OWNER,
+          name: 'Patrick',
+          plan: badPlan,
+          imageBase64: SAMPLE_BASE64,
+          ...AGREED
+        })
+      });
+      assert.equal(badRes.status, 400, `plan=${JSON.stringify(badPlan)}`);
+      assert.equal(JSON.parse(badRes.text).error, 'Only the $2 single-photo submission is available.');
+    }
+
+    const swapRes = await ask(server, '/api/profile/swap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ownerToken: OWNER,
+        name: 'Patrick',
+        imageBase64: SAMPLE_BASE64,
+        ...AGREED
+      })
+    });
+    assert.equal(swapRes.status, 404);
+
+    const initDash = JSON.parse((await ask(server, `/api/profile?owner=${OWNER}`)).text);
+    assert.deepEqual(initDash.plans, { singleConfigured: true, monthlyConfigured: false });
+    assert.deepEqual(initDash.pass, { active: false, manageUrl: null });
+    assert.equal(initDash.replacementDue, false);
+
+    // 1. Create a pending single-photo draft (plan omitted or 'single')
     const draftRes = await ask(server, '/api/profile/draft', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -62,7 +94,7 @@ test('draft -> signed Stripe webhook payment -> approval -> priority live rotati
         ownerToken: OWNER,
         name: 'patrick',
         alsoRight: 'Pat, Paddy',
-        plan: 'monthly',
+        plan: 'single',
         imageBase64: SAMPLE_BASE64,
         ...AGREED
       })
@@ -71,11 +103,20 @@ test('draft -> signed Stripe webhook payment -> approval -> priority live rotati
     const draft = JSON.parse(draftRes.text);
     assert.match(draft.id, /^u_[0-9a-f]{16}$/);
     assert.equal(draft.status, 'pending');
-    assert.equal(draft.checkoutUrl, `https://buy.stripe.com/test_monthly?client_reference_id=${draft.id}`);
+    assert.equal(draft.plan, 'single');
+    assert.equal(draft.checkoutUrl, `https://buy.stripe.com/test_single?client_reference_id=${draft.id}`);
+    assert.equal('guessUrl' in draft, false);
 
-    // Pending draft is NOT yet in public /api/people rotation
+    // Pending draft is NOT in public /api/people, /api/person/:id, /api/photo/:id.jpg, or /api/guess
     const beforePay = JSON.parse((await ask(server, '/api/people')).text);
     assert.equal(beforePay.people.some(p => p.id === draft.id), false);
+    assert.equal((await ask(server, `/api/person/${draft.id}`)).status, 404);
+    assert.equal((await ask(server, `/api/photo/${draft.id}.jpg`)).status, 404);
+    assert.equal((await ask(server, '/api/guess', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ person: draft.id, player: STRANGER_1, guess: 'Patrick' })
+    })).status, 404);
 
     // Pending checkout card on /evaluate.html uses neutral 'agree' chip, never red 'wrong' pill
     if (process.env.CHROME) {
@@ -108,8 +149,7 @@ test('draft -> signed Stripe webhook payment -> approval -> priority live rotati
           id: 'cs_live_123',
           client_reference_id: draft.id,
           payment_status: 'paid',
-          customer: 'cus_123',
-          subscription: 'sub_123'
+          customer: 'cus_123'
         }
       }
     });
@@ -120,7 +160,7 @@ test('draft -> signed Stripe webhook payment -> approval -> priority live rotati
     });
     assert.equal(forged.status, 400);
 
-    // 3. Authentic HMAC-SHA256 Stripe webhook puts the profile up for approval
+    // 3. Authentic HMAC-SHA256 Stripe webhook puts the profile up for approval, still locked down from public access
     const nowSec = Math.floor(Date.now() / 1000);
     const hmac = await computeStripeHmacHex(WEBHOOK_SECRET, nowSec, eventPayload);
     const validHook = await ask(server, '/api/stripe/webhook', {
@@ -130,6 +170,17 @@ test('draft -> signed Stripe webhook payment -> approval -> priority live rotati
     });
     assert.equal(validHook.status, 200);
     assert.equal(JSON.parse((await ask(server, '/api/people')).text).people.some(p => p.id === draft.id), false);
+    assert.equal(JSON.parse((await ask(server, '/api/people?mode=daily')).text).people.some(p => p.id === draft.id), false);
+    assert.equal((await ask(server, `/api/person/${draft.id}`)).status, 404);
+    assert.equal((await ask(server, `/api/photo/${draft.id}.jpg`)).status, 404);
+    assert.equal((await ask(server, `/api/photo/${draft.id}.jpg`, { headers: bearer(OWNER) })).status, 200);
+    assert.equal((await ask(server, `/api/photo/${draft.id}.jpg`, { headers: bearer(REVIEW_KEY) })).status, 200);
+    assert.equal((await ask(server, '/api/guess', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ person: draft.id, player: STRANGER_1, guess: 'Patrick' })
+    })).status, 404);
+
     await approve(server, draft.id);
 
     // 4. Portrait is now FIRST in priority live rotation without leaking the owner's name
@@ -137,6 +188,7 @@ test('draft -> signed Stripe webhook payment -> approval -> priority live rotati
     assert.equal(afterPay.people[0].id, draft.id);
     assert.deepEqual(Object.keys(afterPay.people[0]), ['id', 'face', 'alt', 'width', 'height']);
     assert.equal(JSON.stringify(afterPay.people[0]).toLowerCase().includes('patrick'), false);
+    assert.equal((await ask(server, `/api/person/${draft.id}`)).status, 200);
 
     // Binary JPEG photo serves cleanly bit-for-bit
     const photoRes = await ask(server, `/api/photo/${draft.id}.jpg`);
@@ -158,220 +210,145 @@ test('draft -> signed Stripe webhook payment -> approval -> priority live rotati
       assert.equal(body.voters, idx, typed);
     }
 
-    // 6. Owner fetches their live Name-Evaluation Dashboard
+    // 6. Owner fetches their live Name-Evaluation Dashboard (zero guessUrl)
     const evalRes = await ask(server, `/api/profile?owner=${OWNER}`);
     assert.equal(evalRes.status, 200);
     const report = JSON.parse(evalRes.text).profiles[0];
     assert.equal(report.status, 'active');
+    assert.equal(report.resultsUrl, `/results/${draft.id}`);
+    assert.equal('guessUrl' in report, false);
     assert.equal(report.voters, 3);
     assert.equal(report.rightCount, 1);
     assert.equal(report.rightPercent, 33);
     assert.ok(report.headline.includes('a Daniel (67%)'));
     assert.deepEqual(report.breakdown.map(b => [b.name, b.count, b.isRight]), [['Daniel', 2, false], ['Pat', 1, true]]);
 
-    // 7. Active monthly subscriber can swap to a new photo without paying again, and it goes live once approved
-    const swapRes = await ask(server, '/api/profile/swap', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ownerToken: OWNER,
-        name: 'Patrick',
-        alsoRight: 'Pat',
-        imageBase64: SAMPLE_BASE64,
-        ...AGREED
-      })
-    });
-    assert.equal(swapRes.status, 200);
-    const swapped = JSON.parse(swapRes.text);
-    assert.equal(swapped.status, 'review');
-    assert.notEqual(swapped.id, draft.id);
-    await approve(server, swapped.id);
-    const afterSwap = JSON.parse((await ask(server, '/api/people')).text).people.map(p => p.id);
-    assert.deepEqual([afterSwap[0], afterSwap.includes(draft.id)], [swapped.id, false]);
-
-    // 8. Owner can remove their portrait at any time
+    // 7. Owner can remove their portrait at any time -> 410 on /api/person/:id, 404 on photo, no replacement credit for active removal
     const remRes = await ask(server, '/api/profile/remove', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: swapped.id, ownerToken: OWNER })
+      body: JSON.stringify({ id: draft.id, ownerToken: OWNER })
     });
     assert.equal(remRes.status, 200);
     const afterRemove = JSON.parse((await ask(server, '/api/people')).text);
-    assert.equal(afterRemove.people.some(p => p.id === swapped.id), false);
-    assert.equal((await ask(server, `/api/photo/${swapped.id}.jpg`)).status, 404);
+    assert.equal(afterRemove.people.some(p => p.id === draft.id), false);
+    assert.equal((await ask(server, `/api/photo/${draft.id}.jpg`)).status, 404);
+    assert.equal((await ask(server, `/api/person/${draft.id}`)).status, 410);
+    assert.equal(JSON.parse((await ask(server, `/api/profile?owner=${OWNER}`)).text).replacementDue, false);
   } finally {
     await server.close();
   }
 });
 
-test('free tier goes live once approved, needs consent, enforces max-2 cap, ranks after paid priority, and returns 410 after removal', async () => {
+test('replacement credit (replacementDue) grants free re-upload when paid photo is rejected or removed before approval', async () => {
   const server = await startServer({
     env: {
       STRIPE_SINGLE_LINK: 'https://buy.stripe.com/test_single',
-      STRIPE_MONTHLY_LINK: 'https://buy.stripe.com/test_monthly',
       STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
       REVIEW_KEY
     }
   });
 
-  try {
-    // 1. Free plan requires consent
-    const noConsent = await ask(server, '/api/profile/draft', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ownerToken: OWNER,
-        name: 'Alice',
-        gender: 'f',
-        plan: 'free',
-        imageBase64: SAMPLE_BASE64
-      })
-    });
-    assert.equal(noConsent.status, 400);
-    assert.match(JSON.parse(noConsent.text).error, /tick the box to agree/);
-
-    // 2. First free portrait waits for approval
-    const f1Res = await ask(server, '/api/profile/draft', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ownerToken: OWNER,
-        name: 'Alice',
-        alsoRight: 'Ali',
-        plan: 'free',
-        ...AGREED,
-        imageBase64: SAMPLE_BASE64
-      })
-    });
-    assert.equal(f1Res.status, 201);
-    const f1 = JSON.parse(f1Res.text);
-    assert.equal(f1.status, 'review');
-    assert.equal(f1.plan, 'free');
-    assert.equal(f1.checkoutUrl, null);
-    assert.equal(f1.guessUrl, `/guess/${f1.id}`);
-    assert.equal(f1.resultsUrl, `/results/${f1.id}`);
-
-    const reviewRes = await ask(server, `/api/person/${f1.id}`);
-    assert.equal(reviewRes.status, 200);
-    assert.match(reviewRes.headers['x-robots-tag'], /\bnoindex\b/);
-    assert.match(reviewRes.headers['cache-control'], /\bno-store\b/);
-    const reviewBody = JSON.parse(reviewRes.text);
-    assert.equal(reviewBody.status, 'review');
-    assert.equal(reviewBody.unlisted, true);
-    assert.equal(JSON.stringify(reviewBody).toLowerCase().includes('alice'), false);
-    assert.equal(JSON.parse((await ask(server, '/api/people')).text).people.some(p => p.id === f1.id), false);
-    assert.equal(JSON.parse((await ask(server, '/api/people?mode=daily')).text).people.some(p => p.id === f1.id), false);
-    await approve(server, f1.id);
-
-    // Visible via /api/person/:id and /api/people
-    const p1 = JSON.parse((await ask(server, `/api/person/${f1.id}`)).text);
-    assert.equal(p1.status, 'active');
-    assert.equal(p1.person.community, true);
-    assert.equal(JSON.stringify(p1).toLowerCase().includes('alice'), false);
-
-    // 3. Second free portrait succeeds
-    const f2Res = await ask(server, '/api/profile/draft', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ownerToken: OWNER,
-        name: 'Claire',
-        plan: 'free',
-        ...AGREED,
-        imageBase64: SAMPLE_BASE64
-      })
-    });
-    assert.equal(f2Res.status, 201);
-    const f2 = JSON.parse(f2Res.text);
-
-    // 4. Third free portrait hits max-2 cap (429), because one that is waiting counts too
-    const f3Res = await ask(server, '/api/profile/draft', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ownerToken: OWNER,
-        name: 'Sophie',
-        plan: 'free',
-        ...AGREED,
-        imageBase64: SAMPLE_BASE64
-      })
-    });
-    assert.equal(f3Res.status, 429);
-    await approve(server, f2.id);
-
-    // 5. Paid single profile ranks ahead of free profiles even when free profiles have 0 votes and paid has votes
-    await ask(server, '/api/guess', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ person: f1.id, player: STRANGER_1, guess: 'Alice' })
-    });
-    const paidDraft = JSON.parse((await ask(server, '/api/profile/draft', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ownerToken: STRANGER_2,
-        name: 'Lucas',
-        plan: 'single',
-        imageBase64: SAMPLE_BASE64,
-        ...AGREED
-      })
-    })).text);
-    // Pending paid draft is 404 on /api/person/:id before activation
-    assert.equal((await ask(server, `/api/person/${paidDraft.id}`)).status, 404);
-
+  const payFor = async id => {
     const payload = JSON.stringify({
-      id: 'evt_paid_1',
+      id: `evt_${id}`,
       type: 'checkout.session.completed',
-      data: { object: { id: 'cs_1', client_reference_id: paidDraft.id, payment_status: 'paid' } }
+      data: { object: { id: `cs_${id}`, client_reference_id: id, payment_status: 'paid' } }
     });
     const nowSec = Math.floor(Date.now() / 1000);
     const hmac = await computeStripeHmacHex(WEBHOOK_SECRET, nowSec, payload);
-    await ask(server, '/api/stripe/webhook', {
+    const res = await ask(server, '/api/stripe/webhook', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Stripe-Signature': `t=${nowSec},v1=${hmac}` },
       body: payload
     });
-    await approve(server, paidDraft.id);
-    // Give paid profile 2 votes (more than f2's 0 votes)
-    await ask(server, '/api/guess', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ person: paidDraft.id, player: STRANGER_1, guess: 'Lucas' })
-    });
-    await ask(server, '/api/guess', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ person: paidDraft.id, player: STRANGER_3, guess: 'Luke' })
-    });
+    assert.equal(res.status, 200);
+  };
 
+  try {
+    // 1. Base consent required
+    const noConsent = await ask(server, '/api/profile/draft', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ownerToken: OWNER, name: 'Alice', gender: 'f', imageBase64: SAMPLE_BASE64 })
+    });
+    assert.equal(noConsent.status, 400);
+    assert.match(JSON.parse(noConsent.text).error, /tick the box to agree/);
+
+    // 2. Omitted plan defaults to 'single' -> pending -> paid -> rejected in review -> replacementDue: true
+    const d1Res = await ask(server, '/api/profile/draft', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ownerToken: OWNER, name: 'Alice', alsoRight: 'Ali', ...AGREED, imageBase64: SAMPLE_BASE64 })
+    });
+    assert.equal(d1Res.status, 201);
+    const d1 = JSON.parse(d1Res.text);
+    assert.equal(d1.status, 'pending');
+    assert.equal(d1.plan, 'single');
+    await payFor(d1.id);
+
+    const rej = await ask(server, '/api/review', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...bearer(REVIEW_KEY) },
+      body: JSON.stringify({ id: d1.id, decision: 'reject', reason: 'unclear' })
+    });
+    assert.equal(rej.status, 200);
+    const dashAfterReject = JSON.parse((await ask(server, `/api/profile?owner=${OWNER}`)).text);
+    assert.equal(dashAfterReject.replacementDue, true);
+    assert.equal(dashAfterReject.notices[0].replacement, true);
+
+    // 3. Free re-upload consumes replacement credit: status='review', checkoutUrl=null, resultsUrl present, zero guessUrl
+    const d2Res = await ask(server, '/api/profile/draft', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ownerToken: OWNER, name: 'Claire', ...AGREED, imageBase64: SAMPLE_BASE64 })
+    });
+    assert.equal(d2Res.status, 201);
+    const d2 = JSON.parse(d2Res.text);
+    assert.equal(d2.status, 'review');
+    assert.equal(d2.plan, 'single');
+    assert.equal(d2.checkoutUrl, null);
+    assert.equal(d2.resultsUrl, `/results/${d2.id}`);
+    assert.equal('guessUrl' in d2, false);
+
+    // Replacement credit is now consumed; next draft requires payment
+    const d3Res = await ask(server, '/api/profile/draft', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ownerToken: OWNER, name: 'Sophie', ...AGREED, imageBase64: SAMPLE_BASE64 })
+    });
+    assert.equal(d3Res.status, 201);
+    const d3 = JSON.parse(d3Res.text);
+    assert.equal(d3.status, 'pending');
+
+    // 4. Owner removing d2 while still in 'review' restores replacementDue: true
+    assert.equal((await ask(server, '/api/profile/remove', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: d2.id, ownerToken: OWNER })
+    })).status, 200);
+    assert.equal(JSON.parse((await ask(server, `/api/profile?owner=${OWNER}`)).text).replacementDue, true);
+
+    // 5. Removing pending (unpaid) d3 does NOT grant replacementDue (already true from d2; consume d2 first)
+    const d4Res = await ask(server, '/api/profile/draft', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ownerToken: OWNER, name: 'Elena', ...AGREED, imageBase64: SAMPLE_BASE64 })
+    });
+    const d4 = JSON.parse(d4Res.text);
+    assert.equal(d4.status, 'review');
+    await approve(server, d4.id);
+
+    assert.equal((await ask(server, '/api/profile/remove', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: d3.id, ownerToken: OWNER })
+    })).status, 200);
+    assert.equal(JSON.parse((await ask(server, `/api/profile?owner=${OWNER}`)).text).replacementDue, false);
+
+    // 6. Active single paid portraits rank ahead of curated deck in /api/people
     const allPool = JSON.parse((await ask(server, '/api/people')).text);
-    assert.deepEqual(allPool.people.filter(p => p.id.startsWith('u_')).map(p => p.id), [paidDraft.id, f2.id, f1.id]);
-
-    // 6. Owner profile evaluation includes guessUrl and resultsUrl
-    const evalList = JSON.parse((await ask(server, `/api/profile?owner=${OWNER}`)).text).profiles;
-    assert.equal(evalList.length, 2);
-    assert.equal(evalList[0].guessUrl, `/guess/${evalList[0].id}`);
-    assert.equal(evalList[0].resultsUrl, `/results/${evalList[0].id}`);
-
-    // 7. Removing a free profile returns 410 on /api/person/:id and frees a slot for a new free profile
-    const rm = await ask(server, '/api/profile/remove', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: f1.id, ownerToken: OWNER })
-    });
-    assert.equal(rm.status, 200);
-    assert.equal((await ask(server, `/api/person/${f1.id}`)).status, 410);
-
-    const f3Retry = await ask(server, '/api/profile/draft', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ownerToken: OWNER,
-        name: 'Sophie',
-        plan: 'free',
-        ...AGREED,
-        imageBase64: SAMPLE_BASE64
-      })
-    });
-    assert.equal(f3Retry.status, 201);
+    assert.equal(allPool.people[0].id, d4.id);
   } finally {
     await server.close();
   }
@@ -391,19 +368,34 @@ test('Worker-safe pure-JS sha256Hex, zero node:* imports in Worker modules, and 
 });
 
 test('unbundled ML calibration opt-in, approval gate, live withdrawal/re-opt-in, self-vote guard, pre-reveal export, DO parity, and CLI salt handling', async () => {
-  const server = await startServer({ env: { MIN_VOTES: '2', REVIEW_KEY } });
+  const server = await startServer({ env: { MIN_VOTES: '2', REVIEW_KEY, STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET } });
   const OPTED_OUT_OWNER = '1'.repeat(32);
   const OPTED_IN_OWNER = '2'.repeat(32);
+  const payFor = async id => {
+    const payload = JSON.stringify({
+      id: `evt_${id}`,
+      type: 'checkout.session.completed',
+      data: { object: { id: `cs_${id}`, client_reference_id: id, payment_status: 'paid' } }
+    });
+    const nowSec = Math.floor(Date.now() / 1000);
+    const hmac = await computeStripeHmacHex(WEBHOOK_SECRET, nowSec, payload);
+    const res = await ask(server, '/api/stripe/webhook', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Stripe-Signature': `t=${nowSec},v1=${hmac}` },
+      body: payload
+    });
+    assert.equal(res.status, 200);
+  };
 
   try {
-    // Non-boolean mlConsent is rejected cleanly on draft & swap
+    // Non-boolean mlConsent is rejected cleanly on draft
     const badMl = await ask(server, '/api/profile/draft', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         ownerToken: OPTED_IN_OWNER,
         name: 'Mateo',
-        plan: 'free',
+        plan: 'single',
         ...AGREED,
         mlConsent: 'yes',
         imageBase64: SAMPLE_BASE64
@@ -418,14 +410,15 @@ test('unbundled ML calibration opt-in, approval gate, live withdrawal/re-opt-in,
       body: JSON.stringify({
         ownerToken: OPTED_OUT_OWNER,
         name: 'Claire',
-        plan: 'free',
+        plan: 'single',
         ...AGREED,
         imageBase64: SAMPLE_BASE64
       })
     })).text);
-    assert.equal(optedOutDraft.status, 'review');
+    assert.equal(optedOutDraft.status, 'pending');
     assert.equal(optedOutDraft.mlConsent, false);
     assert.equal(optedOutDraft.mlConsentVersion, null);
+    await payFor(optedOutDraft.id);
     await approve(server, optedOutDraft.id);
 
     // 2. Explicit mlConsent: true records versioned consent, but stays excluded while awaiting human approval
@@ -436,15 +429,16 @@ test('unbundled ML calibration opt-in, approval gate, live withdrawal/re-opt-in,
         ownerToken: OPTED_IN_OWNER,
         name: 'Mateo',
         alsoRight: 'Matt',
-        plan: 'free',
+        plan: 'single',
         ...AGREED,
         mlConsent: true,
         imageBase64: SAMPLE_BASE64
       })
     })).text);
-    assert.equal(optedInDraft.status, 'review');
+    assert.equal(optedInDraft.status, 'pending');
     assert.equal(optedInDraft.mlConsent, true);
     assert.equal(optedInDraft.mlConsentVersion, ML_CONSENT_VERSION);
+    await payFor(optedInDraft.id);
     assert.equal(server.votes.consentedCalibrationDataset({ minVotes: 0 }).totalConsentedPortraits, 0, 'unapproved portrait must stay excluded');
 
     await approve(server, optedInDraft.id);

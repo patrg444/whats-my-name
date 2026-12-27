@@ -13,12 +13,9 @@ import worker, { Game } from '../src/worker.js';
 
 const WEBHOOK_SECRET = 'made-up-for-these-tests';
 export const REVIEW_KEY = 'also-made-up-for-these-tests';
-export const PORTAL = 'https://billing.stripe.com/p/login/test_portal';
 const ENV = {
   GUESSES_BY: 'player',
   STRIPE_SINGLE_LINK: 'https://buy.stripe.com/test_single',
-  STRIPE_MONTHLY_LINK: 'https://buy.stripe.com/test_monthly',
-  STRIPE_PORTAL_LINK: PORTAL,
   STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
   REVIEW_KEY
 };
@@ -138,7 +135,7 @@ export function openSite(backend, { env = {}, ai = null, prepare } = {}) {
     approve: id => decide({ id, decision: 'approve' }),
     reject: (id, reason = 'not-you') => decide({ id, decision: 'reject', reason }),
     toCheck: async () => (await decide()).body,
-    pay: (id, subscription = null) => stripe('checkout.session.completed', { id: 'cs_test', client_reference_id: id, payment_status: 'paid', customer: 'cus_test', subscription }),
+    pay: (id, subscription = null, customer = 'cus_test') => stripe('checkout.session.completed', { id: 'cs_test', client_reference_id: id, payment_status: 'paid', customer, subscription }),
     endSubscription: id => stripe('customer.subscription.deleted', { id }),
     /** Looks straight into the database, past everything the site itself would leave out. */
     rows(query, ...values) {

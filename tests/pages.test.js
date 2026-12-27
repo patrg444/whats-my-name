@@ -17,9 +17,9 @@ let chrome;
 before(async () => { chrome = await openChrome(); });
 after(() => chrome.close());
 
-/** A drawn shape as the photo: one photo in the game, with scores and guesses, and one that waits for approval while friends guess it. */
+/** A drawn shape as the photo: one photo in the game, with scores and guesses, and one that waits for approval. */
 async function filledSite() {
-  const server = await startServer({ env: { MIN_VOTES: '3', REVIEW_KEY: 'only-for-this-test-of-the-pages', STRIPE_MONTHLY_LINK: 'https://buy.stripe.com/test_monthly', STRIPE_PORTAL_LINK: 'https://billing.stripe.com/p/login/test_portal' } });
+  const server = await startServer({ env: { MIN_VOTES: '3', REVIEW_KEY: 'only-for-this-test-of-the-pages' } });
   const page = await chrome.open(`${server.url}/icon.svg`);
   await page.go(`${server.url}/privacy.html`);
   const shape = await page.run(() => {
@@ -30,16 +30,12 @@ async function filledSite() {
   });
   await page.close();
   for (const [id, name, alsoRight] of [[LIVE, 'Jean-Christopha', ['Christopha', 'Jeanie']], [WAITING, 'Maximiliana-Wilhelmina', []]]) {
-    server.votes.createProfileDraft({ id, ownerToken: OWNER, name, alsoRight, gender: 'f', plan: 'free', status: 'review', imageBytes: Buffer.from(shape, 'base64') });
+    server.votes.createProfileDraft({ id, ownerToken: OWNER, name, alsoRight, gender: 'f', plan: 'single', status: 'review', imageBytes: Buffer.from(shape, 'base64') });
   }
   server.votes.approvePhoto(LIVE);
   server.votes.setProfileAiPriors(LIVE, { top: [['Claire', 24], ['Laura', 14], ['Hannah', 11], ['Sarah', 9], ['Emma', 7]].map(([name, score]) => ({ name, score })), tries: 1 });
   for (const [i, guess] of ['Claire', 'Claire', 'Claire', 'Jean-Christopha', 'Jean-Christopha', 'Sarah', 'Sarah', 'Emma', 'Maximiliana-Wilhelmina'].entries()) {
     const sent = await fetch(`${server.url}/api/guess`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ person: LIVE, player: (i + 1).toString(16).padStart(32, '0'), guess }) });
-    assert.equal(sent.status, 200);
-  }
-  for (const [i, guess] of ['Claire', 'Laura', 'Claire'].entries()) {
-    const sent = await fetch(`${server.url}/api/guess`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ person: WAITING, player: (i + 1).toString(16).padStart(32, 'b'), guess }) });
     assert.equal(sent.status, 200);
   }
   return { server, shape };
@@ -76,9 +72,11 @@ describe('the pages', { concurrency: 4 }, () => {
 
 test('sending a photo: the first screen, the details, an error and the photos that were sent', { timeout: 90_000 }, async () => {
   const { server, shape } = await filledSite();
-  const page = await chrome.open(`${server.url}/evaluate.html#key=${'c'.repeat(32)}`, { width: 1280, height: 800 });
+  const submitterKey = 'c'.repeat(32);
+  const page = await chrome.open(`${server.url}/evaluate.html#key=${submitterKey}`, { width: 1280, height: 800 });
   try {
-    await page.until(() => document.getElementById('monthly-plan').hidden === false && document.getElementById('drop-button').checkVisibility());
+    await page.until(() => !document.body.classList.contains('loading') && document.getElementById('drop-button').checkVisibility());
+    assert.equal(await page.run(() => Boolean(document.getElementById('plan-fieldset') || document.getElementById('monthly-plan'))), false);
     const wrong = await inspect(page, 'first screen');
     await press(page, '#restore-key-toggle');
     await page.until(() => document.getElementById('restore-key-input').checkVisibility());
@@ -95,14 +93,21 @@ test('sending a photo: the first screen, the details, an error and the photos th
       document.getElementById('real-name').value = 'Maximiliana-Wilhelmina';
     }, shape);
     await page.until(() => document.getElementById('eval-form').checkVisibility());
+    assert.equal(await page.run(() => document.getElementById('price-note').checkVisibility()), true);
     wrong.push(...await inspect(page, 'details'));
     await page.click('#submit-btn');
     await page.until(() => document.getElementById('form-error').checkVisibility());
     wrong.push(...await inspect(page, 'details with an error'));
+
+    // Grant replacement credit so submission enters review without redirecting away to Stripe Checkout
+    const creditId = 'u_00000000000000c1';
+    server.votes.createProfileDraft({ id: creditId, ownerToken: submitterKey, name: 'Prior', alsoRight: [], gender: 'f', plan: 'single', status: 'review', imageBytes: Buffer.from(shape, 'base64') });
+    assert.equal(server.votes.removeProfile({ id: creditId, ownerToken: submitterKey }), true);
+
     await press(page, '[name="gender"][value="f"]');
     await press(page, '#consent-box');
     await page.click('#submit-btn');
-    await page.until(() => document.getElementById('free-success').checkVisibility() && document.querySelector('.eval-card img')?.naturalWidth);
+    await page.until(() => document.getElementById('payment-banner').checkVisibility() && document.querySelector('.eval-card img')?.naturalWidth);
     wrong.push(...await inspect(page, 'right after sending it'));
 
     await page.go(`${server.url}/evaluate.html?mine#key=${OWNER}`);
@@ -110,48 +115,6 @@ test('sending a photo: the first screen, the details, an error and the photos th
     wrong.push(...await inspect(page, 'your photos'));
     assert.deepEqual(wrong, []);
     assert.deepEqual(page.errors, []);
-  } finally {
-    await page.close();
-    await server.close();
-  }
-});
-
-test('the page behind a link for friends: guessing, the answer, your own photo and one that is gone', { timeout: 90_000 }, async () => {
-  const { server } = await filledSite();
-  const page = await chrome.open(`${server.url}/guess/${LIVE}`, { width: 1280, height: 800 });
-  try {
-    await page.until(() => document.getElementById('guess-stage').checkVisibility() && document.getElementById('guess-img').complete);
-    const wrong = await inspect(page, 'guessing');
-    await page.run(() => document.getElementById('guess').focus());
-    await page.type('Maximiliana-Wilhelmina');
-    await page.enter();
-    await page.until(() => document.getElementById('tag').dataset.mode === 'reveal');
-    wrong.push(...await inspect(page, 'the answer'));
-    await press(page, '#report-toggle');
-    await page.until(() => document.getElementById('report-panel').checkVisibility());
-    wrong.push(...await inspect(page, 'why it is reported'));
-    await page.run(() => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
-    assert.deepEqual(await page.run(() => [document.getElementById('report-panel').checkVisibility(), document.activeElement.id]), [false, 'report-toggle'], 'Escape closes the question');
-
-    await page.go(`${server.url}/guess/${WAITING}`);
-    await page.until(() => document.getElementById('guess-stage').checkVisibility() && document.getElementById('guess-img').complete);
-    await press(page, '#report-toggle');
-    await page.run(() => { const reason = document.getElementById('report-reason'); reason.value = [...reason.options].find(option => option.value).value; reason.dispatchEvent(new Event('change', { bubbles: true })); });
-    await press(page, '#report-submit');
-    await page.until(() => document.getElementById('guess-missing').checkVisibility());
-    assert.equal(await page.run(() => document.getElementById('missing-title').textContent), 'Photo reported');
-    wrong.push(...await inspect(page, 'reported while it waited'));
-
-    await page.run(owner => localStorage.setItem('profile_owner', owner), OWNER);
-    await page.go(`${server.url}/guess/${LIVE}?mine`);
-    await page.until(() => document.getElementById('owner-notice').checkVisibility());
-    wrong.push(...await inspect(page, 'your own photo'));
-    assert.deepEqual(page.errors, []);
-
-    await page.go(`${server.url}/guess/u_00000000000000ff`);
-    await page.until(() => document.getElementById('guess-missing').checkVisibility());
-    wrong.push(...await inspect(page, 'a photo that is gone'));
-    assert.deepEqual(wrong, []);
   } finally {
     await page.close();
     await server.close();

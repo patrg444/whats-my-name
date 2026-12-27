@@ -34,9 +34,9 @@ export function check({ sample, people, files, privacy, wrangler, workerJs, game
     try {
       const config = parseJsonc(wrangler);
       if (config?.workers_dev !== false) wrong.push('wrangler.jsonc must set "workers_dev": false.');
-      for (const secret of ['REVIEW_KEY', 'STRIPE_WEBHOOK_SECRET', 'REVIEW_WEBHOOK_URL', 'REVIEW_EMAIL_TO']) if (config?.vars?.[secret]) wrong.push(`${secret} is in wrangler.jsonc, where anyone who reads the project can see it. Store it with: npx wrangler secret put ${secret}`);
-      const { STRIPE_MONTHLY_LINK: monthly, STRIPE_PORTAL_LINK: portal } = config?.vars ?? {};
-      if (monthly && !/^https:\/\//.test(portal ?? '')) look.push('STRIPE_PORTAL_LINK is missing from wrangler.jsonc, so the monthly pass is not sold and existing customers cannot cancel it on the site, although the privacy page says they can.');
+      for (const secret of ['REVIEW_KEY', 'STRIPE_WEBHOOK_SECRET', 'STRIPE_SECRET_KEY', 'REVIEW_WEBHOOK_URL', 'REVIEW_EMAIL_TO']) if (config?.vars?.[secret]) wrong.push(`${secret} is in wrangler.jsonc, where anyone who reads the project can see it. Store it with: npx wrangler secret put ${secret}`);
+      const { STRIPE_SINGLE_LINK: single } = config?.vars ?? {};
+      if (!/^https:\/\//.test(single ?? '')) look.push('STRIPE_SINGLE_LINK is missing or not an https:// URL in wrangler.jsonc, so the $2 submission checkout is not configured.');
     } catch {
       wrong.push('wrangler.jsonc is not valid JSONC.');
     }

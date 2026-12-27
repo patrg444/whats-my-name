@@ -212,27 +212,6 @@ game('a double click on Guess sends one guess and leaves the answer up', COMPUTE
   await upNow(page, second);
 });
 
-game("on the page behind a friend's link a second press stays on the answer too", COMPUTER, async (page, server) => {
-  await page.go(`${server.url}/guess/${first.id}`);
-  await page.until(() => document.getElementById('guess-stage').checkVisibility());
-  await write(page, WRONG);
-  await page.run(() => {
-    const links = document.getElementById('guess-ctas');
-    window.again = new Promise(done => new MutationObserver((changes, watch) => {
-      if (links.hidden) return;
-      watch.disconnect();
-      document.activeElement.click();
-      setTimeout(() => done(document.activeElement.id), 100);
-    }).observe(links, { attributes: true }));
-  });
-  await page.enter();
-  assert.equal(await page.run(() => window.again), 'play-daily-cta');
-  assert.equal(await page.run(() => location.pathname), `/guess/${first.id}`);
-  await page.wait(550);
-  await page.enter();
-  await page.until(() => location.pathname === '/');
-});
-
 game('it opens with clear title, progress, placeholder, controls and privacy/upload links', COMPUTER, async page => {
   assert.equal(await page.run(() => document.querySelector('.brand').textContent), "What's My Name?");
   assert.equal(await page.run(() => document.getElementById('step').textContent), '1 / 8');

@@ -98,12 +98,12 @@ function card(photo, live) {
     fail("That didn't go through. Check your connection and try again.");
   }
 
-  // What players reported about it. A photo that was reported before anybody approved it is hidden from its friend link until it is checked here.
+  // What players reported about it. A photo that was reported before anybody approved it is hidden until it is checked here.
   const reports = Array.isArray(photo.reports) ? photo.reports : [], reported = Boolean(photo.quarantined) || reports.length > 0;
   const count = reports.reduce((sum, report) => sum + (Number(report.count) || 0), 0);
   const chips = [
     ...(reported ? [make('span', 'status-chip reported', 'Reported')] : []),
-    ...(photo.quarantined ? [make('span', 'status-chip skip', 'Paused from friend link')] : []),
+    ...(photo.quarantined ? [make('span', 'status-chip skip', 'Hidden until checked')] : []),
     make('span', 'status-chip skip', PLANS[photo.plan] ?? photo.plan),
     ...(WHO[photo.gender] ? [make('span', 'status-chip skip', WHO[photo.gender])] : [])
   ];

@@ -120,10 +120,7 @@ export async function startServer({ port = 0, host, env = {}, deck = madeUp, ai 
     }
     let assetPath = pathname;
     let isDynamicPage = false;
-    if (/^\/guess\/[a-zA-Z0-9_-]{1,40}$/.test(pathname)) {
-      assetPath = '/guess.html';
-      isDynamicPage = true;
-    } else if (/^\/results\/[a-zA-Z0-9_-]{1,40}$/.test(pathname)) {
+    if (/^\/results\/[a-zA-Z0-9_-]{1,40}$/.test(pathname)) {
       assetPath = '/results.html';
       isDynamicPage = true;
     }

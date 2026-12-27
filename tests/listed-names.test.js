@@ -10,8 +10,9 @@ const both = (name, run) => { for (const backend of backends) test(`${name} (${b
 
 /** One photo and the ways this file looks at it. */
 async function upload(site, more) {
-  const { status, body } = await site.call('/api/profile/draft', { ownerToken: OWNER, name: 'Thomas', plan: 'free', imageBase64: photo('a picture '), ...AGREED, ...more });
+  const { status, body } = await site.call('/api/profile/draft', { ownerToken: OWNER, name: 'Thomas', plan: 'single', imageBase64: photo('a picture '), ...AGREED, ...more });
   assert.equal(status, 201, JSON.stringify(body));
+  assert.equal((await site.pay(body.id)).status, 200);
   let guesses = 0;
   return {
     id: body.id,
@@ -70,7 +71,8 @@ both('jokes count, but never show under a photo that has scores, nor in its repo
 both('a photo that only goes by real guesses follows the same rule', async backend => {
   const site = openSite(backend, { env: { MIN_VOTES: '1' } });
   try {
-    const hers = await upload(site, { name: 'Dunvel', gender: 'f' });              // friends guess it before it is approved
+    const hers = await upload(site, { name: 'Dunvel', gender: 'f' });
+    await site.approve(hers.id);
     await hers.guess('Edgar');
     const second = await hers.guess('Edgar');
     assert.deepEqual([second.source, second.score, second.topGuesses], ['votes', 100, []]);

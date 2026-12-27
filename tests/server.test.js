@@ -625,7 +625,7 @@ served('POST /api/daily/complete returns 400 when daily deck is empty (PEOPLE=no
   assert.equal(res.status, 400);
 }, { env: { PEOPLE: 'none' } });
 
-served('page route /post-a-photo redirects 302 to /evaluate.html and worker rewrites /guess/:id and /results/:id', async server => {
+served('page route /post-a-photo redirects 302 to /evaluate.html, worker rewrites /results/:id, and /guess* returns 404 with noindex', async server => {
   const redir = await ask(server, '/post-a-photo');
   assert.equal(redir.status, 302);
   assert.equal(redir.headers.location, '/evaluate.html');
@@ -637,10 +637,10 @@ served('page route /post-a-photo redirects 302 to /evaluate.html and worker rewr
 
   assert.equal((await ask(server, '/post-a-photo', { method: 'POST' })).status, 405);
 
-  if (existsSync(new URL('../public/guess.html', import.meta.url))) {
-    const g = await ask(server, '/guess/c01');
-    assert.equal(g.status, 200);
-    assert.equal(g.headers['cache-control'], 'no-store');
+  for (const removed of ['/guess', '/guess.html', '/guess/c01', '/guess/u_0123456789abcdef']) {
+    const g = await ask(server, removed);
+    assert.equal(g.status, 404, removed);
+    assert.equal(g.headers['x-robots-tag'], 'noindex', removed);
   }
   if (existsSync(new URL('../public/results.html', import.meta.url))) {
     const r = await ask(server, '/results/u_0123456789abcdef');
@@ -653,15 +653,21 @@ served('page route /post-a-photo redirects 302 to /evaluate.html and worker rewr
   const mockEnv = {
     ASSETS: {
       async fetch(req) {
-        fetchedPaths.push(new URL(req.url).pathname);
+        const pathname = new URL(req.url).pathname;
+        fetchedPaths.push(pathname);
+        if (/^\/guess(?:\.html|\/|$)/.test(pathname)) {
+          return new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+        }
         return new Response('<html>ok</html>', { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
       }
     }
   };
-  const wGuess = await worker.fetch(new Request('https://namemyface.com/guess/u_0123456789abcdef'), mockEnv);
-  assert.equal(wGuess.status, 200);
-  assert.equal(wGuess.headers.get('cache-control'), 'no-store');
-  assert.ok(wGuess.headers.get('content-security-policy'));
+  for (const removed of ['/guess', '/guess.html', '/guess/u_0123456789abcdef']) {
+    const wGuess = await worker.fetch(new Request(`https://namemyface.com${removed}`), mockEnv);
+    assert.equal(wGuess.status, 404, removed);
+    assert.equal(wGuess.headers.get('x-robots-tag'), 'noindex', removed);
+    assert.ok(wGuess.headers.get('content-security-policy'));
+  }
 
   const wResults = await worker.fetch(new Request('https://namemyface.com/results/u_0123456789abcdef'), mockEnv);
   assert.equal(wResults.status, 200);
@@ -671,9 +677,9 @@ served('page route /post-a-photo redirects 302 to /evaluate.html and worker rewr
   assert.equal(wPost.status, 302);
   assert.equal(wPost.headers.get('location'), '/evaluate.html');
 
-  assert.deepEqual(fetchedPaths, ['/guess.html', '/results.html']);
+  assert.deepEqual(fetchedPaths, ['/guess', '/guess.html', '/guess/u_0123456789abcdef', '/results.html']);
 
-  // Verify Worker handles Cloudflare Static Assets 307 .html-stripping redirects internally without redirecting /guess/:id or /results/:id
+  // Verify Worker handles Cloudflare Static Assets 307 .html-stripping redirects internally without redirecting /results/:id
   const cfAssetsEnv = {
     ASSETS: {
       async fetch(req) {
@@ -685,11 +691,6 @@ served('page route /post-a-photo redirects 302 to /evaluate.html and worker rewr
       }
     }
   };
-  const cfGuess = await worker.fetch(new Request('https://namemyface.com/guess/c01'), cfAssetsEnv);
-  assert.equal(cfGuess.status, 200);
-  assert.equal(await cfGuess.text(), '<html>/guess</html>');
-  assert.equal(cfGuess.headers.get('location'), null);
-
   const cfResults = await worker.fetch(new Request('https://namemyface.com/results/u_0123456789abcdef'), cfAssetsEnv);
   assert.equal(cfResults.status, 200);
   assert.equal(await cfResults.text(), '<html>/results</html>');

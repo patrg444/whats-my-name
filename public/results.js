@@ -1,5 +1,5 @@
-// A photo's private results (/results/:id): the photo, the scores of its names, what players really guessed, and the buttons to pass the link on or remove the photo.
-import { PLANS, STAGES, canShare, showPhoto, whyGone } from '/photo.js';
+// A photo's private results (/results/:id): the photo, the scores of its names, what players really guessed, and the buttons to copy the private link or remove the photo.
+import { PLANS, STAGES, showPhoto, whyGone } from '/photo.js';
 import { guessRow, make } from '/board.js';
 import { countOf, headlineOf, scoresOf } from '/estimate.js';
 import { copyText, followScreen } from '/screen.js';
@@ -82,7 +82,6 @@ function nameList(title, words, rows) {
 
 function renderResults(item) {
   const stage = STAGES[item.status] ?? STAGES.paused;
-  const sharing = canShare(item);
 
   const photo = make('img');
   showPhoto(photo, item.face, activeKey);
@@ -90,16 +89,16 @@ function renderResults(item) {
   photo.width = 800;
   photo.height = 1000;
 
-  const guessPath = item.guessUrl || `/guess/${item.id}`;
   const resultsPath = `${item.resultsUrl || `/results/${item.id}`}#key=${activeKey}`;
 
+  let undoConfirm;
   const removeBtn = make('button', 'danger-btn', 'Remove photo');
   removeBtn.type = 'button';
   removeBtn.addEventListener('click', async () => {
     if (removeBtn.dataset.confirm !== 'yes') {
       removeBtn.dataset.confirm = 'yes';
       removeBtn.textContent = 'Click again to confirm removal';
-      setTimeout(() => {
+      undoConfirm = setTimeout(() => {
         if (removeBtn.isConnected && !removeBtn.disabled) {
           delete removeBtn.dataset.confirm;
           removeBtn.textContent = 'Remove photo';
@@ -107,6 +106,7 @@ function renderResults(item) {
       }, 3500);
       return;
     }
+    clearTimeout(undoConfirm);
     removeBtn.disabled = true;
     removeBtn.textContent = 'Removing…';
     try {
@@ -118,7 +118,7 @@ function renderResults(item) {
       if (!res.ok) throw new Error('Failed');
       setBanner('');
       $('not-found-title').textContent = 'Portrait removed';
-      $('not-found-copy').textContent = "Your photo, the name you gave and every guess about it are deleted. The link you sent to friends doesn't work any more.";
+      $('not-found-copy').textContent = 'Your photo, the name you gave and every guess about it are permanently deleted.';
       $('try-different-key').hidden = true;
       showPanel('not-found');
     } catch {
@@ -139,36 +139,24 @@ function renderResults(item) {
     ...(item.breakdown.length ? nameList('Guesses so far', `What players guessed for ${item.name}`, item.breakdown) : [make('h2', 'res-list-title', 'Guesses so far')]),
     item.unlisted > 0 ? make('p', 'res-note', `${item.unlisted} ${item.breakdown.length ? 'more ' : ''}${item.unlisted === 1 ? "guess isn't" : "guesses aren't"} listed: unknown words or names that don't fit.`) : ''
   ] : [];
-  const nothingYet = !item.voters && sharing
-    ? make('p', 'res-note', item.status === 'review'
-      ? 'No guesses yet.'
-      : 'No guesses yet. Send your link to friends, or wait for players to guess.')
-    : '';
-  const friendsPage = make('a', '', 'Open the page your friends see');
-  friendsPage.href = guessPath;
 
   panelEl.replaceChildren(
     make('div', 'stage', photo),
     make('div', 'side',
       make('div', 'side-scroll',
         make('div', 'res',
-          make('p', 'res-state', make('span', `status-chip ${stage.tone}`, stage.label), ' ', make('span', 'status-chip skip', PLANS[item.plan] ?? PLANS.free)),
+          make('p', 'res-state', make('span', `status-chip ${stage.tone}`, stage.label), ' ', make('span', 'status-chip skip', PLANS[item.plan] ?? PLANS.single)),
           make('h1', 'res-headline', headlineOf(item)),
           make('p', 'res-name', `Real name: ${item.name}`),
           item.alsoRight.length ? make('p', 'res-note', `Also accepted: ${item.alsoRight.join(', ')}`) : '',
           item.voters ? make('div', 'res-numbers',
             make('p', 'res-stat', make('b', '', String(item.voters)), ` ${item.voters === 1 ? 'stranger guessed' : 'strangers guessed'}`),
             make('p', 'res-stat', make('b', '', `${item.rightPercent}%`), ` guessed ${item.name} (${item.rightCount} of ${item.voters})`)) : '',
-          nothingYet,
           ...scores,
-          ...guesses,
-          sharing ? make('p', 'res-more', friendsPage) : '')),
+          ...guesses)),
       make('div', 'dock',
         removeBtn,
-        ...(sharing
-          ? [copyButton('', 'Copy private link', '✓ Private link copied', `${location.origin}${resultsPath}`),
-            copyButton('go', 'Copy link for friends', '✓ Link copied', `${location.origin}${guessPath}`)]
-          : [copyButton('go', 'Copy private link', '✓ Private link copied', `${location.origin}${resultsPath}`)])))
+        copyButton('go', 'Copy private link', '✓ Private link copied', `${location.origin}${resultsPath}`)))
   );
   showPanel('results');
 }

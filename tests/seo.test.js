@@ -1,6 +1,6 @@
 // Black-box SEO acceptance tests: robots.txt, sitemap.xml, head metadata, noindex hygiene, and server/worker responses.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
@@ -18,7 +18,7 @@ const INDEXABLE_PAGES = [
   { file: 'attribution.html', canonical: `${ORIGIN}/attribution` }
 ];
 
-const NOINDEX_PAGES = ['guess.html', 'results.html', 'review.html'];
+const NOINDEX_PAGES = ['results.html', 'review.html'];
 
 function decodeHtml(text) {
   return text
@@ -191,10 +191,14 @@ test('indexable pages have complete matching canonical/OG/Twitter metadata, zero
     const lower = html.toLowerCase();
     assert.equal(lower.includes('agreement score'), false, `${file}: stale "agreement score" copy`);
     assert.equal(lower.includes('publish free'), false, `${file}: stale "publish free" copy`);
+    assert.equal(lower.includes('friend link'), false, `${file}: stale "friend link" copy`);
+    assert.equal(lower.includes('friends and strangers'), false, `${file}: stale "friends and strangers" copy`);
   }
 });
 
 test('non-indexable pages enforce meta robots noindex, zero canonical link, and zero inline scripts', () => {
+  assert.equal(existsSync(new URL('guess.html', PUBLIC)), false, 'public/guess.html must not exist');
+  assert.equal(existsSync(new URL('guess.js', PUBLIC)), false, 'public/guess.js must not exist');
   for (const file of NOINDEX_PAGES) {
     const html = readPublic(file);
     const metas = metaTags(html);
@@ -251,6 +255,9 @@ test('worker.fetch sets X-Robots-Tag: noindex on API and private/dynamic routes 
       ASSETS: {
         async fetch(request) {
           const pathname = new URL(request.url).pathname;
+          if (/^\/guess(?:\.html|\/|$)/.test(pathname)) {
+            return new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+          }
           if (stripHtmlRedirects && pathname.endsWith('.html')) {
             return new Response(null, { status: 307, headers: { Location: pathname.slice(0, -5) } });
           }
@@ -287,9 +294,9 @@ test('worker.fetch sets X-Robots-Tag: noindex on API and private/dynamic routes 
       { path: '/results', method: 'GET', statuses: [200] },
       { path: '/results.html', method: 'GET', statuses: [200] },
       { path: '/results/u_0123456789abcdef', method: 'GET', statuses: [200] },
-      { path: '/guess', method: 'GET', statuses: [200] },
-      { path: '/guess.html', method: 'GET', statuses: [200] },
-      { path: '/guess/c01', method: 'GET', statuses: [200] }
+      { path: '/guess', method: 'GET', statuses: [404] },
+      { path: '/guess.html', method: 'GET', statuses: [404] },
+      { path: '/guess/c01', method: 'GET', statuses: [404] }
     ];
 
     for (const { path, method, headers, body, statuses } of noindexCases) {
@@ -299,9 +306,9 @@ test('worker.fetch sets X-Robots-Tag: noindex on API and private/dynamic routes 
     }
 
     const redirectEnv = makeEnv({ stripHtmlRedirects: true });
-    for (const path of ['/guess/c01', '/results/u_0123456789abcdef']) {
+    for (const [path, expectedStatus] of [['/results/u_0123456789abcdef', 200], ['/guess/c01', 404]]) {
       const res = await worker.fetch(new Request(`${ORIGIN}${path}`), redirectEnv);
-      assert.equal(res.status, 200, `${path} with 307 .html strip`);
+      assert.equal(res.status, expectedStatus, `${path} with 307 .html strip`);
       assert.equal(res.headers.get('X-Robots-Tag'), 'noindex', `${path} with 307 .html strip must set X-Robots-Tag: noindex`);
     }
 

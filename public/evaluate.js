@@ -3,7 +3,7 @@ import { guessRow, make } from './board.js';
 import { CONSENT } from './consent.js';
 import { headlineOf, scoresOf } from './estimate.js';
 import { isName } from './names.js';
-import { PLANS, STAGES, canShare, showPhoto, whyGone } from './photo.js';
+import { PLANS, STAGES, showPhoto, whyGone } from './photo.js';
 import { copyText, followScreen, touch } from './screen.js';
 
 const $ = id => document.getElementById(id);
@@ -14,13 +14,11 @@ const formError = $('form-error'), submitBtn = $('submit-btn'), submitLabel = $(
 const chooseBtn = $('choose-photo'), changeBtn = $('change-photo'), dropBtn = $('drop-button'), builder = $('builder-section'), stage = $('drop-stage');
 const views = $('views'), showPhotosBtn = $('show-photos'), showNewBtn = $('show-new');
 const evalSection = $('my-evaluations'), evalList = $('eval-list'), banner = $('payment-banner'), copyKeyBtn = $('copy-key');
-const planFieldset = $('plan-fieldset'), monthlyPlan = $('monthly-plan'), passPanel = $('pass-panel');
 const builderTitle = $('builder-title'), builderLede = $('builder-lede');
 const NEW_TITLE = builderTitle.textContent, NEW_LEDE = builderLede.textContent;
-const evalForm = $('eval-form'), guidelines = $('photo-guidelines'), notices = $('notices'), replacementNote = $('replacement-note'), sent = $('free-success');
+const evalForm = $('eval-form'), guidelines = $('photo-guidelines'), notices = $('notices'), replacementNote = $('replacement-note'), priceNote = $('price-note');
 const restoreToggle = $('restore-key-toggle'), restorePanel = $('restore-key-panel');
 const restoreInput = $('restore-key-input'), restoreError = $('restore-key-error');
-const sentLink = $('free-guess-url'), copySentLink = $('copy-free-guess');
 
 let sourceImage = null;
 let panX = 0, panY = 0, zoom = 1;
@@ -31,7 +29,7 @@ function flashCropGrid() {
   if (gridTimer) clearTimeout(gridTimer);
   gridTimer = setTimeout(() => { if (!dragging) frame.classList.remove('is-moving'); }, 420);
 }
-let hasPass = false, passPhotoLive = false, canManagePass = false, replacementDue = false;
+let replacementDue = false;
 let busy = false;
 let taking = true;                                         // whether a photo can be sent right now
 
@@ -64,7 +62,6 @@ function setBanner(msg = '', tone = 'info') {
   banner.hidden = !msg;
 }
 
-const selectedPlan = () => document.querySelector('input[name="plan"]:checked')?.value ?? 'free';
 /** 'f' or 'm' once the sender has said woman or man. It decides whose names the photo is scored with. */
 const selectedGender = () => document.querySelector('input[name="gender"]:checked')?.value ?? '';
 
@@ -89,10 +86,7 @@ function syncStep() {
 
 function syncSubmitLabel() {
   if (busy) return;
-  if (hasPass) submitLabel.textContent = passPhotoLive ? 'Send this swap (included)' : 'Send for approval (included)';
-  else if (selectedPlan() === 'free') submitLabel.textContent = 'Send for approval';
-  else if (selectedPlan() === 'single' && replacementDue) submitLabel.textContent = 'Send for approval (already paid)';
-  else submitLabel.textContent = 'Continue to payment';
+  submitLabel.textContent = replacementDue ? 'Send for approval (already paid)' : 'Pay $2 & send for approval';
 }
 
 /* 4:5 Portrait Canvas Cropper (800x1000) */
@@ -210,16 +204,12 @@ frame.addEventListener('keydown', event => {
   drawCrop();
 });
 
-for (const radio of document.querySelectorAll('input[name="plan"]')) {
-  radio.addEventListener('change', syncSubmitLabel);
-}
-
 /* Dashboard rendering */
 
 function renderProfileCard(item) {
   const token = ownerToken();
   const stage = STAGES[item.status] ?? STAGES.paused;
-  const planBadge = make('span', 'status-chip skip', PLANS[item.plan] ?? PLANS.free);
+  const planBadge = make('span', 'status-chip skip', PLANS[item.plan] ?? PLANS.single);
 
   const statsLine = make('p', 'eval-stats', item.voters
     ? `${item.voters} ${item.voters === 1 ? 'stranger guessed' : 'strangers guessed'} · ${item.rightCount} guessed ${item.name} (${item.rightPercent}%)`
@@ -231,24 +221,9 @@ function renderProfileCard(item) {
   bars.setAttribute('aria-label', scores ? `Top names for the photo of ${item.name}` : `Names people guessed for ${item.name}`);
   bars.append(...rows.map((row, index) => guessRow(row, index + 1, { theirs: row.isRight })));
 
-  const guessPath = item.guessUrl || `/guess/${item.id}`;
   const resultsPath = `${item.resultsUrl || `/results/${item.id}`}#key=${token}`;
 
   const actions = [];
-  if (canShare(item)) {
-    const copyGuessBtn = make('button', 'btn', 'Copy link for friends');
-    copyGuessBtn.type = 'button';
-    copyGuessBtn.setAttribute('aria-label', `Copy the link to send to friends, where they guess ${item.name}'s name`);
-    copyGuessBtn.addEventListener('click', async () => {
-      const ok = await copyText(`${location.origin}${guessPath}`);
-      copyGuessBtn.textContent = ok ? '✓ Link copied' : `${location.origin}${guessPath}`;
-      setTimeout(() => {
-        if (copyGuessBtn.isConnected) copyGuessBtn.textContent = 'Copy link for friends';
-      }, 2500);
-    });
-    actions.push(copyGuessBtn);
-  }
-
   const openResultsLink = make('a', 'btn is-quiet action-link-btn', 'Open results page');
   openResultsLink.href = resultsPath;
   actions.push(openResultsLink);
@@ -288,9 +263,9 @@ function renderProfileCard(item) {
       return;
     }
     if (!await refreshDashboard()) card.remove();
-    let note = '';
-    if (hasPass) note = ` Your Unlimited Pass is still active${canManagePass ? ', and you can cancel it below' : ''}.`;
-    else if (replacementDue && item.status === 'review' && item.plan === 'single') note = ' You can send another one without paying again.';
+    const note = replacementDue && item.status === 'review' && item.plan === 'single'
+      ? ' You can send another one without paying again.'
+      : '';
     setBanner(`Photo and results deleted.${note}`, 'success');
     $('photos-scroll').scrollTo(0, 0);
   });
@@ -308,7 +283,7 @@ function renderProfileCard(item) {
       make('div', 'eval-intro',
         make('div', 'eval-chips', make('span', `status-chip ${stage.tone}`, stage.label), planBadge),
         make('h2', 'eval-headline', headlineOf(item)),
-        canShare(item) || item.voters ? statsLine : '',
+        item.status === 'active' || item.voters > 0 ? statsLine : '',
         item.alsoRight.length ? make('p', 'eval-note', `Also right: ${item.alsoRight.join(', ')}`) : ''
       ),
       rows.length ? bars : '',
@@ -342,58 +317,30 @@ async function refreshDashboard() {
   const res = await fetch(`/api/profile?owner=${ownerToken()}`).catch(() => null);
   if (!res || !res.ok) return null;
   const data = await res.json();
-  const profiles = data.profiles ?? [], manageUrl = data.pass?.manageUrl ?? '';
+  const profiles = data.profiles ?? [];
 
-  hasPass = data.pass?.active === true;
-  passPhotoLive = profiles.some(p => p.plan === 'monthly' && p.status === 'active');
-  canManagePass = Boolean(manageUrl);
-  const waitingOnPass = hasPass && profiles.some(p => p.plan === 'monthly' && (p.status === 'review' || p.status === 'quarantined'));
-  const wasDue = replacementDue;
-  replacementDue = !hasPass && data.replacementDue === true;
-  const something = profiles.length > 0 || hasPass || Boolean(data.notices?.length);
+  replacementDue = data.replacementDue === true;
+  const something = profiles.length > 0 || Boolean(data.notices?.length);
   views.hidden = !something;
   showPhotosBtn.textContent = profiles.length ? `Your photos (${profiles.length})` : 'Your photos';
   if (!something) showView('new');
-  copyKeyBtn.hidden = profiles.length === 0 && !hasPass && !data.replacementDue && !data.notices?.length;
+  copyKeyBtn.hidden = profiles.length === 0 && !data.replacementDue && !data.notices?.length;
   evalList.replaceChildren(...profiles.map(renderProfileCard));
   notices.replaceChildren(...(data.notices ?? []).map(renderNotice));
   notices.hidden = !data.notices?.length;
 
-  passPanel.hidden = !hasPass;
-  for (const el of document.querySelectorAll('[data-manage-pass]')) {
-    if (canManagePass && el.matches('a')) el.href = manageUrl;
-    el.hidden = !canManagePass;
-  }
-
-  planFieldset.hidden = hasPass;
-  monthlyPlan.hidden = !data.plans?.monthlyConfigured;     // not sold unless there is somewhere to cancel it
-  if (monthlyPlan.hidden && selectedPlan() === 'monthly') document.querySelector('input[name="plan"][value="free"]').checked = true;
   replacementNote.hidden = !replacementDue;
-  if (replacementDue && !wasDue) document.querySelector('input[name="plan"][value="single"]').checked = true;
+  priceNote.hidden = replacementDue;
 
-  taking = Boolean(data.open) && !waitingOnPass;
+  taking = Boolean(data.open);
   syncStep();
-  if (!data.open) {
-    builderTitle.textContent = NEW_TITLE;
-    builderLede.textContent = "We're not taking new photos right now. Please check back soon.";
-  } else if (!hasPass) {
-    builderTitle.textContent = NEW_TITLE;
-    builderLede.textContent = NEW_LEDE;
-  } else if (waitingOnPass) {
-    builderTitle.textContent = 'Your Unlimited Pass photo is waiting for approval';
-    builderLede.textContent = 'You can send another one once this one is checked. To send a different one now, remove it first under "Your photos".';
-  } else if (passPhotoLive) {
-    builderTitle.textContent = 'Swap your active Unlimited Pass photo';
-    builderLede.textContent = 'Send a new photo anytime. Your current one stays in the game until the new one is approved, and its results stay under "Your photos".';
-  } else {
-    builderTitle.textContent = 'Add a photo to your Unlimited Pass';
-    builderLede.textContent = 'Your Unlimited Pass is active, but no photo of yours is in the game.';
-  }
+  builderTitle.textContent = NEW_TITLE;
+  builderLede.textContent = data.open ? NEW_LEDE : "We're not taking new photos right now. Please check back soon.";
   syncSubmitLabel();
   return data;
 }
 
-/* Checkout / Free Submission / Swap Submission */
+/* Checkout / Replacement Submission */
 
 function exportCroppedJpeg() {
   for (const quality of [0.85, 0.72, 0.58]) {
@@ -430,14 +377,11 @@ evalForm.addEventListener('submit', async event => {
 
   busy = true;
   submitBtn.disabled = true;
-  const plan = selectedPlan(), usingPass = hasPass;
-  submitLabel.textContent = usingPass || plan === 'free' || (plan === 'single' && replacementDue) ? 'Sending…' : 'Opening the payment page…';
+  submitLabel.textContent = replacementDue ? 'Sending…' : 'Opening the payment page…';
 
   try {
     const imageBase64 = exportCroppedJpeg();
-    const endpoint = usingPass ? '/api/profile/swap' : '/api/profile/draft';
-
-    const res = await fetch(endpoint, {
+    const res = await fetch('/api/profile/draft', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -445,7 +389,7 @@ evalForm.addEventListener('submit', async event => {
         name: realNameInput.value,
         alsoRight: aliasesInput.value,
         gender: selectedGender(),
-        plan,
+        plan: 'single',
         consent: consentBox.checked,
         consentVersion: CONSENT.version,
         imageBase64
@@ -458,21 +402,22 @@ evalForm.addEventListener('submit', async event => {
     }
 
     if (payload.status === 'review') {
-      setBanner('');
       resetCropper();
       realNameInput.value = '';
       aliasesInput.value = '';
       consentBox.checked = false;
       for (const choice of document.querySelectorAll('input[name="gender"]')) choice.checked = false;
       await refreshDashboard();
-      sentLink.textContent = `${location.origin}/guess/${payload.id}`;
-      sent.hidden = false;
       showView('photos');
       $('photos-scroll').scrollTo(0, 0);
+      setBanner('Photo sent for approval. A person checks every photo before it joins the game.', 'success');
       return;
     }
 
     if (payload.checkoutUrl) {
+      if (payload.id) {
+        try { sessionStorage.setItem('pending_checkout_id', payload.id); } catch { /* ignore */ }
+      }
       location.assign(payload.checkoutUrl);
       return;
     }
@@ -491,7 +436,6 @@ evalForm.addEventListener('submit', async event => {
 $('refresh-evals').addEventListener('click', () => refreshDashboard());
 for (const [button, view] of [[showPhotosBtn, 'photos'], [showNewBtn, 'new'], [$('another-photo'), 'new']]) button.addEventListener('click', () => {
   setBanner('');
-  if (view === 'new') sent.hidden = true;
   showView(view);
   if (button.id === 'another-photo' && !chooseBtn.hidden) chooseBtn.focus({ preventScroll: true });
 });
@@ -499,12 +443,6 @@ realNameInput.addEventListener('keydown', event => {
   if (event.key !== 'Enter' || !touch.matches) return;
   event.preventDefault();                                  // on a phone this only puts the keyboard away
   realNameInput.blur();
-});
-
-copySentLink.addEventListener('click', async () => {
-  if (!await copyText(sentLink.textContent)) return;       // the link stands right next to the button, to copy by hand
-  copySentLink.textContent = '✓ Link copied';
-  setTimeout(() => { copySentLink.textContent = 'Copy link for friends'; }, 2500);
 });
 
 copyKeyBtn.addEventListener('click', async () => {
@@ -575,13 +513,19 @@ async function init() {
   if (!views.hidden) showView('photos');
   document.body.classList.remove('loading');
   if (params.get('paid') === '1') {
+    let pendingId = '';
+    try { pendingId = sessionStorage.getItem('pending_checkout_id') ?? ''; } catch { /* ignore */ }
     setBanner('Confirming your Stripe payment…', 'info');
     for (let attempt = 0; attempt < 8; attempt++) {
       const latest = attempt === 0 ? data : await refreshDashboard();
-      const newest = latest?.profiles?.find(p => p.plan !== 'free');
+      const newest = pendingId
+        ? latest?.profiles?.find(p => p.id === pendingId)
+        : latest?.profiles?.find(p => p.plan === 'single');
       if (newest && newest.status !== 'pending') {
-        setBanner(newest.status === 'review' ? 'Payment confirmed. Your link for friends works now. A person checks your photo before it joins the game.' : 'Payment confirmed.', 'success');
-        history.replaceState(null, '', '/evaluate.html');
+        try { sessionStorage.removeItem('pending_checkout_id'); } catch { /* ignore */ }
+        if (!views.hidden) showView('photos');
+        setBanner(newest.status === 'review' ? 'Payment confirmed. A person will check your photo before it joins the game.' : 'Payment confirmed.', 'success');
+        history.replaceState(null, '', `${location.pathname}${location.hash}`);
         return;
       }
       await new Promise(r => setTimeout(r, 1200));

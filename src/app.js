@@ -126,8 +126,6 @@ export function createApp({
     groupAccents,
     guessesBy,
     stripeSingleUrl = '',
-    stripeMonthlyUrl = '',
-    stripePortalUrl = '',
     stripeWebhookSecret = '',
     reviewKey = '',
     reviewWebhookUrl = '',
@@ -138,8 +136,6 @@ export function createApp({
   sendEmail = null,
   waitUntil = p => p.catch(() => {})
 }) {
-  // The monthly pass is only sold while customers have somewhere to cancel it.
-  const monthlyOffered = Boolean(stripeMonthlyUrl && stripePortalUrl);
   const basePeople = all.filter(({ cleared }) => cleared === true);
   const fullPool = () => [...(votes.activeProfiles?.() ?? []), ...basePeople];
 
@@ -164,7 +160,7 @@ export function createApp({
     const { id, gender, aiPriors } = person ?? {};
     const tries = Number(aiPriors?.tries ?? 0);
     if (!ai || !id || (gender !== 'f' && gender !== 'm') || askingModel.has(id) || photoNames(person).length || tries >= MODEL_TRIES) return;
-    if (votes.profileStatus?.(id) !== 'active' || !votes.aiAllowed?.(id, CONSENT.version)) return;   // a friend link works earlier, the model doesn't
+    if (votes.profileStatus?.(id) !== 'active' || !votes.aiAllowed?.(id, CONSENT.version)) return;   // unapproved photos never go to the model
     askingModel.add(id);
     waitUntil((async () => {
       try {
@@ -276,20 +272,6 @@ export function createApp({
           community: true
         }
       });
-    }
-    if (status === 'review') {
-      return json({
-        status: 'review',
-        unlisted: true,
-        person: {
-          id,
-          face: `/api/photo/${id}.jpg`,
-          alt: 'Community portrait submitted for first-name evaluation',
-          width: 800,
-          height: 1000,
-          community: true
-        }
-      }, 200, { 'X-Robots-Tag': 'noindex' });
     }
     if (votes.wasRemoved?.(id)) {
       return json({ error: 'This portrait was removed by its owner.' }, 410);
@@ -406,9 +388,9 @@ export function createApp({
       open: Boolean(reviewKey),
       plans: {
         singleConfigured: Boolean(stripeSingleUrl),
-        monthlyConfigured: monthlyOffered
+        monthlyConfigured: false
       },
-      pass: { active: votes.hasActivePass(owner), manageUrl: stripePortalUrl || null },
+      pass: { active: false, manageUrl: null },
       replacementDue: votes.replacementDue(owner),
       notices: votes.notices(owner),
       profiles: withEstimates(votes.ownerEvaluations(owner, groupAccents))
@@ -436,28 +418,24 @@ export function createApp({
     if (text.length > LONGEST_PROFILE_REQ) return json({ error: 'Too long.' }, 413);
     let body = null;
     try { body = JSON.parse(text); } catch { /* handled below */ }
-    const { ownerToken, name: rawName, alsoRight: rawAliases, gender, plan, imageBase64, mlConsent } = body ?? {};
+    const { ownerToken, name: rawName, alsoRight: rawAliases, gender, plan: rawPlan, imageBase64, mlConsent } = body ?? {};
     if (typeof ownerToken !== 'string' || !HEX_32.test(ownerToken)) return json({ error: 'Invalid owner token.' }, 400);
     if (typeof rawName !== 'string' || rawName.length > LONGEST_GUESS || !isName(rawName)) return json({ error: 'Enter a valid first name.' }, 400);
-    if (!['free', 'single', 'monthly'].includes(plan)) return json({ error: 'Choose free, single, or monthly plan.' }, 400);
+    if (rawPlan !== undefined && rawPlan !== 'single') return json({ error: 'Only the $2 single-photo submission is available.' }, 400);
+    const plan = 'single';
     if (gender !== 'f' && gender !== 'm') return json({ error: NO_GENDER }, 400);
     if (!agreed(body)) return json({ error: NOT_AGREED }, 400);
     if (mlConsent !== undefined && typeof mlConsent !== 'boolean') {
       return json({ error: 'mlConsent must be true or false.' }, 400);
     }
     const optedInMl = mlConsent === true;
-    if (plan === 'monthly' && !monthlyOffered) return json({ error: "The monthly pass isn't available right now. Choose another option." }, 400);
     const imageBytes = decodeJpegBase64(imageBase64);
     if (!imageBytes) return json({ error: 'Upload a valid cropped JPEG portrait under 350 KB.' }, 400);
-
-    if (plan === 'free' && (votes.countActiveFreeProfiles?.(ownerToken) ?? 0) >= 2) {
-      return json({ error: 'You already have 2 free photos live or waiting for approval. Remove one first or choose a paid option.' }, 429);
-    }
 
     const name = written(rawName);
     const alsoRight = parseAliases(rawAliases, name);
     const id = randomProfileId();
-    const needsPayment = plan !== 'free' && !(plan === 'single' && votes.useReplacement(ownerToken));
+    const needsPayment = !votes.useReplacement(ownerToken);
     votes.saveConsent({ id, version: CONSENT.version, ai: true });
     votes.createProfileDraft({
       id,
@@ -478,16 +456,14 @@ export function createApp({
         status: 'review',
         plan,
         checkoutUrl: null,
-        guessUrl: `/guess/${id}`,
         resultsUrl: `/results/${id}`,
         mlConsent: optedInMl,
         mlConsentVersion: optedInMl ? ML_CONSENT_VERSION : null
       }, 201);
     }
 
-    const baseLink = plan === 'monthly' ? stripeMonthlyUrl : stripeSingleUrl;
-    const checkoutUrl = baseLink
-      ? `${baseLink}${baseLink.includes('?') ? '&' : '?'}client_reference_id=${encodeURIComponent(id)}`
+    const checkoutUrl = stripeSingleUrl
+      ? `${stripeSingleUrl}${stripeSingleUrl.includes('?') ? '&' : '?'}client_reference_id=${encodeURIComponent(id)}`
       : null;
 
     return json({
@@ -498,46 +474,6 @@ export function createApp({
       mlConsent: optedInMl,
       mlConsentVersion: optedInMl ? ML_CONSENT_VERSION : null
     }, 201);
-  }
-
-  async function swapPhoto(request) {
-    if (!reviewKey) return json({ error: CLOSED }, 503);
-    if (!/^application\/json\b/i.test(request.headers.get('Content-Type') ?? '')) return json({ error: 'Send JSON.' }, 415);
-    const text = await request.text();
-    if (text.length > LONGEST_PROFILE_REQ) return json({ error: 'Too long.' }, 413);
-    let body = null;
-    try { body = JSON.parse(text); } catch { /* handled below */ }
-    const { ownerToken, name: rawName, alsoRight: rawAliases, gender, imageBase64, mlConsent } = body ?? {};
-    if (typeof ownerToken !== 'string' || !HEX_32.test(ownerToken)) return json({ error: 'Invalid owner token.' }, 400);
-    if (typeof rawName !== 'string' || rawName.length > LONGEST_GUESS || !isName(rawName)) return json({ error: 'Enter a valid first name.' }, 400);
-    if (gender !== 'f' && gender !== 'm') return json({ error: NO_GENDER }, 400);
-    if (!agreed(body)) return json({ error: NOT_AGREED }, 400);
-    if (mlConsent !== undefined && typeof mlConsent !== 'boolean') {
-      return json({ error: 'mlConsent must be true or false.' }, 400);
-    }
-    const optedInMl = mlConsent === true;
-    const imageBytes = decodeJpegBase64(imageBase64);
-    if (!imageBytes) return json({ error: 'Upload a valid cropped JPEG portrait under 350 KB.' }, 400);
-
-    if (!votes.hasActivePass(ownerToken)) return json({ error: 'No active monthly Unlimited Pass found for this browser.' }, 403);
-    if (votes.isWaiting(ownerToken, 'monthly')) return json({ error: 'Your last photo is still waiting for approval. Remove it first if you want to send a different one.' }, 409);
-
-    const name = written(rawName);
-    const alsoRight = parseAliases(rawAliases, name);
-    const newId = randomProfileId();
-    votes.saveConsent({ id: newId, version: CONSENT.version, ai: true });
-    const swapped = votes.swapSubscriberPhoto({
-      ownerToken,
-      newId,
-      name,
-      alsoRight,
-      gender,
-      imageBytes,
-      mlConsent: optedInMl,
-      mlConsentVersion: ML_CONSENT_VERSION
-    });
-    if (swapped) notifyReview({ event: 'photo_swapped', id: newId, plan: 'monthly' });
-    return json(swapped);
   }
 
   async function updateConsent(request) {
@@ -636,7 +572,7 @@ export function createApp({
           customerId: typeof obj.customer === 'string' ? obj.customer : null,
           subscriptionId: typeof obj.subscription === 'string' ? obj.subscription : null
         });
-        if (moved) notifyReview({ event: 'photo_paid', id: refId, plan: votes.profilePlan?.(refId) ?? 'paid' });
+        if (moved) notifyReview({ event: 'photo_paid', id: refId, plan: votes.profilePlan?.(refId) ?? 'single' });
       }
     } else if (type === 'customer.subscription.deleted') {
       if (typeof obj.id === 'string') votes.pauseSubscription(obj.id);
@@ -644,17 +580,17 @@ export function createApp({
     return json({ received: true });
   }
 
-  /** Pending, paused, and quarantined photos are only open to their owner and the reviewer; unlisted review photos are open for direct friend-link sharing with no-store & noindex. */
+  /** Only live photos are public; pending, review, paused, and quarantined photos are only open to their owner and the reviewer. */
   function servePhoto(request, pathname) {
     const id = pathname.match(/^\/api\/photo\/(u_[0-9a-f]{16})\.jpg$/)?.[1];
     const photo = id && votes.photoAccess(id);
-    if (!photo || !(photo.live || photo.status === 'review' || keyOf(request) === photo.owner || isReviewer(request))) return json({ error: 'Not found.' }, 404);
+    if (!photo || !(photo.live || keyOf(request) === photo.owner || isReviewer(request))) return json({ error: 'Not found.' }, 404);
     const headers = {
       'Content-Type': 'image/jpeg',
       'Cache-Control': photo.live ? 'private, max-age=300' : 'no-store',           // shared caches must not keep a photo its owner can delete
       'X-Content-Type-Options': 'nosniff'
     };
-    if (photo.status === 'review') headers['X-Robots-Tag'] = 'noindex';
+    if (!photo.live) headers['X-Robots-Tag'] = 'noindex';
     return new Response(votes.photoBytes(id), {
       status: 200,
       headers
@@ -669,7 +605,6 @@ export function createApp({
     '/api/daily/stats': [['GET', 'HEAD'], dailyStats],
     '/api/profile': [['GET', 'HEAD'], getProfile],
     '/api/profile/draft': [['POST'], createDraft],
-    '/api/profile/swap': [['POST'], swapPhoto],
     '/api/profile/consent': [['POST'], updateConsent],
     '/api/profile/remove': [['POST'], removeProfile],
     '/api/review': [['GET', 'HEAD', 'POST'], review],

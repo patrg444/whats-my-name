@@ -8,19 +8,25 @@ import { check } from '../tools/release-check.js';
 const person = { id: 'p1', cleared: true, name: 'Brelka', alsoRight: [], face: '/faces/a1.jpg', alt: 'Someone in a red coat' };
 const fine = { sample: false, people: [person], files: ['index.html', 'faces/a1.jpg'], privacy: '<p>Write to us.</p>' };
 const cleanInfra = {
-  wrangler: JSON.stringify({ name: 'whats-my-name', workers_dev: false }),
+  wrangler: JSON.stringify({ name: 'whats-my-name', workers_dev: false, vars: { STRIPE_SINGLE_LINK: 'https://buy.stripe.com/test_single' } }),
   workerJs: 'export default { fetch(req) { return new Response("ok"); } };',
   gameJs: 'console.log("normal url");'
 };
 
 test('the site as it is now passes the live release check with zero warnings or blockers', () => {
   const publicDir = new URL('../public/', import.meta.url);
-  for (const asset of ['guess.html', 'guess.js', 'results.html', 'results.js', 'community.css', 'daily-ui.js', 'attribution.html']) {
+  for (const asset of ['evaluate.html', 'evaluate.js', 'results.html', 'results.js', 'community.css', 'daily-ui.js', 'attribution.html', 'privacy.html', 'consent.js']) {
     assert.equal(existsSync(new URL(asset, publicDir)), true, `missing expected public asset: ${asset}`);
   }
-  assert.equal(existsSync(new URL('preview-portrait.svg', publicDir)), false, 'fake preview-portrait.svg must not ship in public/');
+  for (const removed of ['guess.html', 'guess.js', 'preview-portrait.svg']) {
+    assert.equal(existsSync(new URL(removed, publicDir)), false, `${removed} must not ship in public/`);
+  }
   const files = readdirSync(publicDir, { recursive: true });
   assert.equal(files.some(file => /(^|\/)sample-/.test(file)), false);
+  for (const file of files.filter(f => /\.(html|js)$/.test(f))) {
+    const text = readFileSync(new URL(file, publicDir), 'utf8');
+    assert.equal(/friend link|Placement tier|Free Community Share|Unlimited Profile Pass/i.test(text), false, `${file} must not contain removed tier or friend-link copy`);
+  }
 
   const { status, stdout } = spawnSync(process.execPath, ['tools/release-check.js'], { encoding: 'utf8' });
   assert.equal(status, 0, stdout);
@@ -32,7 +38,7 @@ test('each thing that is made up, missing or gives a name away is enough to stop
   assert.deepEqual(check({
     ...fine,
     ...cleanInfra,
-    files: [...fine.files, 'guess.html', 'guess.js', 'results.html', 'results.js', 'community.css', 'daily-ui.js', 'attribution.html']
+    files: [...fine.files, 'results.html', 'results.js', 'community.css', 'daily-ui.js', 'attribution.html']
   }), { wrong: [], look: [] });
   const { alsoRight: _, ...withoutAlsoRight } = person;
   assert.deepEqual(check({ ...fine, people: [withoutAlsoRight] }), { wrong: [], look: [] });
@@ -40,15 +46,16 @@ test('each thing that is made up, missing or gives a name away is enough to stop
   assert.equal(check({ ...fine, people: [accentedOnly] }).look.length, 1);
   const accentedWithAlias = { ...person, name: 'Kóvrik', alsoRight: ['Kovrik'] };
   assert.deepEqual(check({ ...fine, people: [accentedWithAlias] }), { wrong: [], look: [] });
-  const selling = portal => ({ ...fine, ...cleanInfra, wrangler: JSON.stringify({ workers_dev: false, vars: { STRIPE_MONTHLY_LINK: 'https://buy.stripe.com/x', STRIPE_PORTAL_LINK: portal } }) });
-  assert.deepEqual(check(selling('https://billing.stripe.com/p/login/x')), { wrong: [], look: [] });
-  for (const portal of [undefined, '', 'billing.stripe.com/p/login/x']) assert.equal(check(selling(portal)).look.length, 1, 'a monthly pass that nobody can cancel is noted');
+  const selling = single => ({ ...fine, ...cleanInfra, wrangler: JSON.stringify({ workers_dev: false, vars: { STRIPE_SINGLE_LINK: single } }) });
+  assert.deepEqual(check(selling('https://buy.stripe.com/x')), { wrong: [], look: [] });
+  for (const single of [undefined, '', 'buy.stripe.com/x']) assert.equal(check(selling(single)).look.length, 1, 'missing or non-https STRIPE_SINGLE_LINK is noted');
   for (const change of [
     { sample: true }, { files: ['faces/sample-3.svg'] }, { files: ['ai-priors.json'] }, { files: ['data/ai-priors.json'] },
     { privacy: '<span data-missing>' }, { people: [] }, { people: [{ ...person, cleared: undefined }] }, { people: [person, person] },
     { people: [{ ...person, face: '/faces/brelka.jpg' }] }, { people: [{ ...person, alt: 'BRÉLKA in a red coat' }] }, { people: [{ ...person, alsoRight: ['Red'] }] },
     { ...cleanInfra, wrangler: JSON.stringify({ workers_dev: true }) },
     { ...cleanInfra, wrangler: JSON.stringify({ workers_dev: false, vars: { REVIEW_WEBHOOK_URL: 'https://hooks.example.test/secret' } }) },
+    { ...cleanInfra, wrangler: JSON.stringify({ workers_dev: false, vars: { STRIPE_SECRET_KEY: 'sk_test_123' } }) },
     { ...cleanInfra, wrangler: '{}' },
     { ...cleanInfra, wrangler: '{bad json' },
     { ...cleanInfra, workerJs: "if (url.hostname.endsWith('.workers.dev')) return Response.redirect('https://namemyface.com');" },

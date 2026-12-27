@@ -1,4 +1,4 @@
-// The result of a guess: the guess with its score, the real name, and the top names of the photo. The game and the page behind a friend's link share it.
+// The result of a guess: the guess with its score, the real name, and the top names of the photo.
 import { countOf, hasEstimate, listOf, listTitle, percentOf, spokenCount } from './estimate.js';
 import { isName, looseKey } from './names.js';
 

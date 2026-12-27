@@ -146,7 +146,7 @@ export function openVotes(file = ':memory:') {
   `);
   const findProfileStatus = db.prepare(`SELECT status FROM profiles WHERE id = ? LIMIT 1`);
   const findProfilePlan = db.prepare(`SELECT plan FROM profiles WHERE id = ? LIMIT 1`);
-  const findGuessableProfile = db.prepare(`SELECT id, owner_token, name, also_right, gender, ai_priors FROM profiles WHERE id = ? AND status IN ('active', 'review') LIMIT 1`);
+  const findGuessableProfile = db.prepare(`SELECT id, owner_token, name, also_right, gender, ai_priors FROM profiles WHERE id = ? AND status = 'active' LIMIT 1`);
   const findPhotoRecord = db.prepare(`SELECT 1 AS yes FROM photo_records WHERE id = ? LIMIT 1`);
   const findPlayerGuessSince = db.prepare(`SELECT 1 AS yes FROM guesses WHERE person = ? AND player = ? AND time >= ? LIMIT 1`);
   const countActiveFreeStmt = db.prepare(`SELECT COUNT(*) AS count FROM profiles WHERE owner_token = ? AND plan = 'free' AND status IN ('active', 'review', 'quarantined')`);

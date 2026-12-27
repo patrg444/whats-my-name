@@ -12,7 +12,7 @@ import { openVotes } from '../src/votes.js';
 import { openDurableVotes } from '../src/worker.js';
 import { openChrome } from './chrome.js';
 import { colours } from './measure.js';
-import { AGREED, MENS_NAMES, PORTAL, REVIEW_KEY, backends, eventually, madeUpModel, openSite, photo as pictureOf } from './sites.js';
+import { AGREED, MENS_NAMES, REVIEW_KEY, backends, eventually, madeUpModel, openSite, photo as pictureOf } from './sites.js';
 
 const OWNER = 'a'.repeat(32), SOMEBODY_ELSE = 'e'.repeat(32), CURATED = madeUp.people[0].id;
 const player = number => number.toString(16).padStart(32, '0');
@@ -33,11 +33,10 @@ async function submit(site, { plan = 'single', name = 'Zebulon', ownerToken = OW
   return body.id;
 }
 /** Paid for and approved, so players see it. */
-async function goLive(site, id, subscription) {
-  await site.pay(id, subscription);
+async function goLive(site, id, subscription, customer = 'cus_test') {
+  await site.pay(id, subscription, customer);
   assert.equal((await site.approve(id)).status, 200);
 }
-const swap = (site, more) => site.call('/api/profile/swap', { ownerToken: OWNER, name: 'Zebulon', alsoRight: '', imageBase64: photo(), ...AGREED, ...more });
 const remove = (site, id, ownerToken = OWNER) => site.call('/api/profile/remove', { id, ownerToken });
 const guess = (site, person, number, typed = 'Osmira') => site.call('/api/guess', { person, player: player(number), guess: typed });
 const dashboard = async site => (await site.call(`/api/profile?owner=${OWNER}`)).body;
@@ -46,6 +45,10 @@ const inPlay = async (site, id) => (await site.call('/api/people')).body.people.
 both('removing a photo deletes the photo, the name and every guess about it, and nothing else', async backend => {
   const site = openSite(backend);
   try {
+    assert.deepEqual((await dashboard(site)).plans, { singleConfigured: true, monthlyConfigured: false });
+    assert.deepEqual((await dashboard(site)).pass, { active: false, manageUrl: null });
+    assert.equal((await site.call('/api/profile/swap', { ownerToken: OWNER, name: 'Zebulon', imageBase64: photo(), ...AGREED })).status, 404);
+
     const id = await submit(site), kept = await submit(site, { name: 'Quillon', ownerToken: SOMEBODY_ELSE });
     await goLive(site, id);
     await goLive(site, kept);
@@ -92,67 +95,6 @@ test('nothing of a removed photo stays readable in the local database files', as
   }
 });
 
-both('a monthly pass outlives its photo, takes a new one, and ends when Stripe says it was cancelled', async backend => {
-  const site = openSite(backend);
-  try {
-    assert.deepEqual((await dashboard(site)).pass, { active: false, manageUrl: PORTAL });
-    assert.equal((await swap(site)).status, 403, 'no pass yet');
-
-    const first = await submit(site, { plan: 'monthly' });
-    assert.equal((await dashboard(site)).pass.active, false, 'not paid yet');
-    await site.pay(first, 'sub_1');
-    assert.equal((await dashboard(site)).pass.active, true);
-
-    await remove(site, first);
-    assert.deepEqual(site.rows('SELECT id FROM profiles'), []);
-    assert.deepEqual(await dashboard(site), {
-      open: true, plans: { singleConfigured: true, monthlyConfigured: true }, pass: { active: true, manageUrl: PORTAL }, replacementDue: false, notices: [], profiles: []
-    });
-
-    const { status, body: { id: second } } = await swap(site);
-    assert.equal(status, 200);
-    await site.approve(second);
-    assert.equal(await inPlay(site, second), true);
-    const { body: { id: third } } = await swap(site);
-    await site.approve(third);
-    assert.deepEqual([await inPlay(site, second), await inPlay(site, third)], [false, true], 'one photo is live at a time');
-    assert.equal((await swap(site, { ownerToken: SOMEBODY_ELSE })).status, 403, 'a pass is only good for its owner');
-
-    await site.endSubscription('sub_1');
-    const after = await dashboard(site);
-    assert.equal(after.pass.active, false);
-    assert.deepEqual(after.profiles.map(({ id, status: now }) => [id, now]).sort(), [[second, 'paused'], [third, 'paused']].sort());
-    assert.equal(await inPlay(site, third), false);
-    assert.equal((await swap(site)).status, 403);
-    site.restart();
-    assert.equal((await dashboard(site)).pass.active, false, 'a restart does not bring a cancelled pass back');
-  } finally {
-    site.close();
-  }
-});
-
-both('a payment notice that Stripe repeats brings back neither a swapped-out photo nor a cancelled pass', async backend => {
-  const site = openSite(backend);
-  try {
-    const first = await submit(site, { plan: 'monthly' });
-    await goLive(site, first, 'sub_1');
-    const { body: { id: second } } = await swap(site);
-    await site.approve(second);
-    await site.pay(first, 'sub_1');
-    assert.deepEqual([await inPlay(site, first), await inPlay(site, second)], [false, true]);
-
-    await site.endSubscription('sub_1');
-    await site.pay(first, 'sub_1');
-    assert.equal(await inPlay(site, first), false);
-    assert.equal((await dashboard(site)).pass.active, false);
-
-    await site.pay(first, 'sub_2');
-    assert.equal((await dashboard(site)).pass.active, true, 'a second subscription for the same photo is a pass of its own');
-  } finally {
-    site.close();
-  }
-});
-
 /** The tables as they were before passes, with what that version left in them. */
 function asBefore(db) {
   db.exec(`
@@ -179,36 +121,37 @@ function asBefore(db) {
   vote.run(CURATED, player(90));
 }
 
-both('opening an older database deletes what was only marked as removed, and keeps every subscription usable', async backend => {
+both('opening an older database deletes what was only marked as removed, and legacy subscription deletion still pauses legacy rows', async backend => {
   const site = openSite(backend, { prepare: asBefore });
-  const has = async owner => (await site.call(`/api/profile?owner=${player(owner)}`)).body.pass.active;
   try {
-    for (let opened = 1; opened <= 2; opened++) {
-      const left = ['u_0000000000000002', 'u_0000000000000003', 'u_0000000000000004', 'u_0000000000000005', 'u_0000000000000006'];
-      assert.deepEqual(site.rows('SELECT id FROM profiles ORDER BY id').map(row => row.id), left);
-      assert.deepEqual(site.rows('SELECT person FROM guesses ORDER BY number').map(row => row.person), [...left, CURATED]);
-      assert.deepEqual([await has(1), await has(2), await has(3), await has(4), await has(5)], [true, true, false, false, false]);
-      const waiting = opened === 1 ? ['u_0000000000000003', 'u_0000000000000004', 'u_0000000000000006'] : ['u_0000000000000003', 'u_0000000000000004'];
-      assert.deepEqual((await site.toCheck()).waiting.map(one => one.id), waiting, 'what was live without anybody checking it waits for approval');
-      assert.equal(await inPlay(site, 'u_0000000000000006'), opened === 2);
-      if (opened === 1) await site.approve('u_0000000000000006');
-      site.restart();
-    }
-    assert.equal((await swap(site, { ownerToken: player(1) })).status, 200, 'somebody who pays but had removed their photo can add one again');
+    const left = ['u_0000000000000002', 'u_0000000000000003', 'u_0000000000000004', 'u_0000000000000005', 'u_0000000000000006'];
+    assert.deepEqual(site.rows('SELECT id FROM profiles ORDER BY id').map(row => row.id), left);
+    assert.deepEqual(site.rows('SELECT person FROM guesses ORDER BY number').map(row => row.person), [...left, CURATED]);
+    assert.deepEqual((await dashboard(site)).pass, { active: false, manageUrl: null });
+    assert.deepEqual((await site.toCheck()).waiting.map(one => one.id), ['u_0000000000000003', 'u_0000000000000004', 'u_0000000000000006'], 'what was live without anybody checking it waits for approval');
+
+    // Historical customer.subscription.deleted webhook cleanly pauses legacy monthly rows without crashing
+    assert.equal((await site.endSubscription('sub_swapped')).status, 200);
+    assert.equal(site.rows('SELECT status FROM profiles WHERE id = ?', 'u_0000000000000003')[0].status, 'paused');
+    assert.equal((await site.approve('u_0000000000000006')).status, 200);
+    assert.equal(await inPlay(site, 'u_0000000000000006'), true);
   } finally {
     site.close();
   }
 });
 
-both('the monthly pass is not offered or sold while there is nowhere to cancel it', async backend => {
+both('non-single plans are rejected with 400 and swap returns 404 regardless of portal env', async backend => {
   for (const link of ['', 'billing.stripe.com/p/login/no-https']) {
     const site = openSite(backend, { env: { STRIPE_PORTAL_LINK: link } });
     try {
       const { plans, pass } = await dashboard(site);
       assert.deepEqual([plans, pass], [{ singleConfigured: true, monthlyConfigured: false }, { active: false, manageUrl: null }]);
-      const refused = await site.call('/api/profile/draft', { ownerToken: OWNER, name: 'Zebulon', plan: 'monthly', imageBase64: photo(), ...AGREED });
-      assert.equal(refused.status, 400);
-      assert.match(refused.body.error, /monthly pass isn't available/);
+      for (const badPlan of ['monthly', 'free', '', null]) {
+        const refused = await site.call('/api/profile/draft', { ownerToken: OWNER, name: 'Zebulon', plan: badPlan, imageBase64: photo(), ...AGREED });
+        assert.equal(refused.status, 400);
+        assert.match(refused.body.error, /Only the \$2 single-photo submission is available/);
+      }
+      assert.equal((await site.call('/api/profile/swap', { ownerToken: OWNER, name: 'Zebulon', imageBase64: photo(), ...AGREED })).status, 404);
       assert.deepEqual(site.rows('SELECT id FROM profiles'), []);
       await submit(site);
     } finally {
@@ -264,11 +207,11 @@ both('the model answering after a photo was removed changes nothing', async back
   }
 });
 
-test('the evaluation page offers, cancels and removes only what it really can', { skip: !process.env.CHROME, timeout: 60_000 }, async () => {
+test('the evaluation page offers only the $2 single submission, handles replacement credits, and enforces 2-click removal', { skip: !process.env.CHROME, timeout: 60_000 }, async () => {
   const chrome = await openChrome();
   /** `use` gets a way to open the page afresh. `ready` has to be something that only shows once the dashboard has loaded. */
   const visit = async (env, use) => {
-    const server = await startServer({ env: { STRIPE_MONTHLY_LINK: 'https://buy.stripe.com/test_monthly', REVIEW_KEY, ...env } });
+    const server = await startServer({ env: { REVIEW_KEY, ...env } });
     const open = async (ready, look) => {
       const page = await chrome.open(`${server.url}/evaluate.html#key=${OWNER}`);
       try {
@@ -281,21 +224,26 @@ test('the evaluation page offers, cancels and removes only what it really can', 
     };
     try { await use(open, server.votes); } finally { await server.close(); }
   };
-  const addPhoto = (votes, plan, subscriptionId) => {
-    const id = 'u_00000000000000aa';
-    votes.createProfileDraft({ id, ownerToken: OWNER, name: 'Zebulon', alsoRight: [], plan, imageBytes: Buffer.from(photo(), 'base64') });
-    votes.markPaid({ id, sessionId: 'cs_test', subscriptionId });
-    votes.approvePhoto(id);
+  const addPhoto = (votes, { id = 'u_00000000000000aa', approve = true } = {}) => {
+    votes.createProfileDraft({ id, ownerToken: OWNER, name: 'Zebulon', alsoRight: [], plan: 'single', imageBytes: Buffer.from(photo(), 'base64') });
+    votes.markPaid({ id, sessionId: 'cs_test' });
+    if (approve) votes.approvePhoto(id);
   };
-  const hasCard = () => document.querySelector('#eval-list .eval-card') !== null, sellsMonthly = () => !document.getElementById('monthly-plan').hidden;
+  const hasCard = () => document.querySelector('#eval-list .eval-card') !== null;
+  const loaded = () => !document.body.classList.contains('loading');
   const shown = page => page.run(() => {
-    const text = id => document.getElementById(id).checkVisibility() ? document.getElementById(id).textContent.trim() : null;
+    const text = id => document.getElementById(id)?.checkVisibility() ? document.getElementById(id).textContent.trim() : null;
     return {
-      monthly: !document.getElementById('monthly-plan').hidden && !document.getElementById('plan-fieldset').hidden,   // the plans show once a photo is chosen
-      panel: document.getElementById('pass-panel').checkVisibility(),
-      links: [...document.querySelectorAll('a[data-manage-pass]')].filter(link => link.checkVisibility()).map(link => link.href),
+      hasTierPicker: Boolean(document.getElementById('plan-fieldset') || document.getElementById('monthly-plan')),
+      hasPassPanel: Boolean(document.getElementById('pass-panel')),
+      manageLinks: document.querySelectorAll('a[data-manage-pass]').length,
+      replacementVisible: !document.getElementById('replacement-note').hidden,
+      priceVisible: !document.getElementById('price-note').hidden,
       cards: document.querySelectorAll('#eval-list .eval-card').length,
-      title: document.getElementById('builder-title').textContent.trim(), button: document.getElementById('submit-label').textContent, banner: text('payment-banner'), copy: text('copy-key') !== null
+      title: document.getElementById('builder-title').textContent.trim(),
+      button: document.getElementById('submit-label').textContent,
+      banner: text('payment-banner'),
+      copy: text('copy-key') !== null
     };
   });
   const legible = async (page, state) => {
@@ -317,23 +265,26 @@ test('the evaluation page offers, cancels and removes only what it really can', 
     await page.click('.eval-actions .danger-btn');
   };
   const buttonSays = page => page.run(() => document.querySelector('.eval-actions .danger-btn').textContent);
-  const NEW = { title: 'What do strangers think your name is?', button: 'Send for approval' };
+  const NEW = {
+    hasTierPicker: false,
+    hasPassPanel: false,
+    manageLinks: 0,
+    title: 'What do strangers think your name is?',
+    button: 'Pay $2 & send for approval'
+  };
 
   try {
+    // 1. Fresh page without photos: zero tier picker, zero pass UI
     await visit({}, async (open, votes) => {
-      addPhoto(votes, 'single', null);
-      await open(hasCard, async page => assert.deepEqual(await shown(page), { monthly: false, panel: false, links: [], cards: 1, ...NEW, banner: null, copy: true }));
-    });
-
-    await visit({ STRIPE_PORTAL_LINK: PORTAL }, async (open, votes) => {
-      await open(sellsMonthly, async page => {
-        assert.deepEqual(await shown(page), { monthly: true, panel: false, links: [PORTAL], cards: 0, ...NEW, banner: null, copy: false });
-        await legible(page, 'before buying');
+      await open(loaded, async page => {
+        assert.deepEqual(await shown(page), { ...NEW, replacementVisible: false, priceVisible: true, cards: 0, banner: null, copy: false });
+        await legible(page, 'empty dashboard');
       });
 
-      addPhoto(votes, 'monthly', 'sub_1');
+      // 2. Active single photo: failed removal preserves card and shows error; successful active removal does NOT grant replacement credit
+      addPhoto(votes, { id: 'u_00000000000000aa', approve: true });
       await open(hasCard, async page => {
-        const live = { monthly: false, panel: true, links: [PORTAL], cards: 1, title: 'Swap your active Unlimited Pass photo', button: 'Send this swap (included)', banner: null, copy: true };
+        const live = { ...NEW, replacementVisible: false, priceVisible: true, cards: 1, banner: null, copy: true };
         assert.deepEqual(await shown(page), live);
 
         await page.cut('*/api/profile/remove');
@@ -352,36 +303,50 @@ test('the evaluation page offers, cancels and removes only what it really can', 
         await press(page);
         await page.until(() => document.getElementById('payment-banner').checkVisibility());
         assert.deepEqual(await shown(page), {
-          monthly: false, panel: true, links: [PORTAL], cards: 0, title: 'Add a photo to your Unlimited Pass', button: 'Send for approval (included)',
-          banner: 'Photo and results deleted. Your Unlimited Pass is still active, and you can cancel it below.', copy: true
+          ...NEW,
+          replacementVisible: false,
+          priceVisible: true,
+          cards: 0,
+          banner: 'Photo and results deleted.',
+          copy: false
         });
         assert.deepEqual(votes.ownerEvaluations(OWNER), []);
-        await legible(page, 'after a removal');
+        await legible(page, 'after an active removal');
       });
 
-      votes.pauseSubscription('sub_1');
-      await open(sellsMonthly, async page => assert.deepEqual(await shown(page), { monthly: true, panel: false, links: [PORTAL], cards: 0, ...NEW, banner: null, copy: false }));
+      // 3. Review single photo removed before approval: grants replacement credit & updates button/banner
+      addPhoto(votes, { id: 'u_00000000000000ab', approve: false });
+      await open(hasCard, async page => {
+        await press(page);
+        await press(page);
+        await page.until(() => document.getElementById('payment-banner').checkVisibility());
+        assert.deepEqual(await shown(page), {
+          ...NEW,
+          replacementVisible: true,
+          priceVisible: false,
+          cards: 0,
+          button: 'Send for approval (already paid)',
+          banner: 'Photo and results deleted. You can send another one without paying again.',
+          copy: false
+        });
+        await legible(page, 'after a pre-approval removal with replacement credit');
+      });
     });
   } finally {
     await chrome.close();
   }
 });
 
-both('deleting or rejecting an ML-consented photo scrubs disk, records salted tombstones, and excludes the cluster including swapped stripe_customer_id', async backend => {
+both('deleting or rejecting an ML-consented photo scrubs disk, records salted tombstones, and excludes the cluster including sibling stripe_customer_id', async backend => {
   const site = openSite(backend);
   try {
-    // 1. Submit two ML-consented portraits under the same monthly subscription (swap copies stripe_customer_id)
-    const first = await submit(site, { plan: 'monthly', name: 'Zebulon', mlConsent: true });
-    await goLive(site, first, 'sub_ml_1');
-    const { status: swapStatus, body: swapped } = await swap(site, { mlConsent: true });
-    assert.equal(swapStatus, 200);
-    assert.equal(swapped.status, 'review');
+    // 1. Submit two ML-consented single portraits under the same owner & Stripe customer
+    const first = await submit(site, { plan: 'single', name: 'Zebulon', mlConsent: true });
+    await goLive(site, first, 'sub_ml_1', 'cus_test');
+    const second = await submit(site, { plan: 'single', name: 'Zebulon', mlConsent: true });
+    await goLive(site, second, null, 'cus_test');
 
-    // Swapped photo in review copies stripe_customer_id from first before first is deleted
-    assert.equal(site.rows('SELECT stripe_customer_id FROM profiles WHERE id = ?', swapped.id)[0].stripe_customer_id, 'cus_test');
-
-    // Approve swapped photo (pausing first), then remove first -> tombstones for OWNER, cus_test, sub_ml_1
-    assert.equal((await site.approve(swapped.id)).status, 200);
+    // Delete first -> tombstones for OWNER, cus_test, sub_ml_1
     assert.equal((await remove(site, first)).status, 200);
 
     const tombstones = site.rows('SELECT key_hash, namespace FROM ml_revoked_tombstones');
@@ -394,19 +359,20 @@ both('deleting or rejecting an ML-consented photo scrubs disk, records salted to
     // Even a new portrait under a different owner_token sharing the same stripe_customer_id is excluded via tombstone
     const thirdOwner = 'f'.repeat(32);
     const otherBrowserSameCustomer = await submit(site, { plan: 'single', name: 'Quillon', ownerToken: thirdOwner, mlConsent: true });
-    await goLive(site, otherBrowserSameCustomer);
+    await goLive(site, otherBrowserSameCustomer, null, 'cus_test');
     // Open a read handle via openVotes on the same DB file to check consentedCalibrationDataset
     const checker = openVotes(site.file);
     try {
       const ds = checker.consentedCalibrationDataset({ minVotes: 0 });
-      assert.equal(ds.totalConsentedPortraits, 0, 'cluster-wide tombstone excludes swapped photo and sibling customer');
+      assert.equal(ds.totalConsentedPortraits, 0, 'cluster-wide tombstone excludes sibling customer');
       assert.equal(ds.revokedTombstoneCount, 3);
     } finally {
       checker.close();
     }
 
-    // Rejecting a free ML-consented portrait also records tombstones and leaves 0 rows in profiles/guesses
-    const rejectedId = await submit(site, { plan: 'free', name: 'Wren', ownerToken: SOMEBODY_ELSE, mlConsent: true });
+    // Rejecting a paid ML-consented portrait also records tombstones and leaves 0 rows in profiles/guesses
+    const rejectedId = await submit(site, { plan: 'single', name: 'Wren', ownerToken: SOMEBODY_ELSE, mlConsent: true });
+    await site.pay(rejectedId, null, 'cus_other');
     assert.equal((await site.reject(rejectedId, 'unclear')).status, 200);
     assert.equal(site.rows('SELECT COUNT(*) AS n FROM profiles WHERE id = ?', rejectedId)[0].n, 0);
     assert.equal(site.rows('SELECT COUNT(*) AS n FROM ml_revoked_tombstones WHERE namespace = ?', 'owner_token')[0].n, 2);
@@ -432,18 +398,16 @@ test('removing an ML-consented photo scrubs WAL bytes on disk while preserving s
   }
 });
 
-both('cancelled-before-review monthly photo stays excluded from consentedCalibrationDataset even after becoming paused', async backend => {
+both('cancelled-before-review legacy monthly photo stays excluded from consentedCalibrationDataset even after becoming paused', async backend => {
   const site = openSite(backend);
   try {
-    const first = await submit(site, { plan: 'monthly', name: 'Zebulon', mlConsent: false });
-    await goLive(site, first, 'sub_cancel_review');
-    const { body: swapped } = await swap(site, { mlConsent: true });
-    assert.equal(swapped.status, 'review');
+    const first = await submit(site, { plan: 'single', name: 'Zebulon', mlConsent: true });
+    await site.pay(first, 'sub_cancel_review');
 
-    // Cancel subscription BEFORE swapped photo is approved: swapped transitions review -> paused with approved_at IS NULL
+    // Cancel subscription BEFORE photo is approved: transitions review -> paused with approved_at IS NULL
     await site.endSubscription('sub_cancel_review');
-    assert.equal(site.rows('SELECT status FROM profiles WHERE id = ?', swapped.id)[0].status, 'paused');
-    assert.equal(site.rows('SELECT approved_at FROM photo_records WHERE id = ?', swapped.id)[0]?.approved_at ?? null, null);
+    assert.equal(site.rows('SELECT status FROM profiles WHERE id = ?', first)[0].status, 'paused');
+    assert.equal(site.rows('SELECT approved_at FROM photo_records WHERE id = ?', first)[0]?.approved_at ?? null, null);
 
     const checker = openVotes(site.file);
     try {
@@ -553,7 +517,8 @@ both('opening a legacy database backfills ml_revoked_tombstones for removed ML-c
     );
 
     // A newly uploaded approved ML-consented portrait by OWNER stays excluded by the backfilled tombstone
-    const newId = await submit(site, { plan: 'free', name: 'Quillon', mlConsent: true });
+    const newId = await submit(site, { plan: 'single', name: 'Quillon', mlConsent: true });
+    await site.pay(newId);
     assert.equal((await site.approve(newId)).status, 200);
     const checker = openVotes(site.file);
     try {
@@ -566,7 +531,7 @@ both('opening a legacy database backfills ml_revoked_tombstones for removed ML-c
   }
 });
 
-both('POST /api/report enforces review auto-quarantine, active DoS protection, pauseSubscription, replacementDue, and queue cleanup', async backend => {
+both('POST /api/report enforces review auto-quarantine, active DoS protection, replacementDue, and queue cleanup', async backend => {
   const site = openSite(backend);
   try {
     // Validation checks
@@ -576,9 +541,12 @@ both('POST /api/report enforces review auto-quarantine, active DoS protection, p
     assert.equal((await site.call('/api/report', { id: 'u_0000000000000001', player: player(1), reason: 'nope' })).status, 400);
     assert.equal((await site.call('/api/report', { id: 'u_0000000000000001', player: player(1), reason: 'unclear' })).status, 404);
 
-    // 1. Paid single photo in review: 1st report auto-quarantines, blocks /api/person, /api/photo, /api/guess, keeps replacementDue on owner removal
+    // 1. Paid single photo in review: locked down before approval, 1st report auto-quarantines, keeps replacementDue on owner removal
     const singleReview = await submit(site, { plan: 'single', name: 'Zebulon', mlConsent: true });
     await site.pay(singleReview);
+    assert.equal((await site.call(`/api/person/${singleReview}`)).status, 404);
+    assert.equal((await site.call(`/api/photo/${singleReview}.jpg`)).status, 404);
+    assert.equal((await guess(site, singleReview, 2)).status, 404);
     const rep1 = await site.call('/api/report', { id: singleReview, player: player(1), reason: 'unclear' });
     assert.deepEqual([rep1.status, rep1.body], [200, { reported: true }]);
     assert.equal((await site.call(`/api/person/${singleReview}`)).status, 404);
@@ -596,43 +564,31 @@ both('POST /api/report enforces review auto-quarantine, active DoS protection, p
     assert.equal((await remove(site, singleReview)).status, 200);
     assert.equal((await dashboard(site)).replacementDue, true);
 
-    // 2. Free quarantined photo counts toward free cap; approving clears reports and puts it active
-    const free1 = await submit(site, { plan: 'free', name: 'Quillon' });
-    const free2 = await submit(site, { plan: 'free', name: 'Branwen' });
-    await site.call('/api/report', { id: free1, player: player(1), reason: 'not-you' });
-    assert.equal((await site.call('/api/profile/draft', { ownerToken: OWNER, name: 'Third', plan: 'free', imageBase64: photo(), ...AGREED })).status, 429, 'quarantined free photo counts against cap');
-    assert.equal((await site.approve(free1)).status, 200);
-    assert.equal(await inPlay(site, free1), true);
-    assert.equal(site.rows('SELECT COUNT(*) AS n FROM photo_reports WHERE id = ?', free1)[0].n, 0, 'approving clears reports');
+    // 2. Replacement photo in review: reporting quarantines it; approving clears reports and puts it active
+    const p1 = await submit(site, { plan: 'single', name: 'Quillon' });
+    await site.call('/api/report', { id: p1, player: player(1), reason: 'not-you' });
+    assert.equal((await site.approve(p1)).status, 200);
+    assert.equal(await inPlay(site, p1), true);
+    assert.equal(site.rows('SELECT COUNT(*) AS n FROM photo_reports WHERE id = ?', p1)[0].n, 0, 'approving clears reports');
 
     // 3. Already-approved active photo NEVER auto-quarantines from anonymous reports (anti-DoS), but surfaces reports in live queue
-    const activeRep1 = await site.call('/api/report', { id: free1, player: player(10), reason: 'group' });
+    const activeRep1 = await site.call('/api/report', { id: p1, player: player(10), reason: 'group' });
     assert.deepEqual([activeRep1.status, activeRep1.body], [200, { reported: true }]);
-    assert.equal(await inPlay(site, free1), true);
-    assert.equal((await site.call(`/api/person/${free1}`)).status, 200);
-    assert.equal((await guess(site, free1, 11)).status, 200);
-    const liveRow = (await site.toCheck()).live.find(item => item.id === free1);
+    assert.equal(await inPlay(site, p1), true);
+    assert.equal((await site.call(`/api/person/${p1}`)).status, 200);
+    assert.equal((await guess(site, p1, 11)).status, 200);
+    const liveRow = (await site.toCheck()).live.find(item => item.id === p1);
     assert.deepEqual(liveRow.reports, [{ reason: 'group', text: 'it shows more than one person', count: 1 }]);
 
     // Rejecting active photo erases photo_reports too
-    assert.equal((await site.reject(free1, 'group')).status, 200);
-    assert.equal(site.rows('SELECT COUNT(*) AS n FROM photo_reports WHERE id = ?', free1)[0].n, 0);
-    assert.equal((await site.reject(free2, 'unclear')).status, 200);
-
-    // 4. Monthly subscription: quarantined swap blocks additional swap, and pauseSubscription pauses quarantined photo
-    const subFirst = await submit(site, { plan: 'monthly', name: 'Mateo' });
-    await goLive(site, subFirst, 'sub_quarantine');
-    const { body: swapped } = await swap(site, { name: 'Mateo2' });
-    await site.call('/api/report', { id: swapped.id, player: player(20), reason: 'unsuitable' });
-    assert.equal((await swap(site)).status, 409, 'quarantined swap still blocks duplicate swap');
-    await site.endSubscription('sub_quarantine');
-    assert.equal(site.rows('SELECT status FROM profiles WHERE id = ?', swapped.id)[0].status, 'paused');
+    assert.equal((await site.reject(p1, 'group')).status, 200);
+    assert.equal(site.rows('SELECT COUNT(*) AS n FROM photo_reports WHERE id = ?', p1)[0].n, 0);
   } finally {
     site.close();
   }
 });
 
-both('REVIEW_WEBHOOK_URL fires without PII on review draft, swap, Stripe webhook, and new reports, deduplicates spam, and never blocks when unreachable', async backend => {
+both('REVIEW_WEBHOOK_URL fires without PII on review draft (replacement), Stripe webhook, and new reports, deduplicates spam, and never blocks when unreachable', async backend => {
   const received = [];
   const server = createServer((req, res) => {
     let raw = '';
@@ -649,42 +605,42 @@ both('REVIEW_WEBHOOK_URL fires without PII on review draft, swap, Stripe webhook
 
   const site = openSite(backend, { env: { REVIEW_WEBHOOK_URL: webhookUrl } });
   try {
-    // 1. Free draft -> photo_submitted
-    const freeId = await submit(site, { plan: 'free', name: 'SecretName', ownerToken: OWNER });
+    // 1. Paid single -> pending (no webhook) -> Stripe webhook -> photo_paid
+    const paidId = await submit(site, { plan: 'single', name: 'SecretSingle', ownerToken: OWNER });
+    assert.equal(received.length, 0);
+    await site.pay(paidId);
     await waitForHooks(1);
-
-    // 2. Paid monthly -> pending (no webhook) -> Stripe webhook -> photo_paid
-    const paidId = await submit(site, { plan: 'monthly', name: 'SecretMonthly', ownerToken: OWNER });
-    assert.equal(received.length, 1);
-    await site.pay(paidId, 'sub_hook');
-    await waitForHooks(2);
     // Repeated Stripe webhook must not fire duplicate notification
-    await site.pay(paidId, 'sub_hook');
+    await site.pay(paidId);
     await new Promise(r => setTimeout(r, 40));
-    assert.equal(received.length, 2);
+    assert.equal(received.length, 1);
 
-    // 3. Monthly swap -> photo_swapped
-    assert.equal((await site.approve(paidId)).status, 200);
-    const { body: swapped } = await swap(site, { name: 'SecretSwap' });
+    // 2. Rejecting grants replacement credit -> replacement draft goes straight to review -> photo_submitted
+    assert.equal((await site.reject(paidId, 'unclear')).status, 200);
+    const repId = await submit(site, { plan: 'single', name: 'SecretReplacement', ownerToken: OWNER });
+    await waitForHooks(2);
+
+    // 3. Report on review photo -> photo_reported once; repeat report on quarantined photo does NOT fire again
+    await site.call('/api/report', { id: repId, player: player(1), reason: 'unclear' });
     await waitForHooks(3);
-
-    // 4. Report on review photo -> photo_reported once; repeat report on quarantined photo does NOT fire again
-    await site.call('/api/report', { id: freeId, player: player(1), reason: 'unclear' });
-    await waitForHooks(4);
-    await site.call('/api/report', { id: freeId, player: player(2), reason: 'group' });
+    await site.call('/api/report', { id: repId, player: player(2), reason: 'group' });
     await new Promise(r => setTimeout(r, 40));
-    assert.equal(received.length, 4);
+    assert.equal(received.length, 3);
 
-    // 5. Report on active photo -> photo_reported once per unique reporter; duplicate reporter ignored
-    await site.call('/api/report', { id: paidId, player: player(1), reason: 'not-you' });
+    // 4. Report on active photo -> photo_reported once per unique reporter; duplicate reporter ignored
+    const activeId = await submit(site, { plan: 'single', name: 'SecretActive', ownerToken: SOMEBODY_ELSE });
+    await site.pay(activeId);
+    await waitForHooks(4);
+    assert.equal((await site.approve(activeId)).status, 200);
+    await site.call('/api/report', { id: activeId, player: player(1), reason: 'not-you' });
     await waitForHooks(5);
-    await site.call('/api/report', { id: paidId, player: player(1), reason: 'group' });
+    await site.call('/api/report', { id: activeId, player: player(1), reason: 'group' });
     await new Promise(r => setTimeout(r, 40));
     assert.equal(received.length, 5);
 
-    assert.deepEqual(received.map(e => e.event), ['photo_submitted', 'photo_paid', 'photo_swapped', 'photo_reported', 'photo_reported']);
+    assert.deepEqual(received.map(e => e.event), ['photo_paid', 'photo_submitted', 'photo_reported', 'photo_paid', 'photo_reported']);
     const serialized = JSON.stringify(received);
-    for (const pii of ['SecretName', 'SecretMonthly', 'SecretSwap', OWNER, player(1), player(2), MARK]) {
+    for (const pii of ['SecretSingle', 'SecretReplacement', 'SecretActive', OWNER, SOMEBODY_ELSE, player(1), player(2), MARK]) {
       assert.equal(serialized.includes(pii), false, `webhook payload must not contain ${pii}`);
     }
     assert.ok(received.every(e => e.reviewUrl === '/review.html' && typeof e.waitingCount === 'number' && e.content && e.text));
@@ -696,7 +652,8 @@ both('REVIEW_WEBHOOK_URL fires without PII on review draft, swap, Stripe webhook
   // Unreachable / failing webhook never fails or blocks API responses
   const deadSite = openSite(backend, { env: { REVIEW_WEBHOOK_URL: 'http://127.0.0.1:1/unreachable' } });
   try {
-    const id = await submit(deadSite, { plan: 'free', name: 'Zebulon' });
+    const id = await submit(deadSite, { plan: 'single', name: 'Zebulon' });
+    await deadSite.pay(id);
     const rep = await deadSite.call('/api/report', { id, player: player(1), reason: 'unclear' });
     assert.equal(rep.status, 200);
   } finally {
@@ -704,7 +661,7 @@ both('REVIEW_WEBHOOK_URL fires without PII on review draft, swap, Stripe webhook
   }
 });
 
-both('REVIEW_EMAIL sends valid RFC 5322 alerts without PII or em/en dashes across submissions, swaps, payments, and reports, and never blocks on error', async backend => {
+both('REVIEW_EMAIL sends valid RFC 5322 alerts without PII or em/en dashes across payments, replacements, and reports, and never blocks on error', async backend => {
   const sentEmails = [];
   const site = openSite(backend, {
     env: {
@@ -723,22 +680,19 @@ both('REVIEW_EMAIL sends valid RFC 5322 alerts without PII or em/en dashes acros
   };
 
   try {
-    const freeId = await submit(site, { plan: 'free', name: 'PrivateAlice', ownerToken: OWNER });
+    const paidId = await submit(site, { plan: 'single', name: 'PrivateAlice', ownerToken: OWNER });
+    assert.equal(sentEmails.length, 0);
+    await site.pay(paidId);
     await waitForEmails(1);
 
-    const paidId = await submit(site, { plan: 'monthly', name: 'PrivateBob', ownerToken: OWNER });
-    assert.equal(sentEmails.length, 1);
-    await site.pay(paidId, 'sub_mail');
+    assert.equal((await site.reject(paidId, 'unclear')).status, 200);
+    const repId = await submit(site, { plan: 'single', name: 'PrivateBob', ownerToken: OWNER });
     await waitForEmails(2);
 
-    assert.equal((await site.approve(paidId)).status, 200);
-    await swap(site, { name: 'PrivateCarol' });
+    await site.call('/api/report', { id: repId, player: player(1), reason: 'unclear' });
     await waitForEmails(3);
 
-    await site.call('/api/report', { id: freeId, player: player(1), reason: 'unclear' });
-    await waitForEmails(4);
-
-    assert.equal(sentEmails.length, 4);
+    assert.equal(sentEmails.length, 3);
     for (const msg of sentEmails) {
       assert.equal(msg.from, 'alerts@namemyface.com');
       assert.equal(msg.to, 'moderator@example.test');
@@ -749,7 +703,7 @@ both('REVIEW_EMAIL sends valid RFC 5322 alerts without PII or em/en dashes acros
       assert.match(msg.raw, /\r\nMIME-Version: 1\.0\r\nContent-Type: text\/plain; charset=utf-8\r\n/);
       assert.ok(msg.raw.includes('https://namemyface.com/review.html'));
       assert.equal(/[\u2014\u2013]/.test(msg.raw), false, 'email must contain zero em dashes or en dashes');
-      for (const pii of ['PrivateAlice', 'PrivateBob', 'PrivateCarol', OWNER, player(1), MARK]) {
+      for (const pii of ['PrivateAlice', 'PrivateBob', OWNER, player(1), MARK]) {
         assert.equal(msg.raw.includes(pii), false, `email must not leak ${pii}`);
       }
     }
@@ -770,7 +724,8 @@ both('REVIEW_EMAIL sends valid RFC 5322 alerts without PII or em/en dashes acros
     }
   });
   try {
-    const id = await submit(throwingSite, { plan: 'free', name: 'Zebulon' });
+    const id = await submit(throwingSite, { plan: 'single', name: 'Zebulon' });
+    await throwingSite.pay(id);
     const rep = await throwingSite.call('/api/report', { id, player: player(1), reason: 'unclear' });
     assert.equal(rep.status, 200);
   } finally {

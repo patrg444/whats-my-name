@@ -4,16 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Upload Your Photo: What Name Do People Guess? · What's My Name?</title>
-<meta name="description" content="Upload a photo of yourself, enter your first name, and see which first names friends and strangers guess. For adults 18 or older. Every photo is checked first.">
+<meta name="description" content="Upload a photo of yourself, enter your first name, and see which first names strangers guess. For adults 18 or older. Every photo is checked first.">
 <link rel="canonical" href="https://namemyface.com/evaluate">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="What's My Name?">
 <meta property="og:title" content="Upload Your Photo: What Name Do People Guess? · What's My Name?">
-<meta property="og:description" content="Upload a photo of yourself, enter your first name, and see which first names friends and strangers guess. For adults 18 or older. Every photo is checked first.">
+<meta property="og:description" content="Upload a photo of yourself, enter your first name, and see which first names strangers guess. For adults 18 or older. Every photo is checked first.">
 <meta property="og:url" content="https://namemyface.com/evaluate">
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="Upload Your Photo: What Name Do People Guess? · What's My Name?">
-<meta name="twitter:description" content="Upload a photo of yourself, enter your first name, and see which first names friends and strangers guess. For adults 18 or older. Every photo is checked first.">
+<meta name="twitter:description" content="Upload a photo of yourself, enter your first name, and see which first names strangers guess. For adults 18 or older. Every photo is checked first.">
 <meta name="theme-color" content="#141413">
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/style.css">
@@ -73,7 +73,7 @@
       <div id="choose-step" class="side-scroll choose-step">
         <div class="tag-panel">
           <h1 id="builder-title">What do strangers think your name is?</h1>
-          <p id="builder-lede">Crop a photo of yourself and enter your real first name.</p>
+          <p id="builder-lede">Upload a photo of yourself, enter your real first name, and join the game for $2 once approved.</p>
         </div>
         <p id="photo-guidelines" class="photo-rules">Center your head and shoulders in even light without harsh backlighting, and keep your face clear of hats or sunglasses. Must be a solo photo of you, 18 or older.</p>
         <div class="key-row">
@@ -84,7 +84,6 @@
             <button id="restore-key-submit" class="btn" type="submit">Show my photos</button>
             <p id="restore-key-error" class="form-error" role="alert" hidden></p>
           </form>
-          <a class="manage-link" data-manage-pass target="_blank" rel="noopener noreferrer" hidden>Manage or cancel a monthly pass</a>
         </div>
       </div>
 
@@ -106,26 +105,9 @@
           <input id="also-right" class="field" type="text" maxlength="120" placeholder="Also right, e.g. Mike, Mikey" autocomplete="off" autocapitalize="words">
         </label>
 
-        <p id="replacement-note" class="strip" hidden>You've already paid for one photo. Choose "Shown first" to send another without paying again.</p>
+        <p id="replacement-note" class="strip" hidden>You've already paid for one photo. Send another without paying again.</p>
 
-        <fieldset class="plans" id="plan-fieldset">
-          <legend class="unseen">How players see your photo</legend>
-          <label class="plan-card" data-plan="free">
-            <input type="radio" name="plan" value="free" checked>
-            <span class="plan-text"><b>Free</b> <span>Friends can guess with your link right away. In the game once approved. Up to 2 at a time.</span></span>
-            <span class="plan-price">$0</span>
-          </label>
-          <label class="plan-card" data-plan="single">
-            <input type="radio" name="plan" value="single">
-            <span class="plan-text"><b>Shown first</b> <span>The same, but shown before the free photos. Doesn't count toward your 2.</span></span>
-            <span class="plan-price">$5 <small>once</small></span>
-          </label>
-          <label id="monthly-plan" class="plan-card" data-plan="monthly" hidden>
-            <input type="radio" name="plan" value="monthly">
-            <span class="plan-text"><b>Unlimited</b> <span>Shown first, and swap your photo as often as you like. Renews every month until you cancel, which you can do on this page.</span></span>
-            <span class="plan-price">$12 <small>a month</small></span>
-          </label>
-        </fieldset>
+        <p id="price-note" class="price-note">$2 one-time to join the game once approved. Free re-upload if not approved.</p>
 
         <label class="consent-row">
           <input id="consent-box" type="checkbox">
@@ -137,7 +119,7 @@
       <p id="form-error" class="form-error in-dock" role="alert" hidden></p>
       <div class="dock">
         <button id="choose-photo" class="go" type="button">Choose your photo</button>
-        <button id="submit-btn" class="go" type="submit" form="eval-form" hidden><span id="submit-label">Send for approval</span></button>
+        <button id="submit-btn" class="go" type="submit" form="eval-form" hidden><span id="submit-label">Pay $2 &amp; send for approval</span></button>
         <button id="change-photo" type="button" hidden>Change photo</button>
       </div>
     </div>
@@ -146,22 +128,8 @@
   <section id="my-evaluations" class="photos" aria-labelledby="photos-title" hidden>
     <div id="photos-scroll" class="photos-scroll">
       <h1 id="photos-title" class="unseen">Your photos</h1>
-      <div id="free-success" class="strip" role="status" aria-live="polite" hidden>
-        <div>
-          <h2>Your friend link is ready</h2>
-          <p id="free-guess-url" class="strip-link"></p>
-        </div>
-        <button id="copy-free-guess" class="btn" type="button">Copy link for friends</button>
-      </div>
       <div id="notices" hidden></div>
       <div id="eval-list" class="eval-list"></div>
-      <section id="pass-panel" class="fact pass-panel" aria-labelledby="pass-title" hidden>
-        <div>
-          <h2 id="pass-title">Your Unlimited Pass is active</h2>
-          <p class="fact-sub">It renews every month until you cancel, even with no photo live. When it ends, your live photo is paused and your results stay here until you remove them.</p>
-        </div>
-        <a class="btn is-quiet" data-manage-pass target="_blank" rel="noopener noreferrer" hidden>Manage or cancel pass</a>
-      </section>
     </div>
     <div class="dock">
       <button id="refresh-evals" type="button">Refresh</button>
