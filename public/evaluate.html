@@ -41,15 +41,24 @@
   <section id="builder-section" class="split" aria-labelledby="builder-title">
     <div class="stage" id="drop-stage">
       <button id="drop-button" class="drop" type="button" tabindex="-1" aria-hidden="true">
-        <svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg>
-        <span class="drop-words">Drop a photo here</span>
+        <svg viewBox="0 0 24 24"><path d="M12 16V5m-4.5 4.5L12 5l4.5 4.5M5 19h14"/></svg>
+        <span class="drop-words"><span class="drop-desktop">Drop a photo here</span><span class="drop-touch">Tap to choose a photo</span></span>
+        <span class="drop-sub">4:5 portrait · JPEG, PNG or WebP</span>
       </button>
 
       <div id="crop-frame" class="crop-frame" tabindex="0" role="group" aria-label="Your photo. Drag it, or use the arrow keys, to move it in the frame." hidden>
         <canvas id="crop-canvas" width="800" height="1000"></canvas>
         <svg class="crop-guide" viewBox="0 0 800 1000" aria-hidden="true">
-          <ellipse cx="400" cy="360" rx="150" ry="195"/>
-          <ellipse cx="400" cy="885" rx="310" ry="295"/>
+          <g class="crop-grid">
+            <line x1="266.7" y1="0" x2="266.7" y2="1000"/>
+            <line x1="533.3" y1="0" x2="533.3" y2="1000"/>
+            <line x1="0" y1="333.3" x2="800" y2="333.3"/>
+            <line x1="0" y1="666.7" x2="800" y2="666.7"/>
+          </g>
+          <polyline points="24,88 24,24 88,24"/>
+          <polyline points="712,24 776,24 776,88"/>
+          <polyline points="24,912 24,976 88,976"/>
+          <polyline points="712,976 776,976 776,912"/>
         </svg>
       </div>
       <label class="zoom-row" id="zoom-wrap" hidden>
@@ -140,7 +149,6 @@
       <div id="free-success" class="strip" role="status" aria-live="polite" hidden>
         <div>
           <h2>Your friend link is ready</h2>
-          <p>Friends can guess right away. A person checks your photo before it joins the game.</p>
           <p id="free-guess-url" class="strip-link"></p>
         </div>
         <button id="copy-free-guess" class="btn" type="button">Copy link for friends</button>

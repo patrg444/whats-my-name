@@ -31,12 +31,14 @@ export function fitText(element, smallest = 16) {
 export function guessRow(item, place, { yours = false, theirs = false } = {}) {
   const bar = make('span', 'top-bar');
   bar.style.setProperty('--bar-w', `${Math.max(0, Math.min(100, Number(item.percent) || 0))}%`);
+  const track = make('span', 'top-track', bar);
+  track.setAttribute('aria-hidden', 'true');
   const who = yours && theirs ? 'You got it' : yours ? 'You' : theirs ? 'Real name' : '';
   const line = make('li', `top-item${yours ? ' is-you' : ''}${theirs ? ' is-them' : ''}`,
-    bar,
     make('span', 'top-rank', `${place}.`), ' ',
     make('span', 'top-name', item.name), ' ',
     ...(who ? [make('span', 'top-who', who), ' '] : []),
+    track,
     make('span', 'top-percent', countOf({ percent: item.percent })),
     ...(item.count > 0 ? [' ', make('span', 'top-meta', `(${item.count})`)] : []));
   line.setAttribute('aria-label', `${place}. ${item.name}, ${spokenCount(item)}`);

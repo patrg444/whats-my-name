@@ -24,7 +24,13 @@ const sentLink = $('free-guess-url'), copySentLink = $('copy-free-guess');
 
 let sourceImage = null;
 let panX = 0, panY = 0, zoom = 1;
-let dragging = false, lastPt = null;
+let dragging = false, lastPt = null, gridTimer = null;
+
+function flashCropGrid() {
+  frame.classList.add('is-moving');
+  if (gridTimer) clearTimeout(gridTimer);
+  gridTimer = setTimeout(() => { if (!dragging) frame.classList.remove('is-moving'); }, 420);
+}
 let hasPass = false, passPhotoLive = false, canManagePass = false, replacementDue = false;
 let busy = false;
 let taking = true;                                         // whether a photo can be sent right now
@@ -168,12 +174,14 @@ for (const kind of ['dragover', 'dragleave', 'drop']) document.addEventListener(
 
 zoomSlider.addEventListener('input', () => {
   zoom = Number(zoomSlider.value);
+  flashCropGrid();
   drawCrop();
 });
 
 frame.addEventListener('pointerdown', event => {
   if (!sourceImage) return;
   dragging = true;
+  frame.classList.add('is-moving');
   lastPt = { x: event.clientX, y: event.clientY };
   try { frame.setPointerCapture(event.pointerId); } catch { /* ignore */ }
 });
@@ -189,7 +197,7 @@ frame.addEventListener('pointermove', event => {
 });
 
 for (const evt of ['pointerup', 'pointercancel']) {
-  frame.addEventListener(evt, () => { dragging = false; lastPt = null; });
+  frame.addEventListener(evt, () => { dragging = false; lastPt = null; frame.classList.remove('is-moving'); });
 }
 
 frame.addEventListener('keydown', event => {
@@ -198,6 +206,7 @@ frame.addEventListener('keydown', event => {
   event.preventDefault();
   panX += x * 20;
   panY += y * 20;
+  flashCropGrid();
   drawCrop();
 });
 
