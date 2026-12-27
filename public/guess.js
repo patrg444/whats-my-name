@@ -9,7 +9,7 @@ const next = $('next'), nextWords = $('next-words');
 const HEX_32 = /^[0-9a-f]{32}$/;
 
 let personId = '';
-let phase = 'loading';
+let phase = 'loading', shownAt = 0;
 let me = null;
 
 function showPanel(name) {
@@ -90,6 +90,7 @@ $('guess-stage').addEventListener('submit', async event => {
     return;
   }
   phase = 'revealing';
+  shownAt = performance.now();
   field.blur();
   news.textContent = showResult(result);
   $('guess-row').hidden = true;
@@ -106,6 +107,9 @@ field.addEventListener('input', () => {
   syncControls();
   fit();
 });
+// Links take the place of Guess once the answer shows. A second press that was meant for Guess must not follow them.
+$('guess-ctas').addEventListener('click', event => { if (performance.now() - shownAt < 500) event.preventDefault(); });
+document.addEventListener('keydown', event => { if (event.key === 'Enter' && event.repeat) event.preventDefault(); });
 next.addEventListener('mousedown', event => event.preventDefault());   // leaves an on-screen keyboard open
 typeInto(field, () => phase === 'guessing');
 
