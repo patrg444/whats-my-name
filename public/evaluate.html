@@ -106,12 +106,16 @@
         <div class="cropper-col">
           <div id="crop-frame" class="crop-frame" tabindex="0" aria-label="Portrait crop area">
             <canvas id="crop-canvas" width="800" height="1000"></canvas>
+            <svg class="crop-guide" viewBox="0 0 800 1000" aria-hidden="true">
+              <ellipse cx="400" cy="360" rx="150" ry="195"/>
+              <ellipse cx="400" cy="885" rx="310" ry="295"/>
+            </svg>
             <div id="crop-empty" class="crop-empty">
               <span class="crop-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="28" height="28"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M12 8a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm-5 9.5c1-2.2 2.8-3.5 5-3.5s4 1.3 5 3.5"/></svg>
               </span>
               <p class="crop-prompt-title">Choose a portrait photo</p>
-              <p class="crop-prompt-sub">Click or tap to select · Drag to position 4:5 crop</p>
+              <p class="crop-prompt-sub">Drag or zoom to align head and shoulders</p>
             </div>
           </div>
 
@@ -127,7 +131,7 @@
             </label>
           </div>
 
-          <p id="photo-guidelines" class="crop-rules">One adult 18+, clear face, even light, no sunglasses or hats.</p>
+          <p id="photo-guidelines" class="crop-rules">Center your head and shoulders in even light without harsh backlighting, and keep your face clear of hats or sunglasses. Must be a solo photo of you, 18 or older.</p>
         </div>
 
         <div class="fields-col">
