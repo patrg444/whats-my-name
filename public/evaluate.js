@@ -211,10 +211,9 @@ function renderProfileCard(item) {
   const stage = STAGES[item.status] ?? STAGES.paused;
   const planBadge = make('span', 'status-chip skip', PLANS[item.plan] ?? PLANS.free);
 
-  const statsLine = make('p', 'eval-stats',
-    `${item.voters} ${item.voters === 1 ? 'stranger guessed' : 'strangers guessed'} · `,
-    `${item.rightCount} guessed ${item.name} (${item.rightPercent}%)`
-  );
+  const statsLine = make('p', 'eval-stats', item.voters
+    ? `${item.voters} ${item.voters === 1 ? 'stranger guessed' : 'strangers guessed'} · ${item.rightCount} guessed ${item.name} (${item.rightPercent}%)`
+    : 'No guesses yet.');
 
   // The scores of the photo, as players see them. A photo without scores shows what was guessed.
   const scores = scoresOf(item), rows = (scores ?? item.breakdown).slice(0, 5);
