@@ -1,8 +1,9 @@
 // Sending a photo of yourself: choose it, frame it, say your name. Then the photos you sent, with what people guessed.
 import { guessRow, make } from './board.js';
 import { CONSENT } from './consent.js';
+import { headlineOf, scoresOf } from './estimate.js';
 import { isName } from './names.js';
-import { PLANS, STAGES, showPhoto, whyGone } from './photo.js';
+import { PLANS, STAGES, canShare, showPhoto, whyGone } from './photo.js';
 import { copyText, followScreen, touch } from './screen.js';
 
 const $ = id => document.getElementById(id);
@@ -19,6 +20,7 @@ const NEW_TITLE = builderTitle.textContent, NEW_LEDE = builderLede.textContent;
 const evalForm = $('eval-form'), guidelines = $('photo-guidelines'), notices = $('notices'), replacementNote = $('replacement-note'), sent = $('free-success');
 const restoreToggle = $('restore-key-toggle'), restorePanel = $('restore-key-panel');
 const restoreInput = $('restore-key-input'), restoreError = $('restore-key-error');
+const sentLink = $('free-guess-url'), copySentLink = $('copy-free-guess');
 
 let sourceImage = null;
 let panX = 0, panY = 0, zoom = 1;
@@ -57,7 +59,7 @@ function setBanner(msg = '', tone = 'info') {
 }
 
 const selectedPlan = () => document.querySelector('input[name="plan"]:checked')?.value ?? 'free';
-/** 'f' or 'm' once the sender has said woman or man. It decides whose names the photo's estimate uses. */
+/** 'f' or 'm' once the sender has said woman or man. It decides whose names the photo is scored with. */
 const selectedGender = () => document.querySelector('input[name="gender"]:checked')?.value ?? '';
 
 /** One of two screens: the photos that were sent, or sending one. */
@@ -214,20 +216,17 @@ function renderProfileCard(item) {
     `${item.rightCount} guessed ${item.name} (${item.rightPercent}%)`
   );
 
-  // Until enough players have guessed, the names they are likely to guess, and that it is an estimate
-  const likely = item.status === 'active' && item.voters < item.minVotes && item.estimate?.topGuesses?.length
-    ? make('p', 'eval-note', `Estimated until ${item.minVotes} players have guessed: ${item.estimate.topGuesses.slice(0, 3).map(({ name, percent }) => `${name} ${percent}%`).join(', ')}`)
-    : '';
-
+  // The scores of the photo, as players see them. A photo without scores shows what was guessed.
+  const scores = scoresOf(item), rows = (scores ?? item.breakdown).slice(0, 5);
   const bars = make('ol', 'reveal-top-list');
-  bars.setAttribute('aria-label', `Names people guessed for ${item.name}`);
-  bars.append(...item.breakdown.slice(0, 5).map((row, index) => guessRow(row, index + 1, { theirs: row.isRight })));
+  bars.setAttribute('aria-label', scores ? `Top names for the photo of ${item.name}` : `Names people guessed for ${item.name}`);
+  bars.append(...rows.map((row, index) => guessRow(row, index + 1, { theirs: row.isRight })));
 
   const guessPath = item.guessUrl || `/guess/${item.id}`;
   const resultsPath = `${item.resultsUrl || `/results/${item.id}`}#key=${token}`;
 
   const actions = [];
-  if (item.status === 'active') {
+  if (canShare(item)) {
     const copyGuessBtn = make('button', 'btn', 'Copy link for friends');
     copyGuessBtn.type = 'button';
     copyGuessBtn.setAttribute('aria-label', `Copy the link to send to friends, where they guess ${item.name}'s name`);
@@ -299,12 +298,11 @@ function renderProfileCard(item) {
     make('div', 'eval-side',
       make('div', 'eval-intro',
         make('div', 'eval-chips', make('span', `status-chip ${stage.tone}`, stage.label), planBadge),
-        make('h2', 'eval-headline', item.headline),
-        item.status === 'active' || item.voters ? statsLine : '',
-        likely,
+        make('h2', 'eval-headline', headlineOf(item)),
+        canShare(item) || item.voters ? statsLine : '',
         item.alsoRight.length ? make('p', 'eval-note', `Also right: ${item.alsoRight.join(', ')}`) : ''
       ),
-      item.breakdown.length ? bars : '',
+      rows.length ? bars : '',
       make('div', 'eval-actions', ...actions),
       removeError
     )
@@ -315,7 +313,7 @@ function renderProfileCard(item) {
 /** Tells the owner about a photo that is gone. One that comes with a replacement stays until that is used. */
 function renderNotice(notice) {
   const text = make('p', '', whyGone(notice));
-  if (notice.replacement) return make('div', 'strip is-red notice', text);
+  if (notice.replacement) return make('div', 'strip notice', text);
   const dismiss = make('button', 'btn', 'OK');
   dismiss.type = 'button';
   dismiss.setAttribute('aria-label', 'Dismiss this message');
@@ -328,7 +326,7 @@ function renderNotice(notice) {
     }).catch(() => null);
     if (!await refreshDashboard()) dismiss.disabled = false;
   });
-  return make('div', 'strip is-red notice', text, dismiss);
+  return make('div', 'strip notice', text, dismiss);
 }
 
 async function refreshDashboard() {
@@ -340,7 +338,7 @@ async function refreshDashboard() {
   hasPass = data.pass?.active === true;
   passPhotoLive = profiles.some(p => p.plan === 'monthly' && p.status === 'active');
   canManagePass = Boolean(manageUrl);
-  const waitingOnPass = hasPass && profiles.some(p => p.plan === 'monthly' && p.status === 'review');
+  const waitingOnPass = hasPass && profiles.some(p => p.plan === 'monthly' && (p.status === 'review' || p.status === 'quarantined'));
   const wasDue = replacementDue;
   replacementDue = !hasPass && data.replacementDue === true;
   const something = profiles.length > 0 || hasPass || Boolean(data.notices?.length);
@@ -411,7 +409,7 @@ evalForm.addEventListener('submit', async event => {
     return;
   }
   if (!selectedGender()) {
-    showError('Choose woman or man, so that your name estimate uses the right names.');
+    showError('Choose woman or man, so that the names fit you.');
     document.querySelector('input[name="gender"]').focus();
     return;
   }
@@ -458,6 +456,7 @@ evalForm.addEventListener('submit', async event => {
       consentBox.checked = false;
       for (const choice of document.querySelectorAll('input[name="gender"]')) choice.checked = false;
       await refreshDashboard();
+      sentLink.textContent = `${location.origin}/guess/${payload.id}`;
       sent.hidden = false;
       showView('photos');
       $('photos-scroll').scrollTo(0, 0);
@@ -491,6 +490,12 @@ realNameInput.addEventListener('keydown', event => {
   if (event.key !== 'Enter' || !touch.matches) return;
   event.preventDefault();                                  // on a phone this only puts the keyboard away
   realNameInput.blur();
+});
+
+copySentLink.addEventListener('click', async () => {
+  if (!await copyText(sentLink.textContent)) return;       // the link stands right next to the button, to copy by hand
+  copySentLink.textContent = '✓ Link copied';
+  setTimeout(() => { copySentLink.textContent = 'Copy link for friends'; }, 2500);
 });
 
 copyKeyBtn.addEventListener('click', async () => {
@@ -561,7 +566,7 @@ async function init() {
       const latest = attempt === 0 ? data : await refreshDashboard();
       const newest = latest?.profiles?.find(p => p.plan !== 'free');
       if (newest && newest.status !== 'pending') {
-        setBanner(newest.status === 'review' ? 'Payment confirmed. We check every photo before it goes live, and yours is waiting for approval.' : 'Payment confirmed.', 'success');
+        setBanner(newest.status === 'review' ? 'Payment confirmed. Your link for friends works now. A person checks your photo before it joins the game.' : 'Payment confirmed.', 'success');
         history.replaceState(null, '', '/evaluate.html');
         return;
       }

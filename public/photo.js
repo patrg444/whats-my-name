@@ -6,10 +6,14 @@ export const PLANS = { free: 'Free', single: 'Shown first', monthly: 'Unlimited'
 /** The words and the colour for each stage a photo can be in. */
 export const STAGES = {
   active: { label: 'In the game', tone: 'right' },
-  review: { label: 'Waiting for approval', tone: 'agree' },
+  review: { label: 'Friends can guess, waiting for approval', tone: 'agree' },
   pending: { label: 'Not paid yet', tone: 'agree' },
-  paused: { label: 'Paused', tone: 'skip' }
+  paused: { label: 'Paused', tone: 'skip' },
+  quarantined: { label: 'Reported, hidden until we check it', tone: 'skip' }
 };
+
+/** A photo that friends can guess with its link: one that is in the game, and one that still waits for approval. */
+export const canShare = item => item.status === 'active' || item.status === 'review';
 
 /** Loads a photo with its owner's key or the review key, because nobody else can open one that isn't live. */
 export async function showPhoto(image, address, key) {

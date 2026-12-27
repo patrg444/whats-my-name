@@ -6,9 +6,12 @@ const $ = id => document.getElementById(id);
 const PANELS = { loading: 'guess-loading', missing: 'guess-missing', owner: 'owner-notice', stage: 'guess-stage' };
 const photo = $('guess-img'), tag = $('tag'), field = $('guess'), note = $('note'), news = $('news');
 const next = $('next'), nextWords = $('next-words');
+const reportBox = $('report-box'), reportToggle = $('report-toggle'), reportPanel = $('report-panel'), reportReason = $('report-reason');
+const reportError = $('report-error'), reportSubmit = $('report-submit'), reportCancel = $('report-cancel'), reportDone = $('report-done');
 const HEX_32 = /^[0-9a-f]{32}$/;
 
 let personId = '';
+let waiting = false;                                       // the photo isn't approved yet: only somebody with its link sees it
 let phase = 'loading', shownAt = 0;
 let me = null;
 
@@ -113,6 +116,58 @@ document.addEventListener('keydown', event => { if (event.key === 'Enter' && eve
 next.addEventListener('mousedown', event => event.preventDefault());   // leaves an on-screen keyboard open
 typeInto(field, () => phase === 'guessing');
 
+/* Reporting a photo that somebody sent in */
+
+function closeReport() {
+  reportPanel.hidden = true;
+  reportToggle.setAttribute('aria-expanded', 'false');
+  reportError.hidden = true;
+}
+
+reportToggle.addEventListener('click', () => {
+  const open = reportPanel.hidden;
+  reportPanel.hidden = !open;
+  reportToggle.setAttribute('aria-expanded', String(open));
+  reportError.hidden = true;
+  if (open) reportReason.focus();
+});
+reportCancel.addEventListener('click', () => {
+  closeReport();
+  reportToggle.focus();
+});
+reportSubmit.addEventListener('click', async () => {
+  const problem = words => {
+    reportError.textContent = words;
+    reportError.hidden = false;
+  };
+  if (!reportReason.value) {
+    problem('Choose a reason first.');
+    reportReason.focus();
+    return;
+  }
+  reportError.hidden = true;
+  reportSubmit.disabled = reportCancel.disabled = true;
+  reportSubmit.textContent = 'Sending…';
+  const response = await fetch('/api/report', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: personId, player: player(), reason: reportReason.value })
+  }).catch(() => null);
+  reportSubmit.disabled = reportCancel.disabled = false;
+  reportSubmit.textContent = 'Send report';
+  if (!response?.ok) return problem("The report didn't send. Check your connection and try again.");
+
+  closeReport();
+  if (waiting) {                                           // a photo that nobody has approved is hidden at once
+    phase = 'missing';
+    news.textContent = 'Report received. This photo is hidden until we have checked it.';
+    return showMissing('Photo reported', 'Report received. This photo is hidden until we have checked it.');
+  }
+  reportToggle.hidden = true;
+  reportDone.textContent = news.textContent = "Report received. We'll check this photo.";
+  reportDone.hidden = false;
+});
+
 async function init() {
   followScreen(fit);
   askName();
@@ -122,7 +177,8 @@ async function init() {
   if (response?.status === 410) return showMissing('Portrait removed', 'Its owner removed this photo, so nobody can guess it anymore.');
   if (!response?.ok) return showPanel('missing');
 
-  const { person } = await response.json();
+  const { person, status } = await response.json();
+  waiting = status === 'review';
   const key = await ownKey(personId);
   if (key) {
     const share = $('owner-copy-share'), address = `${location.origin}/guess/${personId}`;
@@ -135,6 +191,7 @@ async function init() {
   }
 
   Object.assign(photo, { src: person.face, alt: person.alt, width: person.width, height: person.height });
+  reportBox.hidden = !person.community;                    // the portraits of the game itself have their own page for that
   phase = 'guessing';
   syncControls();
   showPanel('stage');

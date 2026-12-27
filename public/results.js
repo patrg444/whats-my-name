@@ -1,7 +1,7 @@
-// A photo's private results (/results/:id): the photo with its owner's name on it, what players guessed, and the buttons to pass the link on or remove the photo.
-import { PLANS, STAGES, showPhoto, whyGone } from '/photo.js';
-import { fitText, guessRow, make } from '/board.js';
-import { looseKey } from '/names.js';
+// A photo's private results (/results/:id): the photo, the scores of its names, what players really guessed, and the buttons to pass the link on or remove the photo.
+import { PLANS, STAGES, canShare, showPhoto, whyGone } from '/photo.js';
+import { guessRow, make } from '/board.js';
+import { countOf, headlineOf, scoresOf } from '/estimate.js';
 import { copyText, followScreen } from '/screen.js';
 
 const $ = id => document.getElementById(id);
@@ -18,7 +18,6 @@ const refreshBtn = $('refresh-results');
 const HEX_32 = /^[0-9a-f]{32}$/;
 let personId = '';
 let activeKey = '';
-let nameOnTag = null;
 
 function extractPersonId() {
   const pathMatch = location.pathname.match(/^\/results\/([a-zA-Z0-9_-]{1,40})\/?$/);
@@ -74,18 +73,22 @@ function copyButton(className, words, done, link) {
   return button;
 }
 
+/** A list of names with their bars, under its title. */
+function nameList(title, words, rows) {
+  const list = make('ol', 'reveal-top-list', ...rows.map((row, index) => guessRow(row, index + 1, { theirs: row.isRight })));
+  list.setAttribute('aria-label', words);
+  return [make('h2', 'res-list-title', title), list];
+}
+
 function renderResults(item) {
   const stage = STAGES[item.status] ?? STAGES.paused;
-  const live = item.status === 'active';
+  const sharing = canShare(item);
 
   const photo = make('img');
   showPhoto(photo, item.face, activeKey);
   photo.alt = `Submitted portrait for ${item.name}`;
   photo.width = 800;
   photo.height = 1000;
-  const hello = make('p', 'sticker-hello', make('b', '', 'HELLO'), ' my name is');
-  hello.setAttribute('aria-hidden', 'true');
-  nameOnTag = make('p', 'sticker-name', item.name);
 
   const guessPath = item.guessUrl || `/guess/${item.id}`;
   const resultsPath = `${item.resultsUrl || `/results/${item.id}`}#key=${activeKey}`;
@@ -125,44 +128,48 @@ function renderResults(item) {
     }
   });
 
-  const list = make('ol', 'reveal-top-list', ...item.breakdown.map((entry, index) => guessRow(entry, index + 1, { theirs: entry.isRight })));
-  list.setAttribute('aria-label', `What players guessed for ${item.name}`);
-
-  // Until enough players have guessed, the results also show which names players are likely to guess, and say that it is an estimate.
-  const estimate = live && item.voters < item.minVotes && item.estimate?.topGuesses?.length ? item.estimate : null;
-  const own = new Set([item.name, ...item.alsoRight].map(looseKey));
-  const likely = make('ol', 'reveal-top-list', ...(estimate?.topGuesses ?? []).map((entry, index) => guessRow(entry, index + 1, { theirs: own.has(looseKey(entry.name)) })));
-  likely.setAttribute('aria-label', `Estimated guesses for ${item.name}`);
+  // The same scores that players see, and under them every name that was really guessed.
+  const rows = scoresOf(item);
+  const scores = rows ? [
+    ...nameList(`Top ${rows.length} names for your photo`, `Top names for the photo of ${item.name}`, rows),
+    rows.some(({ isRight }) => isRight) ? '' : make('p', 'res-note', `Score for ${item.name}: ${countOf({ percent: item.estimate.percent })}`)
+  ] : [];
+  const guesses = item.voters ? [
+    ...(item.breakdown.length ? nameList('Guesses so far', `What players guessed for ${item.name}`, item.breakdown) : [make('h2', 'res-list-title', 'Guesses so far')]),
+    item.unlisted > 0 ? make('p', 'res-note', `${item.unlisted} ${item.breakdown.length ? 'more ' : ''}${item.unlisted === 1 ? "guess isn't" : "guesses aren't"} listed: unknown words or names that don't fit.`) : ''
+  ] : [];
+  const nothingYet = !item.voters && sharing
+    ? make('p', 'res-note', item.status === 'review'
+      ? 'No guesses yet. Your link for friends works now. A person checks the photo before it joins the game.'
+      : 'No guesses yet. Send your link to friends, or wait for players to guess.')
+    : '';
   const friendsPage = make('a', '', 'Open the page your friends see');
   friendsPage.href = guessPath;
 
   panelEl.replaceChildren(
-    make('div', 'stage', photo, make('div', 'sticker', hello, nameOnTag)),
+    make('div', 'stage', photo),
     make('div', 'side',
       make('div', 'side-scroll',
         make('div', 'res',
           make('p', 'res-state', make('span', `status-chip ${stage.tone}`, stage.label), ' ', make('span', 'status-chip skip', PLANS[item.plan] ?? PLANS.free)),
-          make('h1', 'res-headline', item.headline),
+          make('h1', 'res-headline', headlineOf(item)),
+          make('p', 'res-name', `Real name: ${item.name}`),
+          item.alsoRight.length ? make('p', 'res-note', `Also accepted: ${item.alsoRight.join(', ')}`) : '',
           item.voters ? make('div', 'res-numbers',
             make('p', 'res-stat', make('b', '', String(item.voters)), ` ${item.voters === 1 ? 'stranger guessed' : 'strangers guessed'}`),
             make('p', 'res-stat', make('b', '', `${item.rightPercent}%`), ` guessed ${item.name} (${item.rightCount} of ${item.voters})`)) : '',
-          item.alsoRight.length ? make('p', 'res-note', `Also accepted: ${item.alsoRight.join(', ')}`) : '',
-          !item.breakdown.length && live ? make('p', 'res-note', 'No guesses yet. Send your link to friends, or wait for players to guess.') : '',
-          item.breakdown.length ? make('h2', 'res-list-title', 'What players guessed') : '',
-          item.breakdown.length ? list : '',
-          estimate ? make('h2', 'res-list-title', `Most likely guesses, estimated until ${item.minVotes} players have guessed`) : '',
-          estimate ? likely : '',
-          estimate ? make('p', 'res-note', `An estimated ${estimate.percent < 1 ? '<1%' : `${estimate.percent}%`} would guess ${item.name}.`) : '',
-          live ? make('p', 'res-more', friendsPage) : '')),
+          nothingYet,
+          ...scores,
+          ...guesses,
+          sharing ? make('p', 'res-more', friendsPage) : '')),
       make('div', 'dock',
         removeBtn,
-        ...(live
+        ...(sharing
           ? [copyButton('', 'Copy private link', '✓ Private link copied', `${location.origin}${resultsPath}`),
             copyButton('go', 'Copy link for friends', '✓ Link copied', `${location.origin}${guessPath}`)]
           : [copyButton('go', 'Copy private link', '✓ Private link copied', `${location.origin}${resultsPath}`)])))
   );
   showPanel('results');
-  fitText(nameOnTag, 15);
 }
 
 async function loadResults(key) {
@@ -215,10 +222,8 @@ refreshBtn.addEventListener('click', () => {
   if (activeKey) loadResults(activeKey);
 });
 
-// The page stays inside the visible part of the window, and the name stays on one line.
-followScreen(() => {
-  if (nameOnTag?.isConnected) fitText(nameOnTag, 15);
-});
+// The page stays inside the visible part of the window, also while a phone's keyboard is open.
+followScreen();
 
 function init() {
   personId = extractPersonId();

@@ -2,7 +2,7 @@
 import { dayOf, showPhoto } from './photo.js';
 import { followScreen } from './screen.js';
 
-// What a photo's sender answered to woman or man. It decides whose names the photo's estimate uses.
+// What a photo's sender answered to woman or man. It decides whose names the photo is scored with.
 const WHO = { f: "Women's names", m: "Men's names" };   // what the sender chose, in the words of what it decides
 
 const $ = id => document.getElementById(id);
@@ -98,8 +98,22 @@ function card(photo, live) {
     fail("That didn't go through. Check your connection and try again.");
   }
 
+  // What players reported about it. A photo that was reported before anybody approved it is hidden from its friend link until it is checked here.
+  const reports = Array.isArray(photo.reports) ? photo.reports : [], reported = Boolean(photo.quarantined) || reports.length > 0;
+  const count = reports.reduce((sum, report) => sum + (Number(report.count) || 0), 0);
+  const chips = [
+    ...(reported ? [make('span', 'status-chip reported', 'Reported')] : []),
+    ...(photo.quarantined ? [make('span', 'status-chip skip', 'Paused from friend link')] : []),
+    make('span', 'status-chip skip', PLANS[photo.plan] ?? photo.plan),
+    ...(WHO[photo.gender] ? [make('span', 'status-chip skip', WHO[photo.gender])] : [])
+  ];
+  const reportBox = reported ? [make('div', 'review-report-box',
+    make('p', 'review-report-title', count ? `Reported ${count === 1 ? 'once' : `${count} times`}` : 'Reported'),
+    make('p', '', reports.length ? reports.map(report => `${report.text} (${report.count})`).join(', ') : 'No reason was given.'))] : [];
+
   const el = make('article', 'prose-card review-card', image, make('div', 'review-facts',
-    make('div', 'eval-chips', make('span', 'status-chip skip', PLANS[photo.plan] ?? photo.plan), ...(WHO[photo.gender] ? [' ', make('span', 'status-chip skip', WHO[photo.gender])] : [])),
+    make('div', 'eval-chips', ...chips.flatMap(chip => [chip, ' '])),
+    ...reportBox,
     make('h3', '', photo.name),
     ...(photo.alsoRight.length ? [make('p', 'muted-copy', `Also accepted: ${photo.alsoRight.join(', ')}`)] : []),
     make('p', 'muted-copy', photo.agreedAt ? `Sent ${dayOf(photo.sentAt)}. They confirmed it's their own photo and that they're 18 or older.` : `Sent ${dayOf(photo.sentAt)}, before confirmations were saved.`),

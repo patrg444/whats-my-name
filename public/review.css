@@ -11,7 +11,7 @@
 .review-card { display: grid; align-content: start; min-width: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .review-photo { display: block; width: 100%; height: auto; aspect-ratio: 4 / 5; object-fit: cover; object-position: 50% 22%; background: var(--stage); }
 .review-facts { display: grid; gap: 8px; padding: 14px 16px 18px; }
-.review-facts h3 { overflow-wrap: anywhere; font: 400 36px/1.1 var(--hand); }
+.review-facts h3 { overflow-wrap: anywhere; font-size: 30px; font-weight: 900; letter-spacing: -0.03em; line-height: 1.1; }
 .review-facts .status-chip, .review-facts .muted-copy { color: var(--soft); }
 .review-facts .muted-copy { font-size: 15px; }
 .review-facts .eval-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
@@ -27,8 +27,8 @@
   font-weight: 800;
   line-height: 1.2;
 }
-.review-list button.primary { flex: 1; border-color: var(--blue); background: var(--blue); color: #fff; }
-.review-list button.danger-btn { border-color: var(--red); background: var(--red); color: #fff; }
+.review-list button.primary { flex: 1; background: var(--text); color: var(--board); }
+.review-list button.danger-btn { border-color: #8c1d1d; background: #8c1d1d; color: #fff; }
 .review-list button:disabled { cursor: default; opacity: 0.55; }
 
 .review-reasons { display: grid; gap: 10px; margin-top: 6px; padding: 14px; background: var(--bar-other); }
@@ -44,7 +44,12 @@
   font-size: 16px;
 }
 .review-reasons .muted-copy { color: var(--text); }
-.review-list .form-error { color: var(--them); font-weight: 800; }
+.review-list .form-error { color: var(--bad); font-weight: 800; }
+
+/* A photo that players reported stands out, with their reasons. */
+.review-facts .status-chip.reported { color: var(--bad); }
+.review-report-box { display: grid; gap: 4px; padding: 10px 12px; border-left: 4px solid var(--bad); background: var(--bar-other); font-size: 15px; }
+.review-report-title { font-weight: 800; }
 
 @media (max-width: 540px), (orientation: portrait) and (max-width: 1100px) {
   .review-head { padding: 20px 16px 14px; }

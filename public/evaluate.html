@@ -46,7 +46,7 @@
         <div class="example-result">
           <p class="reveal-top-title">142 strangers guessed</p>
           <ol class="reveal-top-list" aria-label="Example of the names people guessed">
-            <li class="top-item is-you"><span class="top-bar w-28"></span><span class="top-rank">1.</span> <span class="top-name">Claire</span> <span class="top-percent">28%</span> <span class="top-meta">(40)</span></li>
+            <li class="top-item"><span class="top-bar w-28"></span><span class="top-rank">1.</span> <span class="top-name">Claire</span> <span class="top-percent">28%</span> <span class="top-meta">(40)</span></li>
             <li class="top-item is-them"><span class="top-bar w-19"></span><span class="top-rank">2.</span> <span class="top-name">Hannah</span> <span class="top-who">Real name</span> <span class="top-percent">19%</span> <span class="top-meta">(27)</span></li>
             <li class="top-item"><span class="top-bar w-14"></span><span class="top-rank">3.</span> <span class="top-name">Sarah</span> <span class="top-percent">14%</span> <span class="top-meta">(20)</span></li>
           </ol>
@@ -96,19 +96,16 @@
       </div>
 
       <form id="eval-form" class="side-scroll" novalidate hidden>
-        <div class="name-tag">
-          <p class="hello" aria-hidden="true"><b>HELLO</b> <span>my real name is</span></p>
-          <label class="write">
-            <span class="unseen">Your real first name</span>
-            <input id="real-name" type="text" maxlength="40" placeholder="Your first name…" aria-label="Your real first name" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="done" required>
-          </label>
-        </div>
+        <label class="name-row">
+          <span>Your real first name</span>
+          <span class="write"><input id="real-name" type="text" maxlength="40" placeholder="Your first name…" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="done" required></span>
+        </label>
 
         <fieldset class="who-row" aria-describedby="who-note">
           <legend>I'm a</legend>
           <label><input type="radio" name="gender" value="f" required> Woman</label>
           <label><input type="radio" name="gender" value="m" required> Man</label>
-          <small id="who-note">So the estimated names fit you.</small>
+          <small id="who-note">So the names fit you.</small>
         </fieldset>
 
         <label class="nick-row" for="also-right">
@@ -122,7 +119,7 @@
           <legend class="unseen">How players see your photo</legend>
           <label class="plan-card" data-plan="free">
             <input type="radio" name="plan" value="free" checked>
-            <span class="plan-text"><b>Free</b> <span>In the game once approved, with your own results page. Up to 2 at a time.</span></span>
+            <span class="plan-text"><b>Free</b> <span>Friends can guess with your link right away. In the game once approved. Up to 2 at a time.</span></span>
             <span class="plan-price">$0</span>
           </label>
           <label class="plan-card" data-plan="single">
@@ -141,7 +138,7 @@
           <input id="consent-box" type="checkbox">
           <span id="consent-text"></span>
         </label>
-        <p class="check-note">We check every photo before it goes live. <a href="/privacy.html">What we keep and how to remove it</a></p>
+        <p class="check-note">A person checks every photo before it joins the game. <a href="/privacy.html">What we keep and how to remove it</a></p>
       </form>
 
       <p id="form-error" class="form-error in-dock" role="alert" hidden></p>
@@ -156,11 +153,13 @@
   <section id="my-evaluations" class="photos" aria-labelledby="photos-title" hidden>
     <div id="photos-scroll" class="photos-scroll">
       <h1 id="photos-title" class="unseen">Your photos</h1>
-      <div id="free-success" class="strip is-red" role="status" aria-live="polite" hidden>
+      <div id="free-success" class="strip" role="status" aria-live="polite" hidden>
         <div>
-          <h2>Your photo is waiting for approval</h2>
-          <p>We check every photo before it goes live. Once yours is approved, you get a link to send to friends.</p>
+          <h2>Your friend link is ready</h2>
+          <p>Friends can guess right away. A person checks your photo before it joins the game.</p>
+          <p id="free-guess-url" class="strip-link"></p>
         </div>
+        <button id="copy-free-guess" class="btn" type="button">Copy link for friends</button>
       </div>
       <div id="notices" hidden></div>
       <div id="eval-list" class="eval-list"></div>

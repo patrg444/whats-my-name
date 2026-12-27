@@ -14,19 +14,19 @@
   .stacks .dock { position: sticky; bottom: 0; z-index: 2; }
 }
 
-/* Words on the red half */
+/* Words on the dark half */
 
 .tag-words > * + * { margin-top: 14px; }
 .tag-words p { max-width: 34em; }
 .tag-words a:not(.btn) { text-underline-offset: 3px; }
 .tag-title { font-size: clamp(30px, 4.4vw, 54px); font-weight: 900; letter-spacing: -0.04em; line-height: 1; text-wrap: balance; }
 .tag-words .tag-lede { margin-top: 18px; font-size: clamp(17px, 1.5vw, 20px); font-weight: 600; line-height: 1.4; }
-.tag-words .tag-sub { margin-top: clamp(24px, 3vw, 40px); padding-top: 16px; border-top: 3px solid #fff; font-size: 22px; font-weight: 900; letter-spacing: -0.025em; line-height: 1.15; }
+.tag-words .tag-sub { margin-top: clamp(24px, 3vw, 40px); padding-top: 16px; border-top: 3px solid currentColor; font-size: 22px; font-weight: 900; letter-spacing: -0.025em; line-height: 1.15; }
 .tag-words .btn { margin-top: 18px; }
 
 /* Something the page tells you after you did something */
 
-.banner { padding: 12px 20px; background: var(--blue); color: #fff; font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
+.banner { padding: 12px 20px; background: var(--text); color: var(--board); font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
 
 /* One thing to type in, with its button along the bottom */
 
@@ -44,9 +44,9 @@
 }
 .ask input::placeholder { color: var(--soft); opacity: 1; }
 .ask input:focus-visible { border-color: var(--you); outline-offset: 0; }
-.ask-error { color: var(--them); font-weight: 800; }
+.ask-error { color: var(--bad); font-weight: 800; }
 
-/* A photo's results: the photo with its owner's name on it, and what players guessed */
+/* A photo's results: the photo on one side, the scores of its names and what players guessed on the other */
 
 .results-app { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
 .results-app > .banner { grid-row: 1; }
@@ -60,35 +60,46 @@
   border-left: 1px solid var(--edge);
   border-right: 1px solid var(--edge);
   background: none;
-  color: #fff;
+  color: inherit;
   font-size: 15px;
   font-weight: 700;
 }
-.bar-btn:hover { background: #26262c; }
+.bar-btn:hover { background: color-mix(in srgb, currentColor 16%, transparent); }
 
 .res { display: grid; align-content: start; gap: 16px; padding: min(5cqw, 40px); }
-/* A name too long for the tag, even at its smallest size, ends in dots. */
-#results-panel .sticker-name { text-overflow: ellipsis; }
 .res-state { display: flex; flex-wrap: wrap; gap: 2px 16px; }
 .res-state .status-chip { font-size: 15px; }
 .res-state .skip { color: var(--soft); }
 .res-headline { font-size: clamp(24px, 4.6cqw, 40px); font-weight: 900; letter-spacing: -0.035em; line-height: 1.08; text-wrap: balance; }
+.res-name { margin-top: -6px; font-size: 20px; font-weight: 800; letter-spacing: -0.015em; line-height: 1.25; overflow-wrap: anywhere; }
 .res-numbers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .res-stat { padding: 16px 0 18px; font-size: 16px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
 .res-stat + .res-stat { padding-left: 18px; border-left: 1px solid var(--line); }
 .res-stat b { display: inline-block; width: 100%; font-size: min(15cqw, 76px); font-weight: 900; letter-spacing: -0.055em; line-height: 0.95; font-variant-numeric: tabular-nums; }
-.res-stat + .res-stat b { color: var(--them); }
 .res-note { color: var(--soft); }
 .res-list-title { font-size: 18px; font-weight: 800; line-height: 1.3; }
 .res-list-title + .reveal-top-list { margin-top: -6px; }
 .res-more a { display: inline-block; padding: 10px 0; font-weight: 700; text-underline-offset: 3px; }
-.dock > .danger-btn[data-confirm="yes"] { background: var(--red); }
+.dock > .danger-btn[data-confirm="yes"] { background: #8c1d1d; color: #fff; }
 
-/* Privacy and photo removal: the two ways to take a photo down on the red half, the facts beside it */
+/* Reporting a photo that somebody sent in: a button on the corner of the photo, and what it opens */
+
+.report { position: absolute; top: 0; right: 0; z-index: 1; display: grid; justify-items: end; max-width: 100%; }
+.report-toggle { min-height: 48px; padding: 0 16px; border: 0; background: var(--ink); color: inherit; font-size: 15px; font-weight: 700; }
+.report-toggle:hover { filter: brightness(1.6); }
+.report-done, .report-panel { background: var(--board); color: var(--text); }
+.report-done { padding: 12px 16px; font-weight: 700; }
+.report-panel { display: grid; gap: 10px; width: min(100vw, 360px); padding: 16px; }
+.report-panel label { font-weight: 800; }
+.report-panel select { width: 100%; min-height: 48px; padding: 0 12px; border: 2px solid var(--text); border-radius: 0; background: var(--board); color: var(--text); font-size: 16px; }
+.report-error { color: var(--bad); font-weight: 800; }
+.report-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Privacy and photo removal: the two ways to take a photo down on the dark half, the facts beside it */
 
 .tag-words .removal-paths { margin-top: 20px; }
 .removal-path { display: grid; justify-items: start; gap: 8px; }
-.tag-words .removal-path + .removal-path { margin-top: 26px; padding-top: 22px; border-top: 1px solid rgb(255 255 255 / 0.6); }
+.tag-words .removal-path + .removal-path { margin-top: 26px; padding-top: 22px; border-top: 1px solid color-mix(in srgb, currentColor 60%, transparent); }
 .removal-path h3 { font-size: 24px; font-weight: 900; letter-spacing: -0.03em; line-height: 1.1; }
 .tag-words .removal-path .btn { margin-top: 6px; }
 
