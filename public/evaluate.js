@@ -31,7 +31,7 @@ function flashCropGrid() {
 }
 let busy = false;
 let taking = true, full = false;                           // whether photos are taken right now, and whether this sender already has two
-const SENT = 'Photo sent for approval. A person checks every photo before it joins the game.';
+const SENT = 'Photo sent for approval.';
 const FULL = 'You already have 2 photos in the game or waiting for approval. Remove one to send another.';
 
 $('consent-text').textContent = CONSENT.photo;

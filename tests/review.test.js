@@ -609,9 +609,10 @@ test("the owner's pages follow a photo from sending it to approval, or say why i
   await press(page, '#consent-box');
   await press(page, '#submit-btn');
   await page.until(() => document.getElementById('payment-banner').checkVisibility() && document.querySelector('#eval-list img')?.naturalWidth === 800);
-  assert.equal(await says(page, '#payment-banner'), 'Photo sent for approval. A person checks every photo before it joins the game.');
+  assert.equal(await says(page, '#payment-banner'), 'Photo sent for approval.');
   assert.equal(await page.run(() => document.body.innerText.toLowerCase().includes('friend link')), false);
   assert.deepEqual(await labels(), [['Waiting for approval', 1]]);
+  assert.equal(await says(page, '#eval-list .eval-headline'), 'We check every photo before it goes live.', 'the label above it already says that it waits');
   const { waiting: [mine] } = { waiting: server.votes.photosToCheck('review') };
   assert.deepEqual([mine.name, mine.gender, mine.ai], ['Zebulon', 'm', true]);
   await legible(page, 'one waiting');
@@ -620,7 +621,7 @@ test("the owner's pages follow a photo from sending it to approval, or say why i
   await results.until(() => document.querySelector('#results-panel img')?.naturalWidth === 800);
   assert.deepEqual(await results.run(() => [...document.querySelectorAll('#results-panel .status-chip')].map(chip => chip.textContent)), ['Waiting for approval']);
   assert.equal(await says(results, '#results-panel .dock .go'), 'Copy private link');
-  assert.match(await says(results, '#results-panel .res-headline'), /^Waiting for approval\./);
+  assert.equal(await says(results, '#results-panel .res-headline'), 'We check every photo before it goes live.', 'the label above it already says that it waits');
   assert.equal(await results.run(() => document.querySelectorAll('#results-panel .res-note').length), 0, 'no duplicate nothingYet paragraph when voters === 0');
   await legible(results, 'results of one waiting');
 
@@ -656,7 +657,7 @@ test("the owner's pages follow a photo from sending it to approval, or say why i
   theirs.errors.length = 0;
   await press(theirs, '.eval-actions .btn');
   await theirs.until(() => document.getElementById('payment-banner').checkVisibility());
-  assert.equal(await says(theirs, '#payment-banner'), 'Photo sent for approval. A person checks every photo before it joins the game.');
+  assert.equal(await says(theirs, '#payment-banner'), 'Photo sent for approval.');
   assert.equal(server.votes.profileStatus(never), 'review');
   assert.deepEqual(await theirs.run(() => [...document.querySelectorAll('.eval-card .status-chip, .eval-card .btn')].map(one => one.textContent)), ['Waiting for approval', 'Open results page', 'Remove photo']);
 

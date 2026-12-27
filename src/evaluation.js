@@ -71,7 +71,7 @@ const articleFor = name => (/^[aeiouáéíóúàèìòùâêîôûäëïöü]/i.
 
 const NO_GUESSES_YET = {
   active: 'Your portrait is live, waiting for the first guesses!',
-  review: 'Waiting for approval. We check every photo before it goes live.',
+  review: 'We check every photo before it goes live.',
   pending: "This photo hasn't been sent for approval yet."
 };
 

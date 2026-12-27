@@ -158,7 +158,7 @@ test('/evaluate.html empty frame, sending two photos for free, and 2-click remov
     await fillAndSubmit(page, { name: 'Claire', alsoRight: 'Clare' });
     await page.until(() => document.querySelectorAll('#eval-list .eval-card').length === 1 && document.getElementById('payment-banner').checkVisibility());
     assert.deepEqual(await page.run(() => [location.pathname, document.getElementById('payment-banner').textContent, document.getElementById('my-evaluations').checkVisibility()]),
-      ['/evaluate.html', 'Photo sent for approval. A person checks every photo before it joins the game.', true]);
+      ['/evaluate.html', 'Photo sent for approval.', true]);
     assert.deepEqual(server.votes.ownerEvaluations(ownerKey).map(({ name, alsoRight, plan, status }) => [name, alsoRight, plan, status]), [['Claire', ['Clare'], 'free', 'review']]);
     const firstCardText = await page.run(() => document.querySelector('#eval-list .eval-card').innerText);
     assert.ok(firstCardText.includes('Waiting for approval'));
@@ -173,7 +173,7 @@ test('/evaluate.html empty frame, sending two photos for free, and 2-click remov
     await another(page);
     await fillAndSubmit(page, { name: 'Hannah' });
     await page.until(() => document.querySelectorAll('#eval-list .eval-card').length === 2 && !document.getElementById('submit-btn').disabled);
-    assert.equal(await page.run(() => document.getElementById('payment-banner').textContent), 'Photo sent for approval. A person checks every photo before it joins the game.');
+    assert.equal(await page.run(() => document.getElementById('payment-banner').textContent), 'Photo sent for approval.');
     assert.deepEqual(await page.run(() => [document.getElementById('my-evaluations').checkVisibility(), document.getElementById('builder-section').checkVisibility(), document.getElementById('show-photos').textContent]), [true, false, 'Your photos (2)']);
 
     // Owner dashboard links & 2-click removal on the newest card (zero friend-link button)
