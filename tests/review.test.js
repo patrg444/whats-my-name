@@ -550,7 +550,7 @@ test("the owner's pages follow a photo from sending it to approval, or say why i
   await page.until(() => document.getElementById('crop-empty').hidden);
   assert.deepEqual(await page.run(() => [...document.querySelectorAll('input[name="gender"]')].map(one => [one.value, one.checked, one.required])), [['f', false, true], ['m', false, true]], 'nothing is chosen for them');
   await press(page, '#submit-btn');
-  assert.equal(await says(page, '#form-error'), 'Choose woman or man, so that your name estimate uses the right names.');
+  assert.equal(await says(page, '#form-error'), 'Choose woman or man, so that the names fit you.');
   await press(page, 'input[name="gender"][value="m"]');
   await press(page, '#submit-btn');
   assert.equal(await says(page, '#form-error'), 'Please tick the box to agree before continuing.');

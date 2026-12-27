@@ -584,11 +584,6 @@ button:focus-visible, a:focus-visible, [tabindex="0"]:focus-visible {
   font: 600 15px/1.25 var(--font);
   text-align: left;
 }
-.reveal-so-far {
-  margin: 6px 0 0;
-  color: var(--muted);
-  font: 600 15px/1.25 var(--font);
-}
 .reveal-top-list {
   list-style: none;
   padding: 0;
@@ -841,7 +836,6 @@ button:focus-visible, a:focus-visible, [tabindex="0"]:focus-visible {
   .reveal-summary { gap: 1px; }
   #reveal-name { font-size: 18px; }
   #reveal-sub { font-size: 16px; }
-  .top-until { display: none; }
   #bottom, #bottom .play-blurb { display: none; }
 }
 

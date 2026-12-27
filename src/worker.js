@@ -344,7 +344,7 @@ export function openDurableVotes(storage) {
 
     ownerEvaluations(ownerToken, groupAccents = true) {
       const rows = storage.sql.exec(
-        `SELECT id, created_at, updated_at, name, also_right, plan, status,
+        `SELECT id, created_at, updated_at, name, also_right, gender, plan, status,
                 ml_consent, ml_consent_version, ml_consented_at, ml_consent_revoked_at
          FROM profiles WHERE owner_token = ? ORDER BY created_at DESC`,
         ownerToken
@@ -356,6 +356,7 @@ export function openDurableVotes(storage) {
             id: row.id,
             name: row.name,
             alsoRight: JSON.parse(row.also_right || '[]'),
+            gender: askedGender(row.gender),
             plan: row.plan,
             status: row.status,
             createdAt: row.created_at,

@@ -5,7 +5,7 @@
 // guesses only.
 import { exactKey, looseKey } from '../public/names.js';
 import saved from './deck-estimates.json' with { type: 'json' };
-import { everyday, fits, fullNames, usableNames } from './name-ranks.js';
+import { everyday, fits, fullNames, listable, usableNames } from './name-ranks.js';
 
 export { nameGender } from './name-ranks.js';
 
@@ -38,6 +38,15 @@ function modelNames(person) {
   return face?.gender === gender ? face.names : [];
 }
 
+/**
+ * Of the names that players guessed for a person, as { name, count }, the ones that may be listed. The person's own
+ * names always may. The others still count: in the total, and for whoever types them.
+ */
+export function listedGuesses(person, guesses) {
+  const own = new Set([person.name, ...(person.alsoRight ?? [])].filter(name => typeof name === 'string').map(looseKey));
+  return guesses.filter(({ name, count }) => own.has(looseKey(name)) || listable(name, count, genderOf(person)));
+}
+
 /** Whether the model has scores for this very face. */
 export const hasScores = person => modelNames(person).length > 0;
 
@@ -66,8 +75,9 @@ function modelShare({ person, gender, all, key }) {
  * A score is (20 x the model's share + 100 x the real guesses for the name) / (20 + all real guesses), rounded down:
  * with no real guess it is the model's share, and every real guess moves it towards what the players say.
  * Gives `score` for the typed name, `same` (how many real guesses said that name) and `top`, the names with the
- * highest scores as { name, percent, count }, where count is the real guesses for the name. Null for a face that the
- * model has no scores for. Real guesses that differ only in their accents are one name, unless `groupAccents` is off.
+ * highest scores as { name, percent, count }, where count is the real guesses for the name. Only names that may be
+ * listed are in it, see listedGuesses. Null for a face that the model has no scores for. Real guesses that differ only
+ * in their accents are one name, unless `groupAccents` is off.
  */
 export function estimateGuess({ person, guess, real = [], groupAccents = true, limit = 5 }) {
   const all = modelNames(person);
@@ -87,7 +97,7 @@ export function estimateGuess({ person, guess, real = [], groupAccents = true, l
 
   // Every name that the model or a player gave, the highest score first. Names of equal score keep the model's order.
   const names = new Map(all.map(({ name }) => [keyOf(name), name]));
-  for (const [key, { name }] of guessed) if (!names.has(key)) names.set(key, name);
+  for (const { name } of listedGuesses(person, [...guessed.values()])) if (!names.has(keyOf(name))) names.set(keyOf(name), name);
   const ranked = [...names.values()].map(name => ({ name, share: share(name), count: said(name) }))
     .sort((one, two) => two.share - one.share || two.count - one.count)
     .slice(0, limit);

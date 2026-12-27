@@ -159,21 +159,21 @@ served("a face without scores from the name model shows nothing before MIN_VOTES
 
 served('default MIN_VOTES = 1 scores a face without scores from the name model from the second guess onward, with real percentages and topGuesses', async server => {
   assert.equal(server.settings.minVotes, 1);
-  const firstGuess = JSON.parse((await guess(server, { person: plain.id, player: player(1), guess: 'Osmira' })).text);
+  const firstGuess = JSON.parse((await guess(server, { person: plain.id, player: player(1), guess: 'Norma' })).text);
   assert.equal(firstGuess.source, 'unavailable');
   assert.equal(firstGuess.score, null);
   assert.equal(firstGuess.voters, 0);
   assert.equal(firstGuess.minVotes, 1);
   assert.deepEqual(firstGuess.topGuesses, []);
 
-  const secondGuess = JSON.parse((await guess(server, { person: plain.id, player: player(2), guess: 'Osmira' })).text);
+  const secondGuess = JSON.parse((await guess(server, { person: plain.id, player: player(2), guess: 'Norma' })).text);
   assert.equal(secondGuess.source, 'votes');
   assert.equal(secondGuess.score, 100);
   assert.equal(secondGuess.same, 1);
   assert.equal(secondGuess.voters, 1);
   assert.equal(secondGuess.minVotes, 1);
   assert.equal(secondGuess.topGuessesSource, 'votes');
-  assert.deepEqual(secondGuess.topGuesses, [{ name: 'Osmira', percent: 100, count: 1 }]);
+  assert.deepEqual(secondGuess.topGuesses, [{ name: 'Norma', percent: 100, count: 1 }]);
 }, { deck: PLAIN });
 
 served('POST /api/guess returns top 5 community guesses ranked by count DESC, name ASC when >= 6 distinct names exist, for a face without scores from the name model', async server => {

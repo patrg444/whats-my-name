@@ -152,7 +152,7 @@ export function openVotes(file = ':memory:') {
   const countActiveFreeStmt = db.prepare(`SELECT COUNT(*) AS count FROM profiles WHERE owner_token = ? AND plan = 'free' AND status IN ('active', 'review', 'quarantined')`);
   const findPhoto = db.prepare('SELECT image_jpeg FROM profiles WHERE id = ?');
   const updateAiPriors = db.prepare(`UPDATE profiles SET ai_priors = ?, updated_at = ? WHERE id = ? AND status = 'active'`);
-  const findByOwner = db.prepare(`SELECT id, created_at, updated_at, name, also_right, plan, status,
+  const findByOwner = db.prepare(`SELECT id, created_at, updated_at, name, also_right, gender, plan, status,
       ml_consent, ml_consent_version, ml_consented_at, ml_consent_revoked_at
     FROM profiles WHERE owner_token = ? ORDER BY created_at DESC`);
   const votesForPerson = db.prepare(`SELECT typed, exact, loose FROM guesses WHERE person = ? AND vote = 1 ORDER BY number ASC`);
@@ -395,6 +395,7 @@ export function openVotes(file = ':memory:') {
             id: row.id,
             name: row.name,
             alsoRight: JSON.parse(row.also_right || '[]'),
+            gender: askedGender(row.gender),
             plan: row.plan,
             status: row.status,
             createdAt: row.created_at,

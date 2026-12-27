@@ -1,5 +1,6 @@
 // Shared evaluation report logic used by both local Node SQLite and Cloudflare Durable Object SQLite.
 import { exactKey, written } from '../public/names.js';
+import { listedGuesses } from './estimate.js';
 import { whole } from './score.js';
 
 export const ML_CONSENT_VERSION = 'wmn-ml-optin-v1';
@@ -132,7 +133,8 @@ export function summarizeProfileEvaluation({ profile, voteRows, groupAccents }) 
       rightCount: 0,
       rightPercent: 0,
       headline: NO_GUESSES_YET[profile.status] ?? 'Evaluation paused.',
-      breakdown: []
+      breakdown: [],
+      unlisted: 0
     };
   }
 
@@ -153,7 +155,7 @@ export function summarizeProfileEvaluation({ profile, voteRows, groupAccents }) 
     bucket.forms.set(tidy, (bucket.forms.get(tidy) ?? 0) + 1);
   }
 
-  const breakdown = [...groups.values()]
+  const breakdown = listedGuesses(profile, [...groups.values()]
     .map(bucket => {
       const display = [...bucket.forms.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
       return {
@@ -163,15 +165,18 @@ export function summarizeProfileEvaluation({ profile, voteRows, groupAccents }) 
         isRight: bucket.isRight
       };
     })
-    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)));
+
+  /** Guesses that count but are not listed: see listedGuesses. */
+  const unlisted = totalVoters - breakdown.reduce((sum, { count }) => sum + count, 0);
 
   const top = breakdown[0];
   const runnerUp = breakdown[1];
-  const headline = runnerUp && runnerUp.count === top.count
+  const headline = !top ? 'No clear name yet.' : runnerUp && runnerUp.count === top.count
     ? `Strangers are split between ${articleFor(top.name)} ${top.name} (${top.percent}%) and ${articleFor(runnerUp.name)} ${runnerUp.name} (${runnerUp.percent}%).`
     : (runnerUp
       ? `Strangers think you look most like ${articleFor(top.name)} ${top.name} (${top.percent}%), followed by ${runnerUp.name} (${runnerUp.percent}%).`
-      : `100% of strangers so far think you look like ${articleFor(top.name)} ${top.name}.`);
+      : `${top.percent}% of strangers so far think you look like ${articleFor(top.name)} ${top.name}.`);
 
   return {
     id: profile.id,
@@ -188,6 +193,7 @@ export function summarizeProfileEvaluation({ profile, voteRows, groupAccents }) 
     rightCount,
     rightPercent: Math.round((100 * rightCount) / totalVoters),
     headline,
-    breakdown: breakdown.slice(0, 25)
+    breakdown: breakdown.slice(0, 25),
+    unlisted
   };
 }

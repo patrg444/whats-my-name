@@ -1,7 +1,7 @@
 // The private page where submitted photos are approved or turned down. The review key stays in this browser tab and is only ever sent in a header.
 import { dayOf, showPhoto } from './photo.js';
 
-// What the sender answered to woman or man, in the words of what it decides: whose names the photo's estimate uses.
+// What the sender answered to woman or man, in the words of what it decides: whose names the photo is scored with.
 const WHO = { f: "Women's names", m: "Men's names" };
 
 const $ = id => document.getElementById(id);

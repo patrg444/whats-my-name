@@ -2,7 +2,7 @@
 
 **Live App:** https://namemyface.com
 
-A widescreen and mobile interactive portrait-guessing web app: see a real portrait, type the first name you think fits, and get a player-paced reveal showing the person's real name (`Real name: <Name>`), an exact-spelling match badge (`Name match`), and observed community vote shares once `MIN_VOTES` (default `20`) player votes are collected.
+A widescreen and mobile interactive portrait-guessing web app: see a real portrait, type the first name you think fits, and get a player-paced reveal showing the person's real name (`Real name: <Name>`), an exact-spelling match badge (`Name match`), the score of the guess and the top five names for the photo. Every portrait starts with name scores from a vision model (`tools/name-model/`), and real guesses are added to them as they come in (`src/estimate.js`). Every guess counts, but names for the other gender are never listed, and unknown words only from five players on (`listable` in `src/name-ranks.js`).
 
 ## How It Works
 

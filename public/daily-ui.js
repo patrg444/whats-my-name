@@ -78,8 +78,8 @@ function isCrowdLeaderResult(result) {
     result.same >= (result.topGuesses?.[0]?.count ?? 0);
 }
 
-/** The same for an estimate: a guess that is as likely as the likeliest name. */
-const isLikeliest = result => result.score > 0 && result.score >= (result.topGuesses?.[0]?.percent ?? 0);
+/** The same for a photo with scores: a guess that scores as high as its top name. */
+const isTopName = result => result.score > 0 && result.score >= (result.topGuesses?.[0]?.percent ?? 0);
 
 export function buildShareText({ date, history = [], stats = null, roundSize = 8, origin } = {}) {
   const day = date || utcToday();
@@ -93,7 +93,7 @@ export function buildShareText({ date, history = [], stats = null, roundSize = 8
         if (isCrowdLeaderResult(res) || res.right) return '🟩';
         return res.score > 0 ? '🟨' : '⬛';
       }
-      if (hasEstimate(res)) return res.right || isLikeliest(res) ? '🟩' : res.score > 0 ? '🟨' : '⬛';
+      if (hasEstimate(res)) return res.right || isTopName(res) ? '🟩' : res.score > 0 ? '🟨' : '⬛';
       return res?.right ? '🟩' : '⬛';
     }).join('');
     lines.push(grid);
@@ -110,15 +110,16 @@ export function buildShareText({ date, history = [], stats = null, roundSize = 8
     Number.isFinite(item.result.score)
   );
 
-  const estimated = guessedList.filter(item => hasEstimate(item.result));
+  const scored = guessedList.filter(item => hasEstimate(item.result));
+  const averageScore = percent => `${percent < 1 ? '<1' : percent}% average score`;
 
-  if (estimated.length > 0) {
-    // As on the page: the average of the round, and it is called an estimate as long as part of it is one.
-    const scores = [...voteScored, ...estimated].map(item => item.result.score);
+  if (scored.length > 0) {
+    // The same average as on the page.
+    const scores = [...voteScored, ...scored].map(item => item.result.score);
     const avg = Math.round(scores.reduce((sum, score) => sum + score, 0) / scores.length), bestScore = Math.max(...scores);
     lines.push(
-      `${avg < 1 ? '<1' : avg}% of players would agree with me (estimate)` +
-      `${bestScore > avg ? ` · best guess ${bestScore}%` : ''}` +
+      averageScore(avg) +
+      `${bestScore > avg ? ` · best ${bestScore}%` : ''}` +
       `${matches > 0 ? ` · ${matches} exact ${matches === 1 ? 'hit' : 'hits'}` : ''}`
     );
   } else if (voteScored.length > 0) {
@@ -132,7 +133,7 @@ export function buildShareText({ date, history = [], stats = null, roundSize = 8
     );
   } else if (run && typeof run.avgVoteShare === 'number') {
     lines.push(
-      `${run.avgVoteShare}% avg crowd match · ${guessed}/${total} guessed` +
+      `${averageScore(run.avgVoteShare)} · ${guessed}/${total} guessed` +
       `${matches > 0 ? ` · ${matches} exact ${matches === 1 ? 'hit' : 'hits'}` : ''}`
     );
   } else {

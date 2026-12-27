@@ -56,6 +56,20 @@ export function nameGender(name) {
 export const fits = (key, gender) => (gender === 'f' || gender === 'm')
   && (everyday[gender].has(key) || (!everyday[OTHER[gender]].has(key) && kindOf(key) === gender));
 
+/** From so many players on, a word that the lists don't know counts as a name. */
+export const UNKNOWN_FROM = 5;
+
+/**
+ * Whether a name that `count` players guessed may be listed for somebody of a gender, or of null when nobody said which.
+ * Never a name that only the other gender carries, and a word that the lists don't know not before `UNKNOWN_FROM`
+ * players guessed it: a joke of one or two must not end up under somebody's photo. Double names go by their parts.
+ */
+export function listable(name, count, gender) {
+  const whole = looseKey(name), parts = kindOf(whole) ? [whole] : name.split(/[\s-]+/).map(looseKey).filter(Boolean);
+  if (gender && parts.every(key => fits(key, OTHER[gender]))) return false;
+  return parts.every(key => kindOf(key) !== null) || count >= UNKNOWN_FROM;
+}
+
 /**
  * What is kept of the names a model gave for a face, as { name, share }: the names of one gender, each once, the
  * likeliest first, with whole percentages that add up to at most 100. The model can slip, so a name of the other

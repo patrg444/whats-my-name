@@ -10,7 +10,7 @@ import {
   utcToday
 } from './daily.js';
 import { ensureProfileAiPriors } from './ai.js';
-import { estimateGuess, hasScores, photoNames } from './estimate.js';
+import { estimateGuess, hasScores, listedGuesses, photoNames } from './estimate.js';
 import { ML_CONSENT_VERSION } from './evaluation.js';
 import { REASONS } from './review.js';
 import { whole } from './score.js';
@@ -261,7 +261,7 @@ export function createApp({
     });
     const { source } = result;
     const topGuesses = source === 'estimate' ? result.top
-      : source === 'votes' ? votes.topGuesses?.({ personId: person.id, player, groupAccents, limit: 5 }) ?? []
+      : source === 'votes' ? listedGuesses(person, realGuesses(person.id, player)).slice(0, 5)
       : [];
 
     return json({
