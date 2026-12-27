@@ -14,7 +14,7 @@
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="What's My Name? · Guess a First Name from a Photo">
 <meta name="twitter:description" content="Guess a person's first name from their portrait in What's My Name?, a browser-based photo name-guessing game with a new round every day.">
-<meta name="theme-color" content="#121214">
+<meta name="theme-color" content="#141413">
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/style.css">
 <script type="module" src="/game.js"></script>
@@ -39,10 +39,6 @@
   <form id="play" class="split" novalidate>
     <div class="stage">
       <div id="photo"></div>
-      <div id="sticker" class="sticker" hidden>
-        <p class="sticker-hello" aria-hidden="true"><b>HELLO</b> my name is</p>
-        <p id="reveal-sub" class="sticker-name"></p>
-      </div>
       <button id="zoom-btn" class="stage-btn" type="button" aria-label="See the whole photo" title="See the whole photo">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
       </button>
@@ -50,7 +46,6 @@
 
     <div class="side">
       <div id="tag" data-mode="guess">
-        <p class="hello" id="hello-band"><b>HELLO</b> <span>my name is</span></p>
         <label class="write" id="guess-wrap">
           <span class="unseen">First name</span>
           <input id="guess" type="text" maxlength="40" placeholder="Type a first name…" aria-label="First name" aria-describedby="photo" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="go">
@@ -59,14 +54,18 @@
 
         <div id="reveal" class="board" hidden>
           <div class="said">
-            <p id="reveal-match" class="reveal-match" hidden>Name match</p>
-            <p class="reveal-guess"><span class="reveal-kicker">Your guess:</span> <span id="reveal-name"></span></p>
+            <div class="said-names">
+              <p class="reveal-guess"><span class="reveal-kicker">Your guess:</span> <span id="reveal-name"></span></p>
+              <div class="reveal-real">
+                <p id="reveal-sub" class="reveal-sub"></p>
+                <p id="reveal-match" class="reveal-match" hidden>Name match</p>
+              </div>
+            </div>
+            <p id="verdict-band" class="verdict" hidden><span id="verdict-pill"></span> <span id="verdict-extra"></span></p>
           </div>
           <div class="others">
-            <p id="verdict-band" class="verdict" hidden><span id="verdict-pill"></span> <span id="verdict-extra"></span></p>
             <div id="reveal-top" class="reveal-top" hidden>
               <p id="reveal-top-title" class="reveal-top-title"></p>
-              <div id="vote-meter" class="vote-meter" aria-hidden="true" hidden></div>
               <ol id="reveal-top-list" class="reveal-top-list" hidden></ol>
             </div>
           </div>
@@ -100,7 +99,7 @@
           <p id="streak-summary" class="fact-line"></p>
         </section>
 
-        <p id="end-promo-card" class="fact"><a class="btn is-red" href="/evaluate.html">Upload your photo</a></p>
+        <p id="end-promo-card" class="fact"><a class="btn" href="/evaluate.html">Upload your photo</a></p>
 
         <p class="credits-line"><a href="/attribution.html">Photo attribution &amp; licenses</a></p>
       </div>

@@ -65,13 +65,14 @@ export function faults() {
     if (!text.textContent.trim() || !visible(element)) continue;
     const range = document.createRange();
     range.selectNodeContents(text);
-    const minPx = element.closest('.keycap, .tabs, .top-who, .sticker-hello, .status-chip, .foot-link, .card, .credits-line') ? 12.5 : 15;
+    const minPx = element.closest('.keycap, .tabs, .top-who, .status-chip, .foot-link, .card, .credits-line') ? 12.5 : 15;
     say(parseFloat(getComputedStyle(element).fontSize) < minPx, `"${text.textContent}" is smaller than ${minPx} px`);
-    const box = element.closest('button, #tag, .sticker, .card, #end, #trouble');
+    // On a phone a hint lies over the edge of the photo, right above the panel.
+    const box = element.closest('.note') ? document.body : element.closest('button, #tag, .card, #end, #trouble');
     // What a panel can scroll to is only measured across.
     const words = place(range), frame = box && place(box);
     if (box && element.closest('#reveal, .end-facts')) Object.assign(frame, { top: -Infinity, bottom: Infinity });
-    say(box && !inside(words, frame, box.id === 'sticker' ? 6 : 1.5), `"${text.textContent}" (${round(place(range))}) sticks out of ${box?.id || box?.className} (${box && round(place(box))})`);
+    say(box && !inside(words, frame, 1.5), `"${text.textContent}" (${round(place(range))}) sticks out of ${box?.id || box?.className} (${box && round(place(box))})`);
   }
 
   return found;
@@ -177,7 +178,7 @@ export function misfits() {
       if (!holds || getComputedStyle(around).display === 'contents') continue;
       if (getComputedStyle(around).textOverflow === 'ellipsis') break;   // too long even in the smallest size, and shortened on purpose
       const out = place.left < frame.left - 1.5 || place.right > frame.right + 1.5 || (!panel(around) && (place.top < frame.top - 3 || place.bottom > frame.bottom + 3));
-      say(out && !around.closest('.sticker'), `"${said}" (${at(place)}) sticks out of ${words(around)} (${at(frame)})`);
+      say(out, `"${said}" (${at(place)}) sticks out of ${words(around)} (${at(frame)})`);
     }
     if (getComputedStyle(element).pointerEvents !== 'none') { const top = covered(element, place); say(top, `"${said}" is covered by ${top && words(top)}`); }
   }

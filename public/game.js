@@ -5,7 +5,8 @@ import {
   renderStreakCard,
   utcToday
 } from './daily-ui.js';
-import { askName, fitResult, fitText, hasEstimate, hasScore, isName, make, nameHint, percentOf, showResult } from './board.js';
+import { askName, fitResult, fitText, hasScore, isName, make, nameHint, percentOf, showResult } from './board.js';
+import { hasEstimate } from './estimate.js';
 import { copyText, followScreen, touch, typeInto } from './screen.js';
 
 const $ = id => document.getElementById(id);
@@ -76,11 +77,12 @@ function syncControls() {
   }
 }
 
-/** The average over the faces that have a score, and whether part of it is an estimate. */
+/** The average over the faces that have a score, as it is shown. */
 function average(items) {
-  const results = items.map(item => item.result).filter(result => hasScore(result) || hasEstimate(result));
-  if (!results.length) return null;
-  return { percent: Math.round(results.reduce((sum, { score }) => sum + score, 0) / results.length), estimated: results.some(hasEstimate) };
+  const results = items.map(item => item.result).filter(hasScore);
+  if (!results.length) return '';
+  const percent = Math.round(results.reduce((sum, { score }) => sum + score, 0) / results.length);
+  return percent < 1 && results.some(hasEstimate) ? '<1%' : `${percent}%`;
 }
 
 function syncProgress() {
@@ -88,7 +90,7 @@ function syncProgress() {
   const shownTurn = Math.min(turn + 1, Math.max(1, round.length));
   stepEl.textContent = round.length ? `${shownTurn} / ${round.length}` : '0 / 0';
   if (score) {
-    tallyEl.textContent = `Score ${score.percent}%`;
+    tallyEl.textContent = `${score} avg`;
     tallyEl.hidden = false;
   } else {
     tallyEl.textContent = '';
@@ -394,17 +396,16 @@ function summaryCard(entry) {
   const { person, skipped, result } = entry;
   const thumb = face(person).cloneNode(false);
   if (skipped) return make('li', 'card is-skip', thumb, make('div', 'card-body', make('p', 'card-name', 'Skipped')));
-  const { score, credit } = result;
-  const guess = result?.guess ?? '';
-  const name = result?.name ?? '';
-  const isRight = result?.right === true;
+  const { guess = '', name = '', credit } = result;
+  const isRight = result.right === true;
   return make('li', `card${isRight ? ' is-right' : ''}`,
     thumb,
     make('div', 'card-body',
-      make('p', 'card-name', make('span', 'unseen', 'Real name: '), name),
+      make('div', 'card-top',
+        make('p', 'card-name', make('span', 'unseen', 'Real name: '), name),
+        hasScore(result) ? make('p', 'card-score', percentOf(result)) : ''),
       make('p', 'card-detail', `Your guess: ${guess}`),
       isRight ? make('p', 'status-chip right', 'Name match') : '',
-      hasScore(result) ? make('p', 'card-agree', `${score}% agreed`) : hasEstimate(result) ? make('p', 'card-agree', `${percentOf(result)} would agree`) : '',
       creditNode(credit)
     )
   );
@@ -416,7 +417,7 @@ function showTiles(cards) {
   list.replaceChildren(...cards);
 }
 
-/** The score, with its number large. How many faces were guessed or matched isn't counted up here: every face below says it for itself. With no score there is no box. */
+/** The score, with its number large. How many faces were guessed or matched isn't counted up here: every face says it for itself. */
 function showScore(big = '', words = '', more = '') {
   $('count').replaceChildren(...(big ? [make('b', '', big), ' '] : []), words);
   $('subcount').textContent = more;
@@ -489,7 +490,7 @@ function showReturningDailyEnd(stats) {
   const total = stats.roundSize || ROUND_SIZE;
   applyEndHeadingAndCta();
 
-  if (typeof run.avgVoteShare === 'number') showScore(`${run.avgVoteShare}%`, 'of players agreed with you');
+  if (typeof run.avgVoteShare === 'number') showScore(`${run.avgVoteShare < 1 ? '<1' : run.avgVoteShare}%`, 'your average score');
   else if (run.guessedCount === 0) showScore('', `You skipped all ${total} portraits.`, "Play again while you wait for tomorrow's round.");
   else showScore();
 
@@ -513,7 +514,7 @@ async function finish() {
   applyEndHeadingAndCta();
 
   if (!guessed.length) showScore('', `You skipped all ${total} portraits.`, 'Play again whenever you want to take a guess.');
-  else if (score) showScore(`${score.percent}%`, score.estimated ? 'of players would agree with you' : 'of players agreed with you', score.estimated ? 'Estimated until more players have guessed.' : '');
+  else if (score) showScore(score, 'your average score');
   else showScore();
 
   showTiles(history.map(summaryCard));
@@ -524,7 +525,8 @@ async function finish() {
     stats = await ask('/api/daily/complete', {
       date: currentDate,
       mode: 'daily',
-      player: player()
+      player: player(),
+      ids: history.map(entry => entry.person.id)
     }).catch(() => null);
   }
 

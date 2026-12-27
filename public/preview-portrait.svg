@@ -5,8 +5,8 @@
       <stop offset="100%" stop-color="#d5cec0"/>
     </linearGradient>
     <linearGradient id="coat" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#2c3e55"/>
-      <stop offset="100%" stop-color="#1e293b"/>
+      <stop offset="0%" stop-color="#3f3f3b"/>
+      <stop offset="100%" stop-color="#2a2a28"/>
     </linearGradient>
   </defs>
   <rect width="240" height="300" fill="url(#bg)"/>
@@ -28,8 +28,8 @@
   <!-- Eyes & brows -->
   <path d="M90 116c5-4 12-4 17 0" fill="none" stroke="#3d271c" stroke-width="3" stroke-linecap="round"/>
   <path d="M133 116c5-4 12-4 17 0" fill="none" stroke="#3d271c" stroke-width="3" stroke-linecap="round"/>
-  <circle cx="99" cy="128" r="4" fill="#1e293b"/>
-  <circle cx="141" cy="128" r="4" fill="#1e293b"/>
+  <circle cx="99" cy="128" r="4" fill="#2a2a28"/>
+  <circle cx="141" cy="128" r="4" fill="#2a2a28"/>
   <circle cx="100.5" cy="126.5" r="1.2" fill="#ffffff"/>
   <circle cx="142.5" cy="126.5" r="1.2" fill="#ffffff"/>
   <!-- Nose & smile -->

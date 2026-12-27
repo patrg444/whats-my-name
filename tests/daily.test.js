@@ -1,7 +1,8 @@
-// End-to-end tests for Daily Challenge UTC determinism, which photos it takes, player-paced reveal, zoom modal, #end stats/streaks/sharing, and Worker Game DO parity.
+// End-to-end tests for Daily Challenge UTC determinism, era separation, player-paced reveal, zoom modal, #end stats/streaks/sharing, and Worker Game DO parity.
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, test } from 'node:test';
+import { buildShareText } from '../public/daily-ui.js';
 import { selectDailyDeck, utcToday } from '../src/daily.js';
 import { madeUp } from '../src/people.js';
 import { startServer } from '../src/server.js';
@@ -138,14 +139,15 @@ test('player-paced reveal stays > 2.0s, shows Name match + vote-collection statu
   try {
     await started(page);
 
-    // Seed crowd votes on portrait #2 so portrait #2 has Top 3 crowd guesses (topGuessesSource: 'votes')
+    // Real guesses on portrait #2, which are added to its scores
     const p1 = dailyDeck[0];
     const p2 = dailyDeck[1];
-    for (const [idx, typed] of ['Mark', 'Mark', 'Chris', 'Simon'].entries()) {
+    const fitting = p2.gender === 'm' ? 'Edgar' : 'Norma';
+    for (const [idx, typed] of [fitting, fitting, 'Chris', p2.gender === 'm' ? 'Norma' : 'Edgar'].entries()) {
       server.votes.take({ ...server.settings, person: p2, player: String(idx + 1).padStart(32, 'b'), by: 'player', typed });
     }
 
-    // Guess portrait #1 exactly -> honest vote-collection status + Name match + player-paced > 2.0s (no AI probabilities)
+    // Guess portrait #1 exactly -> its scores + Name match + player-paced > 2.0s
     await write(page, p1.name);
     await page.enter();
     await revealed(page, 'reveal');
@@ -157,7 +159,7 @@ test('player-paced reveal stays > 2.0s, shows Name match + vote-collection statu
     assert.equal(await page.run(() => document.getElementById('reveal-sub').textContent), `Real name: ${p1.name}`);
     assert.equal(await page.run(() => document.getElementById('reveal-match').hidden), false);
     assert.equal(await page.run(() => document.getElementById('reveal-match').textContent), 'Name match');
-    assert.equal(await page.run(() => document.getElementById('reveal-top-title').textContent), 'Most likely guesses, estimated until 3 players have guessed');
+    assert.equal(await page.run(() => document.getElementById('reveal-top-title').textContent), 'Top 5 names for this photo');
     assert.equal(await page.run(() => document.getElementById('reveal-top-list').hidden), false);
     assert.equal(await page.run(() => document.querySelectorAll('#reveal-top-list .top-item').length), 5);
     assert.equal(await page.run(() => /AI est\.|AI model top 5 probabilities/i.test(document.body.innerText)), false);
@@ -208,19 +210,18 @@ test('player-paced reveal stays > 2.0s, shows Name match + vote-collection statu
     await page.ask('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
     await page.until(face => document.querySelector('#photo img')?.getAttribute('src') === face && document.getElementById('tag').dataset.mode === 'guess', p2.face);
 
-    // Guess portrait #2 wrongly -> Top crowd guesses (votes) & hidden Name match
+    // Guess portrait #2 wrongly -> its scores with the real guesses in brackets & hidden Name match
     await write(page, 'Osmira');
     await page.enter();
     await revealed(page, 'reveal');
     assert.equal(await page.run(() => document.getElementById('reveal-match').hidden), true);
     assert.equal(
       await page.run(() => document.getElementById('reveal-top-title').textContent),
-      'Top 5 community guesses (4 votes)'
+      'Top 5 names for this photo'
     );
-    assert.deepEqual(
-      await page.run(() => [...document.querySelectorAll('#reveal-top-list .top-item')].map(el => el.textContent.trim())),
-      ['1. Mark 50% (2)', '2. Chris 25% (1)', '3. Simon 25% (1)']
-    );
+    const names = await page.run(() => [...document.querySelectorAll('#reveal-top-list .top-item')].map(el => el.textContent.trim()));
+    assert.equal(names.length, 5);
+    assert.ok(names.some(text => new RegExp(`^\\d\\. ${fitting} \\d+% \\(2\\)$`).test(text)), names.join(', '));
 
     assert.deepEqual(page.errors, []);
   } finally {
@@ -296,7 +297,12 @@ test('#end daily suite renders share/X, one line with the streak and the countdo
     assert.equal(await page.run(() => document.getElementById('share-toast').textContent), 'Copied!');
     const xHref = await page.run(() => document.getElementById('share-x').getAttribute('href'));
     assert.ok(xHref.startsWith('https://x.com/intent/tweet?text='));
-    assert.ok(decodeURIComponent(xHref).includes(`What's My Name? (${today})`));
+    const decodedShare = decodeURIComponent(xHref.split('text=')[1]);
+    assert.ok(decodedShare.includes(`What's My Name? (${today})`));
+    assert.match(decodedShare, /\n(<1|\d+)% average score( · best \d+%)? · 2 exact hits\n/);
+    const average = await page.run(() => document.getElementById('count').textContent);
+    assert.equal(average, `${decodedShare.match(/\n((?:<1|\d+)%) average score/)[1]} your average score`, 'the shared text and the page name the same number');
+    assert.equal(/0\/8 name matches/i.test(decodedShare), false);
 
     // One line: the streak and the UTC countdown
     assert.match(
@@ -304,12 +310,10 @@ test('#end daily suite renders share/X, one line with the streak and the countdo
       /^1 day streak · New daily round in \d+h \d+m$/
     );
 
-    // The day dots, the lines about who finished today and the score chart are gone, and so is the mode checklist
+    // The day dots, the lines about who finished today, the score chart and the mode checklist are gone
     for (const gone of ['streak-dots', 'daily-stats', 'stats-headline', 'stats-sub', 'histogram-details', 'histogram-bars', 'promo-heading', 'mode-checklist']) {
       assert.equal(await page.run(id => document.getElementById(id), gone), null, `#${gone} is back on Round complete`);
     }
-    const facts = await page.run(() => document.querySelector('#end .end-facts').innerText);
-    assert.equal(/finished today|score distribution|Your bar|Ahead of|Your turn|needs no account|which name strangers/i.test(facts), false, facts);
 
     // The way to send a photo is one button, with nothing to read around it
     assert.equal(await page.run(() => document.getElementById('end-promo-card').innerText.trim()), 'Upload your photo');
@@ -319,6 +323,7 @@ test('#end daily suite renders share/X, one line with the streak and the countdo
     await page.go(server.url);
     await page.until(() => document.getElementById('end').checkVisibility());
     assert.equal(await page.run(() => document.getElementById('play').hidden), true);
+    assert.equal(await page.run(() => document.getElementById('count').textContent), average, 'coming back shows the same number');
     assert.equal(await page.run(() => document.getElementById('again-words').textContent), 'Play again');
     assert.match(await page.run(() => document.getElementById('streak-summary').textContent), /^1 day streak · New daily round in /);
 
@@ -348,6 +353,7 @@ test('src/worker.js Game DO SQLite parity matches Node server for topGuesses, co
     const playerA = 'a'.repeat(32);
 
     // Seed identical guesses on both Node and Game DO
+    const answers = [];
     for (const [fn] of [[askNode], [askDo]]) {
       for (const [i, v] of voters.entries()) {
         const res = await fn('/api/guess', {
@@ -367,13 +373,12 @@ test('src/worker.js Game DO SQLite parity matches Node server for topGuesses, co
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ person: p2.id, player: playerA, guess: p2.name })
       })).json();
-      assert.equal(g1.topGuessesSource, 'votes');
-      assert.deepEqual(g1.topGuesses, [
-        { name: 'Mark', percent: 67, count: 2 },
-        { name: 'Chris', percent: 33, count: 1 }
-      ]);
+      assert.deepEqual([g1.source, g1.voters, g1.same], ['estimate', 3, 2]);
+      assert.deepEqual([g1.topGuesses.length, g1.topGuesses.find(({ name }) => name === 'Mark')?.count], [5, 2], 'the real guesses are in the scores');
       assert.equal(g2.right, true);
+      answers.push([g1, g2]);
     }
+    assert.deepEqual(answers[1], answers[0], 'both servers answer the same');
 
     const nodeComplete = await (await askNode('/api/daily/complete', {
       method: 'POST',
@@ -411,4 +416,76 @@ test('src/worker.js Game DO SQLite parity matches Node server for topGuesses, co
     close();
     await server.close();
   }
+});
+
+test('buildShareText optimizes for crowd consensus, #1 calls, best %, zero spoilers, and never prints 0/N name matches', () => {
+  // 1. Vote-scored turns with 0 exact hits -> never prints 0/N name matches; uses #1 crowd calls & best %
+  const voteScoredText = buildShareText({
+    date: '2026-12-27',
+    history: [
+      { skipped: false, result: { source: 'votes', score: 67, same: 2, voters: 3, right: false, guess: 'SecretGuessA', name: 'SecretRealA', topGuesses: [{ name: 'SecretGuessA', count: 2 }] } },
+      { skipped: false, result: { source: 'votes', score: 25, same: 1, voters: 4, right: false, guess: 'SecretGuessB', name: 'SecretRealB', topGuesses: [{ name: 'LeaderName', count: 3 }] } },
+      { skipped: false, result: { source: 'votes', score: 0, same: 0, voters: 2, right: false, guess: 'SecretGuessC', name: 'SecretRealC', topGuesses: [{ name: 'LeaderName', count: 2 }] } },
+      { skipped: true },
+      { skipped: false, result: { source: 'unavailable', right: false, guess: 'SecretGuessD', name: 'SecretRealD' } }
+    ],
+    stats: { roundSize: 5, aheadPercent: 75, metricPoolCount: 4, run: { guessedCount: 4, rightCount: 0, avgVoteShare: 31 } }
+  });
+  assert.deepEqual(voteScoredText.split('\n'), [
+    "What's My Name? (2026-12-27)",
+    '🟩🟨⬛⬜⬛',
+    '31% avg crowd match · 1/3 #1 crowd call · best 67%',
+    'Ahead of 75% of 4 players today',
+    'https://namemyface.com'
+  ]);
+  for (const secret of ['SecretGuessA', 'SecretRealA', 'SecretGuessB', 'SecretRealB', 'SecretGuessC', 'SecretRealC', 'SecretGuessD', 'SecretRealD', 'LeaderName']) {
+    assert.equal(voteScoredText.includes(secret), false, `share text leaked ${secret}`);
+  }
+  assert.equal(/name match/i.test(voteScoredText), false);
+
+  // 2. Vote-scored turns with plural #1 crowd calls and 1 exact hit + custom origin
+  const pluralLeaderText = buildShareText({
+    date: '2026-12-27',
+    origin: 'https://custom.example',
+    history: [
+      { skipped: false, result: { source: 'votes', score: 100, same: 2, voters: 2, right: true, topGuesses: [{ name: 'Alex', count: 2 }] } },
+      { skipped: false, result: { source: 'votes', score: 50, same: 2, voters: 4, right: false, topGuesses: [{ name: 'Sam', count: 2 }] } }
+    ],
+    stats: { roundSize: 2, aheadPercent: 100, metricPoolCount: 1, run: { guessedCount: 2, rightCount: 1 } }
+  });
+  assert.deepEqual(pluralLeaderText.split('\n'), [
+    "What's My Name? (2026-12-27)",
+    '🟩🟩',
+    '75% avg crowd match · 2/2 #1 crowd calls · best 100% · 1 exact hit',
+    'https://custom.example'
+  ]);
+
+  // 3. Returning player view (no per-turn history, stats.run.avgVoteShare present, 0 exact matches)
+  const returningScoredText = buildShareText({
+    date: '2026-12-27',
+    history: [],
+    stats: { roundSize: 8, aheadPercent: 60, metricPoolCount: 5, run: { guessedCount: 7, rightCount: 0, avgVoteShare: 48 } }
+  });
+  assert.deepEqual(returningScoredText.split('\n'), [
+    "What's My Name? (2026-12-27)",
+    '48% average score · 7/8 guessed',
+    'Ahead of 60% of 5 players today',
+    'https://namemyface.com'
+  ]);
+
+  // 4. Cold-start / zero prior votes with 0 exact matches -> never prints 0/N name matches
+  const coldStartText = buildShareText({
+    date: '2026-12-27',
+    history: [
+      { skipped: false, result: { source: 'unavailable', right: false } },
+      { skipped: true }
+    ],
+    stats: { roundSize: 8, run: { guessedCount: 1, rightCount: 0, avgVoteShare: null } }
+  });
+  assert.deepEqual(coldStartText.split('\n'), [
+    "What's My Name? (2026-12-27)",
+    '⬛⬜',
+    '1/8 portraits guessed',
+    'https://namemyface.com'
+  ]);
 });

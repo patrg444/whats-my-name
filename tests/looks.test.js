@@ -1,6 +1,6 @@
 // Measures the page across 24 viewports in light and dark modes: fit, non-overlap, layout stability, contrast and focus visibility.
 import assert from 'node:assert/strict';
-import { after, before, test } from 'node:test';
+import { after, before, describe, test } from 'node:test';
 import { madeUp } from '../src/people.js';
 import { startServer } from '../src/server.js';
 import { openChrome } from './chrome.js';
@@ -42,7 +42,7 @@ async function resize(page, look) {
     look.width,
     look.height
   );
-  // Only what stays is measured, not a face or a sticker on its way in.
+  // Only what stays is measured, not a face on its way in.
   await page.run(() => Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {}))).then(() => true));
 }
 
@@ -60,6 +60,8 @@ async function answerAndAdvance(page, name) {
   await page.click('#next');
   await page.until(() => document.getElementById('tag').dataset.mode === 'guess' || document.getElementById('end').checkVisibility());
 }
+
+describe('the layout', { concurrency: 4 }, () => {
 
 test('everything fits at every size without overlap across write-in, reveal, next-turn and error states', { timeout: 120_000 }, async () => {
   const wrong = [];
@@ -187,7 +189,7 @@ for (const dark of [false, true]) for (const touch of [false, true]) {
       const revealText = await page.run(() => document.body.innerText);
       assert.equal(/Missed|Spot on|\+100 pts|AI est\./i.test(revealText), false);
       assert.ok(revealText.includes('Your guess:'));
-      assert.ok(await page.run(name => document.getElementById('sticker').checkVisibility() && document.getElementById('reveal-sub').textContent === `Real name: ${name}`, shownPerson.name));
+      assert.ok(await page.run(name => document.getElementById('reveal-sub').checkVisibility() && document.getElementById('reveal-sub').textContent === `Real name: ${name}`, shownPerson.name));
 
       await page.click('#next');
       await page.until(() => document.getElementById('tag').dataset.mode === 'guess');
@@ -231,3 +233,5 @@ test('keyboard focus rings and forced-colors outlines remain clearly visible', {
     assert.deepEqual(forcedTag, ['solid', '1px']);
   })
 );
+
+});
