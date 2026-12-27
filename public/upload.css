@@ -92,7 +92,7 @@
 
 .side > form { display: flex; flex-direction: column; }
 /* The sender's own name: the largest thing on the form. Its words stand above the line it is written on, and all of the block takes the press. */
-.name-row { --pen: max(26px, min(8cqw, 7cqh, 48px)); display: grid; align-content: center; flex: 1 0 auto; gap: 4px; padding: 16px min(4.4cqw, 28px) 18px; border-bottom: 1px solid var(--line); font-weight: 800; }
+.name-row { --pen: max(26px, min(8cqw, 7cqh, 48px)); display: grid; align-content: center; flex: 1 0 auto; gap: 4px; height: auto; padding: 16px min(4.4cqw, 28px) 18px; border-bottom: 1px solid var(--line); font-weight: 800; }
 .nick-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 16px; padding: 12px min(4.4cqw, 28px); font-weight: 800; }
 .nick-row small { color: var(--soft); font-size: 15px; font-weight: 500; }
 .who-row { min-width: 0; margin: 0; padding: 12px min(4.4cqw, 28px) 0; border: 0; font-weight: 800; }
@@ -161,6 +161,7 @@
   .crop-frame { bottom: 48px; width: min(100cqw, (100cqh - 48px) * 0.8); }
   .zoom-row { height: 48px; padding: 0 16px; }
   .name-row { --pen: 30px; flex: none; padding: 12px 16px 14px; }
+  .strip-link { font-size: 14px; letter-spacing: -0.01em; }
   .nick-row { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 12px 16px; }
   .who-row { padding: 12px 16px 0; }
   .plan-card { padding: 11px 16px 12px; }

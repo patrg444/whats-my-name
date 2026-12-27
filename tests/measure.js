@@ -141,6 +141,11 @@ export function misfits() {
     say(/auto|scroll/.test(getComputedStyle(element).overflowX) && element.scrollWidth > element.clientWidth + 1, `${words(element)} scrolls sideways`);
     say(height > 300 && element.clientHeight < Math.min(100, element.scrollHeight - 1), `${words(element)} leaves only ${element.clientHeight} to scroll in`);
   }
+  // What belongs to a field stays inside its block, or it could end up where no scrolling reaches it.
+  for (const block of document.querySelectorAll('label.write')) if (visible(block)) for (const part of block.children) if (visible(part)) {
+    const place = box(part), frame = box(block);
+    say(place.top < frame.top - 1 || place.bottom > frame.bottom + 1, `${words(part)} (${at(place)}) sticks out of ${words(block)} (${at(frame)})`);
+  }
   for (const element of document.querySelectorAll('.bar, .tabs, .dock, main')) if (visible(element)) {
     const place = box(element);
     say(place.left < -1 || place.top < -1 || place.right > width + 1 || place.bottom > height + 1, `${words(element)} is not on the screen (${at(place)})`);
