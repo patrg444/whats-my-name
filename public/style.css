@@ -414,8 +414,9 @@ summary { min-height: 44px; padding: 11px 0; font-weight: 700; }
   .note { position: absolute; inset: auto 0 100%; padding: 10px 16px 11px; background: var(--ink); color: #fff; font-size: 16px; line-height: 1.25; }
   .dock { min-height: 60px; }
   .dock > button, .dock > a { min-width: 72px; padding: 0 16px; font-size: 16px; }
-  .dock > .go { padding: 0 12px; font-size: 21px; white-space: nowrap; }
-  #end .dock > :not(.go) { padding: 0 12px; font-size: 15px; }
+  .dock > .go { font-size: 21px; }
+  #end .dock > * { padding: 0 12px; font-size: 15px; }
+  #end .dock > .go { font-size: 21px; white-space: nowrap; }
 
   .board { height: auto; max-height: calc((var(--h, 100dvh) - var(--bar-h) - 112px) * 0.66); }
   .said { gap: 0 14px; padding: 10px 16px 12px; }
