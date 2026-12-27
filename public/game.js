@@ -1,4 +1,5 @@
 // The game. Only the server knows the names; this page learns one after a guess at it has been sent.
+import { looseKey } from './names.js';
 import {
   buildShareText,
   recordDailyCompletion,
@@ -404,7 +405,8 @@ function summaryCard(entry) {
       make('div', 'card-top',
         make('p', 'card-name', make('span', 'unseen', 'Real name: '), name),
         hasScore(result) ? make('p', 'card-score', percentOf(result)) : ''),
-      make('p', 'card-detail', `Your guess: ${guess}`),
+      // The guess is only repeated where it isn't the name right above it.
+      isRight && looseKey(guess) === looseKey(name) ? '' : make('p', 'card-detail', `Your guess: ${guess}`),
       isRight ? make('p', 'status-chip right', 'Name match') : '',
       creditNode(credit)
     )
