@@ -14,7 +14,7 @@
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="Privacy and Photo Removal · What's My Name?">
 <meta name="twitter:description" content="How What's My Name? handles guesses, daily rounds, portrait sources and the portraits people upload, and how to have a photo removed.">
-<meta name="theme-color" content="#121214">
+<meta name="theme-color" content="#141413">
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/community.css">
@@ -59,9 +59,10 @@
           <summary><h3>What is stored</h3></summary>
           <ul class="data-list">
             <li><strong>Your guesses</strong> Each guess is stored as you typed it, with the time and an anonymous random ID for your browser, so that each browser counts at most once per portrait.</li>
-            <li><strong>Finished daily rounds</strong> Finishing today's round stores one anonymous line: the date and time, your browser's random ID, how many portraits you guessed, skipped and matched, and the average share of players who guessed the same as you. It brings your result back when you return the same day, and lets the text you share say how you did compared with other players. Your streak is kept only in your browser.</li>
-            <li><strong>Portraits you upload</strong> Your cropped portrait, your first name and any nicknames you added, whether you chose woman or man, the names estimated for your photo, which wording you agreed to and when, and a random private key. Your browser keeps that key: it opens your results and lets you remove the portrait.</li>
+            <li><strong>Finished daily rounds</strong> Finishing today's 8-portrait round stores one anonymous line: the date and time, your browser's random ID, how many portraits you guessed, skipped and matched, and your average score. It brings your result back when you return the same day, and lets the text you share say how you did compared with other players. Your streak is kept only in your browser.</li>
+            <li><strong>Portraits you upload</strong> Your cropped portrait, your first name and any nicknames you added, whether you chose woman or man, the names and scores your photo got, which wording you agreed to and when, and a random private key. Your browser keeps that key: it opens your results and lets you remove the portrait.</li>
             <li><strong>What stays after a photo is gone</strong> A record under its random ID: which wording you agreed to and when, and when the photo was approved and removed. It has no name, photo or guesses in it. If we didn't approve your photo it also has the reason, and your private key until you dismiss that message. Your private key stays there too while you can still replace a photo you paid for.</li>
+            <li><strong>Reports</strong> If you report a photo, the reason, the time and your browser's random ID are stored with it. They are deleted together with the photo, or when a person approves it.</li>
             <li><strong>Paid passes</strong> If you choose a paid pass, the server stores Stripe's references to your payment and customer record, so that your portrait gets its priority placement. For a monthly pass it also keeps the subscription reference with your private key, so the pass still works after you remove a portrait.</li>
           </ul>
         </details>
@@ -77,21 +78,22 @@
         </details>
 
         <details class="fact">
-          <summary><h3 id="review-heading">A person checks every uploaded photo first</h3></summary>
-          <p>A person checks every submitted photo before players see it. Until it is approved, only its sender and the reviewer can open it. A photo that isn't approved is deleted, and its sender is told why.</p>
+          <summary><h3 id="review-heading">Every photo is checked before the public game</h3></summary>
+          <p>Your friend link works as soon as you send your photo, or as soon as you've paid if you chose a paid option. Whoever has the link can open the photo, guess your name and report the photo. We ask search engines not to list it.</p>
+          <p>A person checks every photo before it joins the public game. If somebody reports a photo that hasn't been checked yet, its link stops working until a person has looked at it. A photo that isn't approved is deleted, and its sender is told why.</p>
         </details>
 
         <details class="fact">
-          <summary><h3 id="estimate-heading">How the name estimate for your photo is made</h3></summary>
-          <p>Once a photo is approved, an AI model looks at it to estimate which first names people would guess. That happens once, and a second time only if the first try brought no answer. The model gets the cropped photo and is told to suggest women's or men's names, as you chose when you sent the photo. It never gets your name.</p>
-          <p>Cloudflare, which hosts this site, runs the model. Cloudflare states that it doesn't keep the photo once the answer is given and doesn't train models with it.</p>
-          <p>The names and percentages that come back are stored with your photo. Until enough players have guessed, the game and your results show them, always marked as an estimate.</p>
-          <p>A photo sent under the earlier wording of the agreement, which didn't mention the estimate, never goes to the model.</p>
+          <summary><h3 id="score-heading">How the scores are made</h3></summary>
+          <p>Every photo in the game starts with scores from an AI model. It looks at the photo and gives the first names that people are likely to guess, each with a percentage. The portraits we chose were scored beforehand. Yours is scored once it's approved, and a second time only if the first try brought no answer.</p>
+          <p>These scores count like a fixed number of first guesses, and every real guess is added to them. The more people guess, the more their guesses decide. A number in brackets behind a name says how many people really guessed it. A name for the other gender is never listed under a photo, and an unknown word only once five people typed it.</p>
+          <p>The model gets the cropped photo and is told to suggest women's or men's names, as you chose when you sent it. It never gets your name. Cloudflare, which hosts this site, runs the model. Cloudflare states that it doesn't keep the photo once the answer is given and doesn't train models with it.</p>
+          <p>A photo sent under an earlier wording of the agreement, which didn't mention this, never goes to the model. It gets its scores from real guesses only.</p>
         </details>
 
         <details class="fact">
           <summary><h3 id="deleted-heading">What removing a photo deletes</h3></summary>
-          <p>Removing a photo deletes the portrait, the first name and nicknames you gave, your choice of woman or man, the names estimated for it, and every guess made about it, so its results go too and the link you sent to friends stops working.</p>
+          <p>Removing a photo deletes the portrait, the first name and nicknames you gave, your choice of woman or man, the names and scores it got, and every guess made about it, so its results go too and the link you sent to friends stops working.</p>
           <p>A browser that already loaded the portrait can keep showing it for up to five minutes, and our hosting provider's automatic recovery copies can hold it for up to 30 days before they expire.</p>
         </details>
 
