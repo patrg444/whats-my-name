@@ -116,15 +116,19 @@ export function reviewStore({ all, transaction, erased = () => {} }) {
     saveConsent({ id, version, ai }) {
       all('INSERT INTO photo_records (id, consent_version, consented_at, ai_ok) VALUES (?, ?, ?, ?)', id, version, now(), Number(ai));
     },
-    aiAllowed: id => first('SELECT id FROM photo_records WHERE id = ? AND ai_ok = 1', id) !== null,
+    /** Whether a photo's owner agreed to the estimate. With `version`: only if they agreed to that wording of the agreement. */
+    aiAllowed: (id, version = null) => (version === null
+      ? first('SELECT id FROM photo_records WHERE id = ? AND ai_ok = 1', id)
+      : first('SELECT id FROM photo_records WHERE id = ? AND ai_ok = 1 AND consent_version = ?', id, version)) !== null,
 
     /** Oldest first. `status` is 'review' for the ones waiting and 'active' for the ones players see. */
-    photosToCheck: status => all(`SELECT p.id, p.name, p.also_right, p.plan, p.created_at, r.consented_at, r.ai_ok
+    photosToCheck: status => all(`SELECT p.id, p.name, p.also_right, p.gender, p.plan, p.created_at, r.consented_at, r.ai_ok
       FROM profiles p LEFT JOIN photo_records r ON r.id = p.id WHERE p.status = ? ORDER BY p.created_at ASC`, status).map(row => ({
       id: row.id,
       face: `/api/photo/${row.id}.jpg`,
       name: row.name,
       alsoRight: JSON.parse(row.also_right || '[]'),
+      gender: row.gender === 'f' || row.gender === 'm' ? row.gender : null,   // what the sender answered, so that a wrong click is seen before the photo goes live
       plan: row.plan,
       sentAt: row.created_at,
       agreedAt: row.consented_at ?? null,

@@ -15,12 +15,11 @@ const COHORT_KEYS = [
 
 const COHORT_SET = new Set(COHORT_KEYS);
 
-const WORKERS_AI_MODELS = [
-  '@cf/mistralai/mistral-small-3.1-24b-instruct',
-  '@cf/meta/llama-4-scout-17b-16e-instruct'
-];
+// One model, tried twice at most. Its licence (Apache 2.0) asks nothing of a site that uses it.
+const WORKERS_AI_MODELS = ['@cf/mistralai/mistral-small-3.1-24b-instruct'];
 
-const WORKERS_AI_TIMEOUT_MS = 3800;
+// The call runs after a photo was approved, and no request waits for it.
+const WORKERS_AI_TIMEOUT_MS = 20_000;
 
 // Precomputed lookup tables over priors.names (built once at module initialization).
 const exactIndex = new Map();
@@ -39,7 +38,7 @@ const bankEntries = priors.names.map((name, idx) => {
 });
 
 // Curated nickname / diminutive equivalence map -> canonical bank keys (60% inheritance when not directly in bank).
-const NICKNAMES = {
+export const NICKNAMES = {
   abby: ['abigail'],
   al: ['albert', 'alan', 'alexander', 'alfred'],
   alec: ['alexander'],
@@ -613,27 +612,28 @@ async function runWithTimeout(promise, ms) {
 }
 
 /**
- * Computes AI name-prior metadata for a newly uploaded or uncached community portrait
- * via Cloudflare Workers AI (Mistral Small 3.1 primary, Llama 4 Scout fallback).
- * Fails safe to null on missing binding, timeout (<= 4000ms), or invalid model output.
+ * Asks the name model which first names strangers would guess for a submitted photo, via Cloudflare Workers AI.
+ * It gets the cropped photo and whose names to give, women's for 'f' and men's for 'm', which is what the photo's owner
+ * answered. It never gets a name, an id or a key, and nothing about the request is logged. Gives the names with the
+ * share of strangers the model expects for each, or null when there is no model, no answer in time, or no usable one.
  */
-export async function ensureProfileAiPriors({ ai, imageBytes, personId }) {
+export async function ensureProfileAiPriors({ ai, imageBytes, gender }) {
   if (!ai || typeof ai.run !== 'function') return null;
   if (!(imageBytes instanceof Uint8Array) || imageBytes.length < 64) return null;
+  if (gender !== 'f' && gender !== 'm') return null;
 
+  const whose = gender === 'f' ? "women's names" : "men's names";
   const base64 = bytesToBase64(imageBytes);
+  // The age only makes the model look at the face before it picks names. It is never kept.
   const prompt = [
-    'Look at this portrait photo and estimate what first names strangers playing a "What\'s My Name?" game are most likely to guess for this face.',
-    `Classify the portrait into exactly one cohort from: ${COHORT_KEYS.join(', ')}.`,
-    'Return ONLY strict JSON with this exact shape:',
-    '{"cohort":"<one cohort key>","top":[{"name":"<FirstName>","score":22},{"name":"<FirstName2>","score":16}]}',
-    'Include 8 to 12 realistic single first names with integer agreement scores between 1 and 35 (no 100s, no commentary).'
+    'Look closely at this portrait. First judge how old the person looks.',
+    'Then list the first names that strangers would be most likely to guess for this face.',
+    `Choose ${whose} that were common for people born when this person was born, not the baby names of today.`,
+    'Return ONLY strict JSON: {"age":<number>,"top":[{"name":"<FirstName>","score":22}]} with 8 to 12 single first names.',
+    'Each score is the percentage of strangers you expect to guess that name: whole numbers between 1 and 35 that add up to at most 100.'
   ].join(' ');
 
-  const deadline = Date.now() + WORKERS_AI_TIMEOUT_MS;
   for (const modelId of WORKERS_AI_MODELS) {
-    const remaining = deadline - Date.now();
-    if (remaining <= 150) break;
     try {
       const response = await runWithTimeout(
         ai.run(modelId, {
@@ -648,13 +648,15 @@ export async function ensureProfileAiPriors({ ai, imageBytes, personId }) {
           temperature: 0.2,
           max_tokens: 300
         }),
-        remaining
+        WORKERS_AI_TIMEOUT_MS
       );
-      const parsed = parseWorkersAiJson(response);
-      if (parsed) return parsed;
+      const top = parseWorkersAiJson(response)?.top;
+      if (!top) continue;
+      // Shares of the same players can't add up to more than all of them.
+      const total = top.reduce((sum, { score }) => sum + score, 0), shrink = total > 100 ? 100 / total : 1;
+      return { top: top.map(({ name, score }) => ({ name, score: Math.max(1, Math.round(score * shrink)) })) };
     } catch {
-      // Try secondary fallback model or fail safe to null (personId kept for tracing/interface compatibility)
-      void personId;
+      // No answer, no estimate from the photo.
     }
   }
   return null;

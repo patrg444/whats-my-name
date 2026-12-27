@@ -385,10 +385,11 @@ def build_name_bank(people: list[dict]) -> list[dict]:
                 name = name.capitalize()
             key = nfc_lower(name)
             if key not in by_key:
-                by_key[key] = {"name": name, "gender": gender, "era": era}
+                by_key[key] = {"name": name, "gender": gender, "era": era, "seen": {gender}}
             else:
                 # If a name appears in multiple groups (e.g. Unisex + Male), prefer U if mixed gender
                 prev = by_key[key]
+                prev["seen"].add(gender)
                 if prev["gender"] != gender and "U" not in (prev["gender"], gender):
                     prev["gender"] = "U"
 
@@ -399,7 +400,7 @@ def build_name_bank(people: list[dict]) -> list[dict]:
             name = unicodedata.normalize("NFC", candidate.strip())
             key = nfc_lower(name)
             if key not in by_key:
-                by_key[key] = {"name": name, "gender": "U", "era": "T"}
+                by_key[key] = {"name": name, "gender": "U", "era": "T", "seen": set()}
                 missing.append(name)
 
     if missing:
@@ -495,6 +496,14 @@ def compute_model_embeddings(model_id: str, people: list[dict], bank: list[dict]
         torch.mps.empty_cache()
 
     return img_feats, name_feats, demo_feats, elapsed
+
+
+def suggestion_tag(entry: dict) -> str:
+    """F or M for a name that sits in groups of one gender only. U for a name in groups of both,
+    in the unisex group, or in no group. The site reads these tags (the "genders" string, one letter
+    per name) so that an estimate never suggests a man's name for a woman, or a woman's name for a man."""
+    seen = entry.get("seen", set())
+    return next(iter(seen)) if len(seen) == 1 else "U"
 
 
 def softmax(x: np.ndarray) -> np.ndarray:
@@ -672,6 +681,7 @@ def validate_priors(priors: dict, people: list[dict], bank: list[dict]):
     assert set(priors["cohorts"].keys()) == set(COHORT_KEYS), "Missing cohort keys"
     n_names = len(priors["names"])
     assert 900 <= n_names <= 1600, f"Unexpected name bank size: {n_names}"
+    assert len(priors["genders"]) == n_names and set(priors["genders"]) <= set("FMU"), "One gender tag per name"
     name_to_idx = {nfc_lower(n): i for i, n in enumerate(priors["names"])}
 
     for person in people:
@@ -751,6 +761,7 @@ def main():
         "model": PRIMARY_MODEL,
         "version": 1,
         "names": [entry["name"] for entry in bank],
+        "genders": "".join(suggestion_tag(entry) for entry in bank),
         "portraits": portraits_out,
         "cohorts": cohorts_out,
     }
